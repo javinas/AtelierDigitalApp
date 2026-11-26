@@ -573,6 +573,18 @@ export interface DeleteFittingMediaRpcResult {
     session: FittingSession;
 }
 
+export interface SetFittingSessionPortalVisibilityDTO {
+    sessionId: string;
+    expectedRowVersion: number;
+    clientVisibility: FittingClientVisibility;
+}
+
+export interface SetFittingSessionPortalVisibilityRpcResult {
+    success: boolean;
+    idempotent_replay: boolean;
+    session: FittingSession;
+}
+
 // ==============================================================================
 // 8. FUNCIONES HELPER DE VALIDACIÓN EN RUNTIME
 // ==============================================================================
@@ -587,6 +599,10 @@ export function isFittingSessionStatus(value: unknown): value is FittingSessionS
 
 export function isFittingApprovalScope(value: unknown): value is FittingApprovalScope {
     return typeof value === 'string' && (FITTING_APPROVAL_SCOPES as readonly string[]).includes(value);
+}
+
+export function isFittingClientVisibility(value: unknown): value is FittingClientVisibility {
+    return typeof value === 'string' && (FITTING_CLIENT_VISIBILITIES as readonly string[]).includes(value);
 }
 
 export function isFittingAdjustmentZoneCode(value: unknown): value is FittingAdjustmentZoneCode {

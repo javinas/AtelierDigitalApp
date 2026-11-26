@@ -32,12 +32,9 @@ import { PortalCreationProgressView, PortalViewReadResult } from '../../../src/t
 import { fetchPortalCreationProgressView } from '../../../src/services/portalService';
 import {
     formatBogotaDate,
-    formatBogotaScheduleRange,
     formatCreationStatusLabel,
     formatCreationTypeLabel,
     formatCurrency,
-    formatFittingRoundLabel,
-    formatFittingStatusLabel,
     formatPaymentScheduleSummary,
     formatQuoteStatusLabel,
 } from '../../../src/utils/portalFormatters';
@@ -47,8 +44,14 @@ import {
     PortalProgressDisplayState,
 } from '../../../src/utils/portalCreationProgress';
 import {
+    classifyPortalSectionError,
+    groupPortalAppointments,
+} from '../../../src/utils/portalFittingsAndAgenda';
+import {
+    CreationFittingTracker,
     CreationProgressStepper,
     PortalAccessRestrictedCard,
+    PortalAppointmentCard,
     PortalDemoModeBanner,
     PortalErrorBanner,
     PortalLegalCard,
@@ -97,6 +100,27 @@ export default function ClientCreationDetailScreen() {
         return dashboard.fittingSessions.filter((fs) => fs.creation_id === creation.id);
     }, [creation, dashboard]);
 
+    const canViewAppointmentsGlobal = Boolean(
+        dashboard?.projection?.globalModules.appointmentsView
+    );
+
+    const creationAppointments = useMemo(() => {
+        if (!creation || !canViewAppointmentsGlobal || !dashboard) {
+            return { upcoming: [], past: [], nextAppointment: null, totalVisible: 0 };
+        }
+        return groupPortalAppointments(dashboard.appointments, {
+            authorizedCreationIds: [creation.id],
+            filterCreationId: creation.id,
+        });
+    }, [canViewAppointmentsGlobal, creation, dashboard]);
+
+    const fittingsSectionError = classifyPortalSectionError(
+        dashboard?.viewErrors?.fittingSessions
+    );
+    const appointmentsSectionError = classifyPortalSectionError(
+        dashboard?.viewErrors?.appointments
+    );
+
     const creationQuotes = useMemo(() => {
         if (!creation || !creation.can_view_budget || !dashboard) return [];
         return dashboard.commercialQuotes.filter((q) => q.creation_id === creation.id);
@@ -131,6 +155,20 @@ export default function ClientCreationDetailScreen() {
             source: 'creation_detail',
         });
 
+        if (creation.can_view_fittings) {
+            logTelemetryOnce('view_fittings', `creation:${creation.id}`, {
+                creation_id: creation.id,
+                source: 'creation_detail',
+            });
+        }
+
+        if (canViewAppointmentsGlobal && creationAppointments.totalVisible > 0) {
+            logTelemetryOnce('view_appointment', `creation:${creation.id}`, {
+                creation_id: creation.id,
+                source: 'creation_detail',
+            });
+        }
+
         async function fetchProgress() {
             const targetId = creation!.id;
             const res = await fetchPortalCreationProgressView({
@@ -146,7 +184,15 @@ export default function ClientCreationDetailScreen() {
         return () => {
             isMounted = false;
         };
-    }, [creation, isActiveAccess, isDemoMode, isUuidValid, logTelemetryOnce]);
+    }, [
+        canViewAppointmentsGlobal,
+        creation,
+        creationAppointments.totalVisible,
+        isActiveAccess,
+        isDemoMode,
+        isUuidValid,
+        logTelemetryOnce,
+    ]);
 
     const activeProgressResult =
         creation && progressRecord?.creationId === creation.id ? progressRecord.result : null;
@@ -355,8 +401,20 @@ export default function ClientCreationDetailScreen() {
                                     onRetry={loadCreationProgress}
                                 />
 
-                                {/* Pruebas de Calce vinculadas (solo si can_view_fittings === true) */}
+                                {/* Seguimiento Curado de Pruebas de Calce M06 -> M09 (solo si can_view_fittings === true) */}
                                 {creation.can_view_fittings && (
+                                    <CreationFittingTracker
+                                        sessions={creationFittings}
+                                        responsive={responsive}
+                                        sectionError={fittingsSectionError}
+                                        onRetry={reloadDashboard}
+                                    />
+                                )}
+
+                                {/* Citas de Agenda M08 asociadas a esta creación (solo si appointments:view está activo y existen citas vinculadas o error de lectura) */}
+                                {canViewAppointmentsGlobal &&
+                                    (creationAppointments.totalVisible > 0 ||
+                                        appointmentsSectionError === 'recoverable_error') && (
                                     <View
                                         style={[
                                             styles.contextCard,
@@ -364,48 +422,36 @@ export default function ClientCreationDetailScreen() {
                                         ]}
                                     >
                                         <Text style={styles.sectionEyebrow}>
-                                            PRUEBAS DE CALCE DE ESTA PRENDA
+                                            CITAS DE AGENDA VINCULADAS A ESTA PRENDA
                                         </Text>
-                                        {creationFittings.length === 0 ? (
-                                            <Text style={styles.contextEmptyText}>
-                                                Aún no hay sesiones de prueba publicadas para esta creación.
-                                            </Text>
+
+                                        {appointmentsSectionError === 'recoverable_error' ? (
+                                            <PortalErrorBanner
+                                                message="No fue posible consultar las citas vinculadas en este instante."
+                                                retryLabel="Reintentar"
+                                                onRetry={reloadDashboard}
+                                            />
                                         ) : (
                                             <View style={styles.contextList}>
-                                                {creationFittings.map((fitting) => (
-                                                    <View
-                                                        key={fitting.id}
-                                                        style={styles.contextRowCard}
-                                                    >
-                                                        <View style={styles.contextRowHeader}>
-                                                            <Text style={styles.contextRowTitle}>
-                                                                {fitting.title ||
-                                                                    formatFittingRoundLabel(
-                                                                        fitting.round_type
-                                                                    )}
-                                                            </Text>
-                                                            <Text style={styles.contextRowBadge}>
-                                                                {formatFittingStatusLabel(
-                                                                    fitting.status
-                                                                )}
-                                                            </Text>
-                                                        </View>
-                                                        <Text style={styles.contextRowMeta}>
-                                                            {fitting.conducted_at
-                                                                ? `Realizada: ${formatBogotaDate(fitting.conducted_at)}`
-                                                                : fitting.scheduled_at
-                                                                  ? formatBogotaScheduleRange(
-                                                                        fitting.scheduled_at,
-                                                                        null
-                                                                    )
-                                                                  : 'Fecha por confirmar en atelier'}
-                                                        </Text>
-                                                        {fitting.location_note && (
-                                                            <Text style={styles.contextRowMeta}>
-                                                                Sala: {fitting.location_note}
-                                                            </Text>
-                                                        )}
-                                                    </View>
+                                                {creationAppointments.upcoming.map(
+                                                    (appt, index) => (
+                                                        <PortalAppointmentCard
+                                                            key={appt.id}
+                                                            appointment={appt}
+                                                            responsive={responsive}
+                                                            isNextHighlight={index === 0}
+                                                            creationName={creation.name}
+                                                        />
+                                                    )
+                                                )}
+                                                {creationAppointments.past.map((appt) => (
+                                                    <PortalAppointmentCard
+                                                        key={appt.id}
+                                                        appointment={appt}
+                                                        responsive={responsive}
+                                                        isPastHistory
+                                                        creationName={creation.name}
+                                                    />
                                                 ))}
                                             </View>
                                         )}

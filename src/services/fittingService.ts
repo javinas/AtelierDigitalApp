@@ -37,8 +37,11 @@ import {
     RegisterFittingMediaRpcResult,
     ResolveFittingAdjustmentDTO,
     ResolveFittingAdjustmentRpcResult,
+    SetFittingSessionPortalVisibilityDTO,
+    SetFittingSessionPortalVisibilityRpcResult,
     UpdateFittingSessionDTO,
     UpdateFittingSessionRpcResult,
+    isFittingClientVisibility,
     normalizeFittingDeliveryChecklist,
 } from '../types/fitting';
 import {
@@ -896,6 +899,83 @@ export async function confirmCreationDelivery(
         if (uploadedActaPath) {
             await removeCommercialAsset(uploadedActaPath).catch(() => {});
         }
+        return { data: null, error: formatFittingError(err) };
+    }
+}
+
+// ==============================================================================
+// 5. PUBLICACIÓN CURADA HACIA PORTAL DEL CLIENTE M09 (H-P3-01)
+// ==============================================================================
+
+/**
+ * Invocación controlada de public.set_fitting_session_portal_visibility_m09.
+ * - Exclusiva para admin/designer (validada en servidor y cliente).
+ * - Rechaza sesiones canceladas, UUID inválidos, versiones inválidas y valores fuera de
+ *   ('internal_only', 'summary_ready').
+ * - Respeta concurrencia optimista PT409 de M06 sin alterar campos técnicos ni clínicos.
+ */
+export async function setFittingSessionPortalVisibility(
+    dto: SetFittingSessionPortalVisibilityDTO,
+    options?: { dbClient?: Pick<typeof supabase, 'rpc'> }
+): Promise<{
+    data: SetFittingSessionPortalVisibilityRpcResult | null;
+    error: FittingServiceErrorDetails | null;
+}> {
+    if (!isValidUuid(dto.sessionId)) {
+        return {
+            data: null,
+            error: {
+                code: M06_ERROR_NAMES.RULE_VIOLATION,
+                message: 'Identificador de sesión de prueba inválido.',
+                httpStatus: 400,
+            },
+        };
+    }
+
+    if (
+        typeof dto.expectedRowVersion !== 'number' ||
+        !Number.isInteger(dto.expectedRowVersion) ||
+        dto.expectedRowVersion < 1
+    ) {
+        return {
+            data: null,
+            error: {
+                code: M06_ERROR_NAMES.RULE_VIOLATION,
+                message: 'La versión esperada de la sesión es obligatoria para actualizar visibilidad.',
+                httpStatus: 400,
+            },
+        };
+    }
+
+    if (!isFittingClientVisibility(dto.clientVisibility)) {
+        return {
+            data: null,
+            error: {
+                code: M06_ERROR_NAMES.RULE_VIOLATION,
+                message: 'Visibilidad no válida: solo se admite internal_only o summary_ready.',
+                httpStatus: 400,
+            },
+        };
+    }
+
+    const db = options?.dbClient || supabase;
+
+    try {
+        const { data, error } = await db.rpc('set_fitting_session_portal_visibility_m09', {
+            p_session_id: dto.sessionId.trim(),
+            p_expected_row_version: dto.expectedRowVersion,
+            p_client_visibility: dto.clientVisibility,
+        });
+
+        if (error) {
+            return { data: null, error: formatFittingError(error) };
+        }
+
+        return {
+            data: data as SetFittingSessionPortalVisibilityRpcResult,
+            error: null,
+        };
+    } catch (err: unknown) {
         return { data: null, error: formatFittingError(err) };
     }
 }

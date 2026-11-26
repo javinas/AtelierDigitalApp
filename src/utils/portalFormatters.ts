@@ -128,6 +128,10 @@ export function formatAppointmentTypeLabel(type?: string | null): string {
             return 'TOMA DE MEDIDAS';
         case 'delivery_ceremony':
             return 'ENTREGA DE PRENDA';
+        case 'pickup_return':
+            return 'RECOGIDA / COMPOSTURA';
+        case 'alteration_review':
+            return 'REVISIÓN DE AJUSTE';
         default:
             return 'CITA ATELIER';
     }
@@ -141,6 +145,10 @@ export function formatAppointmentStatusLabel(status?: string | null): string {
             return 'REALIZADA';
         case 'rescheduled':
             return 'REPROGRAMADA';
+        case 'no_show':
+            return 'INASISTENCIA';
+        case 'cancelled':
+            return 'CANCELADA';
         case 'scheduled':
         default:
             return 'PROGRAMADA';

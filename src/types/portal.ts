@@ -6,7 +6,7 @@
 // Principio rector: Gobernanza Zero Trust (DEFAULT false en todos los interruptores).
 // ==============================================================================
 
-import { FittingRoundType, FittingSessionStatus } from './fitting';
+import { FittingApprovalScope, FittingRoundType, FittingSessionStatus } from './fitting';
 
 export type PortalAccessStatus = 'invited' | 'active' | 'suspended' | 'revoked';
 
@@ -498,7 +498,7 @@ export interface PortalCommercialQuoteView {
 }
 
 /**
- * Proyección exacta de public.v_portal_appointments (M09-A v2.10).
+ * Proyección exacta de public.v_portal_appointments (M09-A v2.10 + M09 P3).
  */
 export interface PortalAppointmentView {
     id: string;
@@ -508,10 +508,13 @@ export interface PortalAppointmentView {
     ends_at: string | null;
     location_space: string | null;
     preparation_notes: string | null;
+    /** M09 P3: UUID de la creación vinculada solo cuando creations:view está activo sobre ella; null en caso contrario */
+    creation_id: string | null;
 }
 
 /**
- * Proyección exacta de public.v_portal_fitting_sessions (M09-A v2.10).
+ * Proyección exacta de public.v_portal_fitting_sessions (M09-A v2.10 + M09 P3).
+ * Expone exclusivamente campos curados de sesiones con client_visibility = 'summary_ready'.
  */
 export interface PortalFittingSessionView {
     id: string;
@@ -523,6 +526,12 @@ export interface PortalFittingSessionView {
     scheduled_at: string | null;
     conducted_at: string | null;
     location_note: string | null;
+    /** M09 P3: Campos curados de preparación y seguimiento de pruebas */
+    footwear_heel_cm: number | null;
+    garment_state_note: string | null;
+    approval_scope: FittingApprovalScope | null;
+    fit_approved_at: string | null;
+    delivery_confirmed_at: string | null;
 }
 
 export type PortalViewReadStatus =

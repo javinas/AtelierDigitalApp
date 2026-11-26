@@ -6,9 +6,10 @@
 // estado de calce (intermedio vs final_for_delivery) y versión de fila optimista.
 // ==============================================================================
 
-import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
-import { FittingSession } from '../../types/fitting';
+import React, { useState } from 'react';
+import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
+import { FittingClientVisibility, FittingSession } from '../../types/fitting';
+import { PORTAL_FITTING_CURATED_DISCLOSURE } from '../../utils/portalFittingsAndAgenda';
 import {
     FITTING_BALANCE_ASSESSMENT_LABELS,
     FITTING_ROUND_LABELS,
@@ -22,25 +23,38 @@ export interface FittingSessionCardProps {
     session: FittingSession;
     openAdjustmentsCount?: number;
     canDeliver?: boolean;
+    canManagePortalVisibility?: boolean;
+    isUpdatingPortalVisibility?: boolean;
     onEdit?: (session: FittingSession) => void;
     onApprove?: (session: FittingSession) => void;
     onAddAdjustment?: (session: FittingSession) => void;
     onDeliver?: (session: FittingSession) => void;
+    onChangePortalVisibility?: (
+        session: FittingSession,
+        targetVisibility: FittingClientVisibility
+    ) => void;
 }
 
 export const FittingSessionCard: React.FC<FittingSessionCardProps> = ({
     session,
     openAdjustmentsCount = 0,
     canDeliver = false,
+    canManagePortalVisibility = false,
+    isUpdatingPortalVisibility = false,
     onEdit,
     onApprove,
     onAddAdjustment,
     onDeliver,
+    onChangePortalVisibility,
 }) => {
+    const [pendingVisibilityConfirm, setPendingVisibilityConfirm] =
+        useState<FittingClientVisibility | null>(null);
+
     const isDelivered = Boolean(session.delivery_confirmed_at);
     const isApproved = session.status === 'approved';
     const isCancelled = session.status === 'cancelled';
     const isSealed = isApproved || isCancelled || isDelivered;
+    const isPortalPublished = session.client_visibility === 'summary_ready';
 
     const statusColors = getFittingSessionStatusColors(
         session.status,
@@ -181,6 +195,140 @@ export const FittingSessionCard: React.FC<FittingSessionCardProps> = ({
                         Cita cancelada el {formatFittingDate(session.cancelled_at)} · Motivo:{' '}
                         {session.cancellation_reason || 'Sin motivo especificado'}
                     </Text>
+                </View>
+            )}
+
+            {/* H-P3-01: Control curado exclusivo admin/designer para visibilidad en Portal (M09) */}
+            {canManagePortalVisibility && !isCancelled && onChangePortalVisibility && (
+                <View
+                    style={{
+                        marginTop: 10,
+                        padding: 12,
+                        backgroundColor: isPortalPublished ? '#F6F9F6' : '#FAF8F4',
+                        borderWidth: 1,
+                        borderColor: isPortalPublished ? '#C2DFCA' : '#E5DDD0',
+                        borderRadius: 4,
+                    }}
+                >
+                    <View
+                        style={{
+                            flexDirection: 'row',
+                            flexWrap: 'wrap',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                            marginBottom: 6,
+                        }}
+                    >
+                        <Text style={[styles.metaLabel, { color: '#6E5A3E', marginBottom: 0 }]}>
+                            Resumen visible en Portal (M09)
+                        </Text>
+
+                        <View
+                            style={[
+                                styles.badge,
+                                {
+                                    backgroundColor: isPortalPublished ? '#EBF5EE' : '#F3EFE8',
+                                    borderColor: isPortalPublished ? '#A9D1B5' : '#D9CFC0',
+                                },
+                            ]}
+                        >
+                            <Text
+                                style={[
+                                    styles.badgeText,
+                                    { color: isPortalPublished ? '#2F6140' : '#7A6C5D' },
+                                ]}
+                            >
+                                {isPortalPublished
+                                    ? 'PUBLICADO EN PORTAL'
+                                    : 'SOLO INTERNO TALLER'}
+                            </Text>
+                        </View>
+                    </View>
+
+                    <Text style={[styles.traceabilityText, { marginBottom: 4 }]}>
+                        Información curada expuesta a la clienta (cuando el permiso fittings:view esté activo):{' '}
+                        {PORTAL_FITTING_CURATED_DISCLOSURE.exposedSummary}
+                    </Text>
+                    <Text style={[styles.traceabilityText, { color: '#7A6C5D' }]}>
+                        Protección M06: {PORTAL_FITTING_CURATED_DISCLOSURE.protectedSummary}
+                    </Text>
+
+                    {pendingVisibilityConfirm ? (
+                        <View
+                            style={{
+                                marginTop: 10,
+                                paddingTop: 10,
+                                borderTopWidth: 1,
+                                borderTopColor: '#E5DDD0',
+                                gap: 8,
+                            }}
+                        >
+                            <Text style={[styles.traceabilityText, { fontWeight: '600', color: '#3B3228' }]}>
+                                {pendingVisibilityConfirm === 'summary_ready'
+                                    ? '¿Confirmar publicación del resumen curado de esta prueba en el Portal (M09)?'
+                                    : '¿Retirar este resumen del Portal (M09) y mantenerlo solo interno en taller?'}
+                            </Text>
+                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.primaryBtn,
+                                        isUpdatingPortalVisibility && styles.disabledBtn,
+                                    ]}
+                                    disabled={isUpdatingPortalVisibility}
+                                    onPress={() => {
+                                        const target = pendingVisibilityConfirm;
+                                        setPendingVisibilityConfirm(null);
+                                        onChangePortalVisibility(session, target);
+                                    }}
+                                    activeOpacity={0.8}
+                                >
+                                    {isUpdatingPortalVisibility ? (
+                                        <ActivityIndicator size="small" color="#FFFFFF" />
+                                    ) : (
+                                        <Text style={styles.primaryBtnText}>
+                                            {pendingVisibilityConfirm === 'summary_ready'
+                                                ? 'Confirmar Publicación Curada'
+                                                : 'Confirmar Retiro del Portal'}
+                                        </Text>
+                                    )}
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={styles.secondaryBtn}
+                                    disabled={isUpdatingPortalVisibility}
+                                    onPress={() => setPendingVisibilityConfirm(null)}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={styles.secondaryBtnText}>Cancelar</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    ) : (
+                        <View style={{ marginTop: 10, flexDirection: 'row', flexWrap: 'wrap' }}>
+                            <TouchableOpacity
+                                style={[
+                                    styles.secondaryBtn,
+                                    isUpdatingPortalVisibility && styles.disabledBtn,
+                                ]}
+                                disabled={isUpdatingPortalVisibility}
+                                onPress={() =>
+                                    setPendingVisibilityConfirm(
+                                        isPortalPublished ? 'internal_only' : 'summary_ready'
+                                    )
+                                }
+                                activeOpacity={0.8}
+                            >
+                                <Text style={styles.secondaryBtnText}>
+                                    {isUpdatingPortalVisibility
+                                        ? 'Actualizando visibilidad...'
+                                        : isPortalPublished
+                                          ? 'Ocultar en Portal (volver a interno)'
+                                          : 'Publicar resumen en Portal (M09)'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    )}
                 </View>
             )}
 

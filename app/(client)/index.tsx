@@ -13,7 +13,7 @@
 // 7. Transparencia de entorno y cumplimiento Ley 1581 de 2012 (Habeas Data).
 // ==============================================================================
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     RefreshControl,
@@ -38,15 +38,10 @@ import {
 } from '../../src/types/portal';
 import { usePortalResponsive } from '../../src/hooks/usePortalResponsive';
 import {
-    formatAppointmentStatusLabel,
-    formatAppointmentTypeLabel,
     formatBogotaDate,
-    formatBogotaScheduleRange,
     formatCreationStatusLabel,
     formatCreationTypeLabel,
     formatCurrency,
-    formatFittingRoundLabel,
-    formatFittingStatusLabel,
     formatMeasurementStatusLabel,
     formatPaymentScheduleSummary,
     formatQuoteStatusLabel,
@@ -56,7 +51,13 @@ import {
     PortalSectionKey,
 } from '../../src/utils/portalCreationProgress';
 import {
+    classifyPortalSectionError,
+    groupPortalAppointments,
+} from '../../src/utils/portalFittingsAndAgenda';
+import {
+    CreationFittingTracker,
     PortalAccessRestrictedCard,
+    PortalAppointmentCard,
     PortalDemoModeBanner,
     PortalErrorBanner,
     PortalLegalCard,
@@ -76,9 +77,11 @@ export default function ClientHomeScreen() {
         reloadDashboard,
         refreshDashboard,
         signOutPortal,
+        logTelemetryOnce,
     } = useClientPortal();
 
     const [activeSection, setActiveSection] = useState<PortalSectionKey>('all');
+    const [showPastAppointments, setShowPastAppointments] = useState<boolean>(false);
 
     const loadClientDashboard = reloadDashboard;
     const onRefresh = refreshDashboard;
@@ -94,8 +97,14 @@ export default function ClientHomeScreen() {
     const measurementSessions: PortalMeasurementSessionView[] =
         dashboard?.measurementSessions ?? [];
     const commercialQuotes: PortalCommercialQuoteView[] = dashboard?.commercialQuotes ?? [];
-    const appointments: PortalAppointmentView[] = dashboard?.appointments ?? [];
-    const fittingSessions: PortalFittingSessionView[] = dashboard?.fittingSessions ?? [];
+    const appointments: PortalAppointmentView[] = useMemo(
+        () => dashboard?.appointments ?? [],
+        [dashboard?.appointments]
+    );
+    const fittingSessions: PortalFittingSessionView[] = useMemo(
+        () => dashboard?.fittingSessions ?? [],
+        [dashboard?.fittingSessions]
+    );
 
     const authorizedCreationNameMap = useMemo(() => {
         const map = new Map<string, string>();
@@ -104,6 +113,26 @@ export default function ClientHomeScreen() {
         }
         return map;
     }, [creations]);
+
+    const groupedAppointments = useMemo(
+        () =>
+            groupPortalAppointments(appointments, {
+                authorizedCreationIds: authorizedCreationNameMap.keys(),
+            }),
+        [appointments, authorizedCreationNameMap]
+    );
+
+    const creationsWithFittingsPerm = useMemo(
+        () => creations.filter((cr) => cr.can_view_fittings),
+        [creations]
+    );
+
+    const appointmentsSectionError = classifyPortalSectionError(
+        dashboard?.viewErrors?.appointments
+    );
+    const fittingsSectionError = classifyPortalSectionError(
+        dashboard?.viewErrors?.fittingSessions
+    );
 
     const displayName =
         viewProfile?.full_name ||
@@ -150,6 +179,35 @@ export default function ClientHomeScreen() {
         activeSection === 'all' || availableSections.some((item) => item.key === activeSection)
             ? activeSection
             : 'all';
+
+    useEffect(() => {
+        if (!isActiveAccess || dashboard?.isDemoMode) return;
+
+        if (
+            effectiveSection === 'appointments' &&
+            projection?.globalModules.appointmentsView
+        ) {
+            logTelemetryOnce('view_appointment', 'portal_section', {
+                source: 'portal_section',
+            });
+        }
+
+        if (
+            effectiveSection === 'fittings' &&
+            projection?.creationModules.hasAnyVisibleFittings
+        ) {
+            logTelemetryOnce('view_fittings', 'portal_section', {
+                source: 'portal_section',
+            });
+        }
+    }, [
+        dashboard?.isDemoMode,
+        effectiveSection,
+        isActiveAccess,
+        logTelemetryOnce,
+        projection?.creationModules.hasAnyVisibleFittings,
+        projection?.globalModules.appointmentsView,
+    ]);
 
     return (
         <View style={styles.container}>
@@ -873,7 +931,7 @@ export default function ClientHomeScreen() {
                                     </View>
                                 )}
 
-                                {/* MÓDULO 4: AGENDA Y CITAS ATELIER (v_portal_appointments) */}
+                                {/* MÓDULO 4: AGENDA Y CITAS ATELIER (v_portal_appointments — M09 P3) */}
                                 {projection?.globalModules.appointmentsView &&
                                     (effectiveSection === 'all' ||
                                         effectiveSection === 'appointments') && (
@@ -883,95 +941,177 @@ export default function ClientHomeScreen() {
                                                 AGENDA & CITAS ATELIER
                                             </Text>
                                             <Text style={styles.moduleCountBadge}>
-                                                {appointments.length}{' '}
-                                                {appointments.length === 1
-                                                    ? 'cita programada'
-                                                    : 'citas programadas'}
+                                                {groupedAppointments.upcoming.length}{' '}
+                                                {groupedAppointments.upcoming.length === 1
+                                                    ? 'próxima cita'
+                                                    : 'próximas citas'}
+                                                {groupedAppointments.past.length > 0
+                                                    ? ` · ${groupedAppointments.past.length} en historial`
+                                                    : ''}
                                             </Text>
                                         </View>
 
-                                        {appointments.length === 0 ? (
+                                        {appointmentsSectionError === 'view_unavailable' ? (
                                             <View style={styles.emptyModuleCard}>
                                                 <Text style={styles.emptyModuleTitle}>
-                                                    Sin Citas Próximas
+                                                    Agenda en actualización
                                                 </Text>
                                                 <Text style={styles.emptyModuleText}>
-                                                    Actualmente no tienes citas visibles en el taller. Tu diseñadora coordinará contigo las fechas para próximas sesiones.
+                                                    La consulta de citas del portal se encuentra temporalmente en mantenimiento. Tus compromisos permanecen resguardados.
+                                                </Text>
+                                            </View>
+                                        ) : appointmentsSectionError === 'recoverable_error' ? (
+                                            <PortalErrorBanner
+                                                message="No fue posible consultar tus citas en este instante. Puedes reintentar sin afectar el resto de tu dossier."
+                                                retryLabel="Reintentar Citas"
+                                                onRetry={loadClientDashboard}
+                                            />
+                                        ) : groupedAppointments.totalVisible === 0 ? (
+                                            <View style={styles.emptyModuleCard}>
+                                                <Text style={styles.emptyModuleTitle}>
+                                                    Sin Citas Visibles en Agenda
+                                                </Text>
+                                                <Text style={styles.emptyModuleText}>
+                                                    Actualmente no tienes citas publicadas en tu espacio. Tu diseñadora coordinará contigo las fechas para próximas sesiones.
                                                 </Text>
                                             </View>
                                         ) : (
-                                            appointments.map((item) => (
-                                                <View key={item.id} style={styles.appointmentCard}>
-                                                    <View style={styles.appointmentHeader}>
-                                                        <View style={styles.creationTitleWrap}>
-                                                            <Text
-                                                                style={styles.appointmentTypeBadge}
-                                                            >
-                                                                {formatAppointmentTypeLabel(
-                                                                    item.appointment_type
-                                                                )}
-                                                            </Text>
-                                                            <Text style={styles.appointmentTitle}>
-                                                                Encuentro Privado en Atelier
-                                                            </Text>
-                                                        </View>
-                                                        <View style={styles.appointmentStatusBadge}>
-                                                            <Text
-                                                                style={
-                                                                    styles.appointmentStatusBadgeText
+                                            <>
+                                                {/* Sub-bloque A: Próximas citas (starts_at ASC) */}
+                                                {groupedAppointments.upcoming.length > 0 ? (
+                                                    groupedAppointments.upcoming.map(
+                                                        (item, index) => (
+                                                            <PortalAppointmentCard
+                                                                key={item.id}
+                                                                appointment={item}
+                                                                responsive={responsive}
+                                                                isNextHighlight={index === 0}
+                                                                creationName={
+                                                                    item.creation_id
+                                                                        ? authorizedCreationNameMap.get(
+                                                                              item.creation_id
+                                                                          ) || null
+                                                                        : null
                                                                 }
-                                                            >
-                                                                {formatAppointmentStatusLabel(
-                                                                    item.status
-                                                                )}
-                                                            </Text>
-                                                        </View>
+                                                                onPressCreation={
+                                                                    item.creation_id &&
+                                                                    authorizedCreationNameMap.has(
+                                                                        item.creation_id
+                                                                    )
+                                                                        ? (cId) =>
+                                                                              router.push(
+                                                                                  `/(client)/creation/${cId}` as any
+                                                                              )
+                                                                        : null
+                                                                }
+                                                            />
+                                                        )
+                                                    )
+                                                ) : (
+                                                    <View
+                                                        style={[
+                                                            styles.emptyModuleCard,
+                                                            { marginBottom: 12 },
+                                                        ]}
+                                                    >
+                                                        <Text style={styles.emptyModuleTitle}>
+                                                            Sin Citas Próximas Pendientes
+                                                        </Text>
+                                                        <Text style={styles.emptyModuleText}>
+                                                            No registras citas futuras pendientes en este momento. Puedes consultar debajo tu historial de encuentros realizados.
+                                                        </Text>
                                                     </View>
+                                                )}
 
-                                                    <View style={styles.appointmentDetailsRow}>
-                                                        <View style={styles.appointmentDetailItem}>
-                                                            <Text style={styles.detailLabel}>
-                                                                Fecha & Hora
-                                                            </Text>
-                                                            <Text style={styles.detailValue}>
-                                                                {formatBogotaScheduleRange(
-                                                                    item.starts_at,
-                                                                    item.ends_at
-                                                                )}
-                                                            </Text>
-                                                        </View>
-                                                        <View style={styles.appointmentDetailItem}>
-                                                            <Text style={styles.detailLabel}>
-                                                                Lugar
-                                                            </Text>
-                                                            <Text style={styles.detailValue}>
-                                                                {item.location_space ||
-                                                                    'Atelier By Katherine Carroll'}
-                                                            </Text>
-                                                        </View>
+                                                {/* Sub-bloque B: Historial de citas (starts_at DESC) */}
+                                                {groupedAppointments.past.length > 0 && (
+                                                    <View style={{ marginTop: 4 }}>
+                                                        {groupedAppointments.upcoming.length > 0 && (
+                                                            <TouchableOpacity
+                                                                style={{
+                                                                    paddingVertical: 10,
+                                                                    paddingHorizontal: 12,
+                                                                    marginBottom: 10,
+                                                                    borderWidth: 1,
+                                                                    borderColor: colors.border,
+                                                                    borderRadius: 3,
+                                                                    backgroundColor: '#FAF8F4',
+                                                                    flexDirection: 'row',
+                                                                    justifyContent: 'space-between',
+                                                                    alignItems: 'center',
+                                                                }}
+                                                                onPress={() =>
+                                                                    setShowPastAppointments(
+                                                                        (prev) => !prev
+                                                                    )
+                                                                }
+                                                                activeOpacity={0.8}
+                                                            >
+                                                                <Text
+                                                                    style={{
+                                                                        fontFamily:
+                                                                            typography.sans,
+                                                                        fontSize: 12,
+                                                                        fontWeight: '600',
+                                                                        color: colors.textPrimary,
+                                                                    }}
+                                                                >
+                                                                    {showPastAppointments
+                                                                        ? 'Ocultar historial de citas anteriores'
+                                                                        : `Ver historial de citas anteriores (${groupedAppointments.past.length})`}
+                                                                </Text>
+                                                                <Text
+                                                                    style={{
+                                                                        fontFamily:
+                                                                            typography.sans,
+                                                                        fontSize: 12,
+                                                                        color: colors.accent,
+                                                                    }}
+                                                                >
+                                                                    {showPastAppointments
+                                                                        ? '▲'
+                                                                        : '▼'}
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        )}
+
+                                                        {(groupedAppointments.upcoming.length ===
+                                                            0 ||
+                                                            showPastAppointments) &&
+                                                            groupedAppointments.past.map((item) => (
+                                                                <PortalAppointmentCard
+                                                                    key={item.id}
+                                                                    appointment={item}
+                                                                    responsive={responsive}
+                                                                    isPastHistory
+                                                                    creationName={
+                                                                        item.creation_id
+                                                                            ? authorizedCreationNameMap.get(
+                                                                                  item.creation_id
+                                                                              ) || null
+                                                                            : null
+                                                                    }
+                                                                    onPressCreation={
+                                                                        item.creation_id &&
+                                                                        authorizedCreationNameMap.has(
+                                                                            item.creation_id
+                                                                        )
+                                                                            ? (cId) =>
+                                                                                  router.push(
+                                                                                      `/(client)/creation/${cId}` as any
+                                                                                  )
+                                                                            : null
+                                                                    }
+                                                                />
+                                                            ))}
                                                     </View>
-
-                                                    {item.preparation_notes && (
-                                                        <View style={styles.preparationNotesBox}>
-                                                            <Text
-                                                                style={styles.preparationNotesLabel}
-                                                            >
-                                                                Recomendación del Taller:
-                                                            </Text>
-                                                            <Text
-                                                                style={styles.preparationNotesText}
-                                                            >
-                                                                {item.preparation_notes}
-                                                            </Text>
-                                                        </View>
-                                                    )}
-                                                </View>
-                                            ))
+                                                )}
+                                            </>
                                         )}
                                     </View>
                                 )}
 
-                                {/* MÓDULO 5: PRUEBAS DE CALCE / FITTINGS (v_portal_fitting_sessions) */}
+                                {/* MÓDULO 5: PRUEBAS DE CALCE / FITTINGS (v_portal_fitting_sessions — M09 P3) */}
                                 {projection?.creationModules.hasAnyVisibleFittings &&
                                     (effectiveSection === 'all' ||
                                         effectiveSection === 'fittings') && (
@@ -983,105 +1123,45 @@ export default function ClientHomeScreen() {
                                             <Text style={styles.moduleCountBadge}>
                                                 {fittingSessions.length}{' '}
                                                 {fittingSessions.length === 1
-                                                    ? 'sesión habilitada'
-                                                    : 'sesiones habilitadas'}
+                                                    ? 'sesión publicada'
+                                                    : 'sesiones publicadas'}
                                             </Text>
                                         </View>
 
-                                        {fittingSessions.length === 0 ? (
+                                        {fittingsSectionError === 'recoverable_error' ? (
+                                            <PortalErrorBanner
+                                                message="No fue posible consultar el seguimiento de pruebas en este instante. Puedes reintentar la carga."
+                                                retryLabel="Reintentar Pruebas"
+                                                onRetry={loadClientDashboard}
+                                            />
+                                        ) : creationsWithFittingsPerm.length === 0 ? (
                                             <View style={styles.emptyModuleCard}>
                                                 <Text style={styles.emptyModuleTitle}>
-                                                    Sin Pruebas de Calce Registradas
+                                                    Sin Pruebas de Calce Publicadas
                                                 </Text>
                                                 <Text style={styles.emptyModuleText}>
-                                                    Aún no hay sesiones de calce agendadas o realizadas para tus piezas autorizadas.
+                                                    Aún no hay sesiones de calce habilitadas para tus piezas autorizadas.
                                                 </Text>
                                             </View>
                                         ) : (
-                                            fittingSessions.map((fitting) => {
-                                                const creationName =
-                                                    authorizedCreationNameMap.get(
-                                                        fitting.creation_id
-                                                    ) || null;
-                                                const referenceDate =
-                                                    fitting.conducted_at || fitting.scheduled_at;
-
+                                            creationsWithFittingsPerm.map((creationItem) => {
+                                                const sessionsForCreation = fittingSessions.filter(
+                                                    (fs) => fs.creation_id === creationItem.id
+                                                );
                                                 return (
-                                                    <View key={fitting.id} style={styles.fittingCard}>
-                                                        <View style={styles.appointmentHeader}>
-                                                            <View style={styles.creationTitleWrap}>
-                                                                <Text
-                                                                    style={
-                                                                        styles.appointmentTypeBadge
-                                                                    }
-                                                                >
-                                                                    PRUEBA #{fitting.session_number}
-                                                                    {creationName
-                                                                        ? ` · ${creationName.toUpperCase()}`
-                                                                        : ''}
-                                                                </Text>
-                                                                <Text
-                                                                    style={styles.appointmentTitle}
-                                                                >
-                                                                    {fitting.title ||
-                                                                        formatFittingRoundLabel(
-                                                                            fitting.round_type
-                                                                        )}
-                                                                </Text>
-                                                            </View>
-                                                            <View
-                                                                style={styles.appointmentStatusBadge}
-                                                            >
-                                                                <Text
-                                                                    style={
-                                                                        styles.appointmentStatusBadgeText
-                                                                    }
-                                                                >
-                                                                    {formatFittingStatusLabel(
-                                                                        fitting.status
-                                                                    )}
-                                                                </Text>
-                                                            </View>
-                                                        </View>
-
-                                                        <View style={styles.appointmentDetailsRow}>
-                                                            <View
-                                                                style={styles.appointmentDetailItem}
-                                                            >
-                                                                <Text style={styles.detailLabel}>
-                                                                    {fitting.conducted_at
-                                                                        ? 'Fecha de Sesión'
-                                                                        : 'Fecha Programada'}
-                                                                </Text>
-                                                                <Text style={styles.detailValue}>
-                                                                    {referenceDate
-                                                                        ? formatBogotaScheduleRange(
-                                                                              referenceDate,
-                                                                              null
-                                                                          )
-                                                                        : 'Por confirmar en taller'}
-                                                                </Text>
-                                                            </View>
-                                                            {fitting.location_note && (
-                                                                <View
-                                                                    style={
-                                                                        styles.appointmentDetailItem
-                                                                    }
-                                                                >
-                                                                    <Text
-                                                                        style={styles.detailLabel}
-                                                                    >
-                                                                        Ubicación / Sala
-                                                                    </Text>
-                                                                    <Text
-                                                                        style={styles.detailValue}
-                                                                    >
-                                                                        {fitting.location_note}
-                                                                    </Text>
-                                                                </View>
-                                                            )}
-                                                        </View>
-                                                    </View>
+                                                    <CreationFittingTracker
+                                                        key={creationItem.id}
+                                                        sessions={sessionsForCreation}
+                                                        responsive={responsive}
+                                                        sectionError={fittingsSectionError}
+                                                        onRetry={loadClientDashboard}
+                                                        creationName={creationItem.name}
+                                                        onPressCreation={() =>
+                                                            router.push(
+                                                                `/(client)/creation/${creationItem.id}` as any
+                                                            )
+                                                        }
+                                                    />
                                                 );
                                             })
                                         )}

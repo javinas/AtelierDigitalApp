@@ -62,7 +62,11 @@ import {
     SetPortalPermissionDTO,
     UpdatePortalAccessStatusDTO,
 } from '../types/portal';
-import { isFittingRoundType, isFittingSessionStatus } from '../types/fitting';
+import {
+    isFittingApprovalScope,
+    isFittingRoundType,
+    isFittingSessionStatus,
+} from '../types/fitting';
 
 // Estado de modo operativo del servicio (PostgREST y Edge Functions desacoplados)
 let _lastPostgrestError: string | null = null;
@@ -3288,24 +3292,57 @@ function sanitizeCommercialQuoteView(raw: any): PortalCommercialQuoteView {
     };
 }
 
-function sanitizeAppointmentView(raw: any): PortalAppointmentView {
+function sanitizeAppointmentView(raw: any): PortalAppointmentView | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = raw.id != null ? String(raw.id).trim() : '';
+    const startsAt = raw.starts_at != null ? String(raw.starts_at).trim() : '';
+    if (!PORTAL_UUID_REGEX.test(id) || !startsAt || Number.isNaN(new Date(startsAt).getTime())) {
+        return null;
+    }
+    const status = String(raw.status || '').trim();
+    if (!status || status.toLowerCase() === 'cancelled') {
+        return null;
+    }
+    const rawCreationId = raw.creation_id != null ? String(raw.creation_id).trim() : '';
+    const safeCreationId = PORTAL_UUID_REGEX.test(rawCreationId) ? rawCreationId : null;
+
     return {
-        id: String(raw.id),
+        id,
         appointment_type: String(raw.appointment_type || ''),
-        status: String(raw.status || ''),
-        starts_at: String(raw.starts_at || ''),
+        status,
+        starts_at: startsAt,
         ends_at: raw.ends_at != null ? String(raw.ends_at) : null,
         location_space: raw.location_space != null ? String(raw.location_space) : null,
         preparation_notes: raw.preparation_notes != null ? String(raw.preparation_notes) : null,
+        creation_id: safeCreationId,
     };
 }
 
-function sanitizeFittingSessionView(raw: any): PortalFittingSessionView {
+function sanitizeFittingSessionView(raw: any): PortalFittingSessionView | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = raw.id != null ? String(raw.id).trim() : '';
+    const creationId = raw.creation_id != null ? String(raw.creation_id).trim() : '';
+    if (!PORTAL_UUID_REGEX.test(id) || !PORTAL_UUID_REGEX.test(creationId)) {
+        return null;
+    }
+    const rawStatus = String(raw.status || 'scheduled').trim();
+    if (rawStatus.toLowerCase() === 'cancelled') {
+        return null;
+    }
     const rawRoundType = raw.round_type != null ? String(raw.round_type) : null;
-    const rawStatus = String(raw.status || 'scheduled');
+    const rawHeel = raw.footwear_heel_cm;
+    let safeHeel: number | null = null;
+    if (rawHeel !== null && rawHeel !== undefined && rawHeel !== '') {
+        const parsedHeel = Number(rawHeel);
+        if (Number.isFinite(parsedHeel) && parsedHeel >= 0 && parsedHeel <= 25) {
+            safeHeel = parsedHeel;
+        }
+    }
+    const rawScope = raw.approval_scope != null ? String(raw.approval_scope).trim() : null;
+
     return {
-        id: String(raw.id),
-        creation_id: String(raw.creation_id || ''),
+        id,
+        creation_id: creationId,
         session_number: Number(raw.session_number ?? 0),
         round_type: isFittingRoundType(rawRoundType) ? rawRoundType : null,
         title: raw.title != null ? String(raw.title) : null,
@@ -3313,6 +3350,13 @@ function sanitizeFittingSessionView(raw: any): PortalFittingSessionView {
         scheduled_at: raw.scheduled_at != null ? String(raw.scheduled_at) : null,
         conducted_at: raw.conducted_at != null ? String(raw.conducted_at) : null,
         location_note: raw.location_note != null ? String(raw.location_note) : null,
+        footwear_heel_cm: safeHeel,
+        garment_state_note:
+            raw.garment_state_note != null ? String(raw.garment_state_note) : null,
+        approval_scope: isFittingApprovalScope(rawScope) ? rawScope : null,
+        fit_approved_at: raw.fit_approved_at != null ? String(raw.fit_approved_at) : null,
+        delivery_confirmed_at:
+            raw.delivery_confirmed_at != null ? String(raw.delivery_confirmed_at) : null,
     };
 }
 
@@ -3484,26 +3528,117 @@ export async function fetchPortalCommercialQuotesView(
     }
 }
 
+const PORTAL_APPOINTMENTS_P3_COLUMNS =
+    'id, appointment_type, status, starts_at, ends_at, location_space, preparation_notes, creation_id';
+const PORTAL_APPOINTMENTS_P1_FALLBACK_COLUMNS =
+    'id, appointment_type, status, starts_at, ends_at, location_space, preparation_notes';
+const PORTAL_APPOINTMENTS_NEW_P3_COLUMN_NAMES = ['creation_id'] as const;
+
+const PORTAL_FITTINGS_P3_COLUMNS =
+    'id, creation_id, session_number, round_type, title, status, scheduled_at, conducted_at, location_note, footwear_heel_cm, garment_state_note, approval_scope, fit_approved_at, delivery_confirmed_at';
+const PORTAL_FITTINGS_P1_FALLBACK_COLUMNS =
+    'id, creation_id, session_number, round_type, title, status, scheduled_at, conducted_at, location_note';
+const PORTAL_FITTINGS_NEW_P3_COLUMN_NAMES = [
+    'footwear_heel_cm',
+    'garment_state_note',
+    'approval_scope',
+    'fit_approved_at',
+    'delivery_confirmed_at',
+] as const;
+
+/**
+ * Fallback 42703 determinista y acotado (ACT-11 / ACT-12):
+ * Solo retorna true ante SQLSTATE '42703' (undefined_column) atribuible a las columnas
+ * aditivas de P3 cuando el frontend se despliega antes de aplicar la migración P3.
+ * Jamás captura ni oculta 42501 (permisos/RLS/ACL), PGRST205, 22P02 ni errores de red.
+ */
+export function isPortalP3UndefinedColumnFallbackEligible(
+    error: unknown,
+    expectedNewColumns: readonly string[]
+): boolean {
+    if (!error || typeof error !== 'object') return false;
+    const candidate = error as { code?: unknown; message?: unknown; details?: unknown };
+    const code = candidate.code != null ? String(candidate.code).trim().toUpperCase() : '';
+    if (code !== '42703') return false;
+
+    const combinedText = `${String(candidate.message || '')} ${String(candidate.details || '')}`.toLowerCase();
+    if (!combinedText.trim()) return false;
+
+    return expectedNewColumns.some((col) => combinedText.includes(col.toLowerCase()));
+}
+
+export interface FetchPortalAppointmentsOptions extends PortalPostgrestOptions {
+    allowedCreationIds?: Iterable<string>;
+}
+
 export async function fetchPortalAppointmentsView(
-    options?: PortalPostgrestOptions
+    options?: FetchPortalAppointmentsOptions
 ): Promise<PortalViewReadResult<PortalAppointmentView[]>> {
     const db = options?.dbClient || supabase;
+    const allowedSet =
+        options?.allowedCreationIds !== undefined
+            ? new Set(
+                  Array.from(options.allowedCreationIds)
+                      .filter((id) => typeof id === 'string' && PORTAL_UUID_REGEX.test(id.trim()))
+                      .map((id) => id.trim().toLowerCase())
+              )
+            : null;
+
+    const mapRows = (rawList: unknown): PortalAppointmentView[] => {
+        if (!Array.isArray(rawList)) return [];
+        return rawList
+            .map(sanitizeAppointmentView)
+            .filter((row): row is PortalAppointmentView => row !== null)
+            .map((row) => {
+                if (
+                    allowedSet !== null &&
+                    row.creation_id !== null &&
+                    !allowedSet.has(row.creation_id.toLowerCase())
+                ) {
+                    return { ...row, creation_id: null };
+                }
+                return row;
+            });
+    };
+
     try {
         const { data, error } = await db
             .from(PORTAL_CANONICAL_VIEWS.appointments)
-            .select(
-                'id, appointment_type, status, starts_at, ends_at, location_space, preparation_notes'
-            )
+            .select(PORTAL_APPOINTMENTS_P3_COLUMNS)
             .order('starts_at', { ascending: true });
 
         if (!error) {
-            const rows = Array.isArray(data) ? data.map(sanitizeAppointmentView) : [];
             return {
                 ok: true,
                 status: 'ok',
-                data: rows,
+                data: mapRows(data),
                 environment: 'production',
             };
+        }
+
+        if (
+            isPortalP3UndefinedColumnFallbackEligible(
+                error,
+                PORTAL_APPOINTMENTS_NEW_P3_COLUMN_NAMES
+            )
+        ) {
+            const fallbackRes = await db
+                .from(PORTAL_CANONICAL_VIEWS.appointments)
+                .select(PORTAL_APPOINTMENTS_P1_FALLBACK_COLUMNS)
+                .order('starts_at', { ascending: true });
+
+            if (!fallbackRes.error) {
+                return {
+                    ok: true,
+                    status: 'ok',
+                    data: mapRows(fallbackRes.data),
+                    environment: 'production',
+                };
+            }
+            return buildViewFailureResult<PortalAppointmentView[]>(
+                [],
+                classifyViewReadError(fallbackRes.error)
+            );
         }
 
         return buildViewFailureResult<PortalAppointmentView[]>([], classifyViewReadError(error));
@@ -3512,26 +3647,91 @@ export async function fetchPortalAppointmentsView(
     }
 }
 
+export interface FetchPortalFittingSessionsOptions extends PortalPostgrestOptions {
+    creationId?: string;
+    allowedCreationIds?: Iterable<string>;
+}
+
 export async function fetchPortalFittingSessionsView(
-    options?: PortalPostgrestOptions
+    options?: FetchPortalFittingSessionsOptions
 ): Promise<PortalViewReadResult<PortalFittingSessionView[]>> {
     const db = options?.dbClient || supabase;
-    try {
-        const { data, error } = await db
-            .from(PORTAL_CANONICAL_VIEWS.fittingSessions)
-            .select(
-                'id, creation_id, session_number, round_type, title, status, scheduled_at, conducted_at, location_note'
-            )
+    const currentEnvironment = _postgrestDemoMode ? 'demo_unavailable' : 'production';
+
+    if (options?.creationId !== undefined) {
+        const cleanId = String(options.creationId || '').trim();
+        if (!PORTAL_UUID_REGEX.test(cleanId)) {
+            return {
+                ok: false,
+                status: 'error',
+                data: [],
+                environment: currentEnvironment,
+                errorCode: '22P02',
+                errorMessage: 'Identificador de creación inválido.',
+            };
+        }
+    }
+
+    const allowedSet =
+        options?.allowedCreationIds !== undefined
+            ? new Set(
+                  Array.from(options.allowedCreationIds)
+                      .filter((id) => typeof id === 'string' && PORTAL_UUID_REGEX.test(id.trim()))
+                      .map((id) => id.trim().toLowerCase())
+              )
+            : null;
+
+    const mapRows = (rawList: unknown): PortalFittingSessionView[] => {
+        if (!Array.isArray(rawList)) return [];
+        return rawList
+            .map(sanitizeFittingSessionView)
+            .filter((row): row is PortalFittingSessionView => row !== null)
+            .filter((row) =>
+                allowedSet === null ? true : allowedSet.has(row.creation_id.toLowerCase())
+            );
+    };
+
+    const runSelect = async (columns: string) => {
+        let query = db.from(PORTAL_CANONICAL_VIEWS.fittingSessions).select(columns);
+        if (options?.creationId) {
+            query = query.eq('creation_id', options.creationId.trim());
+        }
+        return query
+            .order('session_number', { ascending: true })
             .order('scheduled_at', { ascending: true });
+    };
+
+    try {
+        const { data, error } = await runSelect(PORTAL_FITTINGS_P3_COLUMNS);
 
         if (!error) {
-            const rows = Array.isArray(data) ? data.map(sanitizeFittingSessionView) : [];
             return {
                 ok: true,
                 status: 'ok',
-                data: rows,
+                data: mapRows(data),
                 environment: 'production',
             };
+        }
+
+        if (
+            isPortalP3UndefinedColumnFallbackEligible(
+                error,
+                PORTAL_FITTINGS_NEW_P3_COLUMN_NAMES
+            )
+        ) {
+            const fallbackRes = await runSelect(PORTAL_FITTINGS_P1_FALLBACK_COLUMNS);
+            if (!fallbackRes.error) {
+                return {
+                    ok: true,
+                    status: 'ok',
+                    data: mapRows(fallbackRes.data),
+                    environment: 'production',
+                };
+            }
+            return buildViewFailureResult<PortalFittingSessionView[]>(
+                [],
+                classifyViewReadError(fallbackRes.error)
+            );
         }
 
         return buildViewFailureResult<PortalFittingSessionView[]>(
@@ -3772,12 +3972,23 @@ export async function fetchClientPortalDashboardData(
         })
     );
 
+    const authorizedCreationIdSet = new Set(
+        filteredCreations.map((cr) => cr.id.toLowerCase())
+    );
+
     const filteredAppointments = shouldReadAppointments
-        ? appointmentsRes.data.filter((ap) => ap.status !== 'cancelled')
+        ? appointmentsRes.data
+              .filter((ap) => ap.status !== 'cancelled')
+              .map((ap) =>
+                  ap.creation_id && !authorizedCreationIdSet.has(ap.creation_id.toLowerCase())
+                      ? { ...ap, creation_id: null }
+                      : ap
+              )
         : [];
 
     const filteredFittings = fittingsRes.data.filter(
         (fs) =>
+            authorizedCreationIdSet.has(fs.creation_id.toLowerCase()) &&
             Boolean(projection.byCreationId[fs.creation_id]?.canViewFittings) &&
             evaluatePortalPermission({
                 accessStatus: access.status,

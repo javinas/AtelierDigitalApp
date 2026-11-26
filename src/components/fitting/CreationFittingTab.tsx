@@ -21,11 +21,13 @@ import {
     View,
 } from 'react-native';
 import { colors } from '../../theme/colors';
+import { useAuth } from '../../context/AuthContext';
 import { Creation, CreationStatus } from '../../types/creation';
 import { CreationCommercialProfile } from '../../types/commercial';
 import {
     FittingAdjustment,
     FittingAdjustmentStatus,
+    FittingClientVisibility,
     FittingSession,
     FittingSessionWithRelations,
     M06_ERROR_NAMES,
@@ -34,7 +36,9 @@ import { fetchCommercialProfile } from '../../services/commercialService';
 import {
     fetchCreationM02FittingContext,
     fetchFittingSessionsByCreation,
+    setFittingSessionPortalVisibility,
 } from '../../services/fittingService';
+import { validateFittingPortalPublication } from '../../utils/portalFittingsAndAgenda';
 import {
     FITTING_APPROVAL_SCOPE_LABELS,
     FITTING_ROUND_LABELS,
@@ -75,6 +79,10 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
     onOpenCad,
     onStatusChange,
 }) => {
+    const { profile } = useAuth();
+    const canManagePortalVisibility =
+        profile?.role === 'admin' || profile?.role === 'designer';
+
     // --------------------------------------------------------------------------
     // ESTADO DE DATOS Y CARGA
     // --------------------------------------------------------------------------
@@ -85,6 +93,7 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [isConcurrencyConflict, setIsConcurrencyConflict] = useState<boolean>(false);
+    const [updatingVisibilitySessionId, setUpdatingVisibilitySessionId] = useState<string | null>(null);
 
     // --------------------------------------------------------------------------
     // ESTADO DE MODALES
@@ -277,6 +286,65 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
         setIsDeliveryModalOpen(false);
         loadFittingData(updatedSession.id);
         onStatusChange?.('completed');
+    };
+
+    const handleChangePortalVisibility = async (
+        targetSession: FittingSession,
+        targetVisibility: FittingClientVisibility
+    ) => {
+        const check = validateFittingPortalPublication({
+            actorRole: profile?.role ?? null,
+            sessionId: targetSession.id,
+            sessionStatus: targetSession.status,
+            expectedRowVersion: targetSession.row_version,
+            targetVisibility,
+        });
+
+        if (!check.allowed) {
+            setErrorMessage(
+                check.reason || 'No fue posible validar el cambio de visibilidad hacia el Portal.'
+            );
+            return;
+        }
+
+        setUpdatingVisibilitySessionId(targetSession.id);
+        setErrorMessage(null);
+        setIsConcurrencyConflict(false);
+
+        try {
+            const res = await setFittingSessionPortalVisibility({
+                sessionId: targetSession.id,
+                expectedRowVersion: targetSession.row_version,
+                clientVisibility: targetVisibility,
+            });
+
+            if (res.error) {
+                if (res.error.code === M06_ERROR_NAMES.CONCURRENCY_CONFLICT) {
+                    setIsConcurrencyConflict(true);
+                }
+                setErrorMessage(res.error.message);
+                return;
+            }
+
+            if (res.data?.session) {
+                setSessions((prev) =>
+                    prev.map((s) =>
+                        s.id === res.data!.session.id
+                            ? {
+                                  ...s,
+                                  client_visibility: res.data!.session.client_visibility,
+                                  row_version: res.data!.session.row_version,
+                                  updated_at: res.data!.session.updated_at,
+                              }
+                            : s
+                    )
+                );
+            } else {
+                await loadFittingData(targetSession.id);
+            }
+        } finally {
+            setUpdatingVisibilitySessionId(null);
+        }
     };
 
     // --------------------------------------------------------------------------
@@ -643,10 +711,17 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
                                     (a) => a.status === 'pending' || a.status === 'applied'
                                 ).length}
                                 canDeliver={canDeliver}
+                                canManagePortalVisibility={canManagePortalVisibility}
+                                isUpdatingPortalVisibility={
+                                    updatingVisibilitySessionId === selectedSession.id
+                                }
                                 onEdit={handleOpenEditSession}
                                 onApprove={handleOpenApproveSession}
                                 onAddAdjustment={handleOpenAddAdjustment}
                                 onDeliver={handleOpenDelivery}
+                                onChangePortalVisibility={(sess, nextVis) =>
+                                    void handleChangePortalVisibility(sess, nextVis)
+                                }
                             />
 
                             {/* Galería de evidencias fotográficas privadas */}

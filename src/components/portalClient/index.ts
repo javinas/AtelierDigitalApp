@@ -28,3 +28,9 @@ export type { PortalSectionNavProps } from './PortalSectionNav';
 
 export { CreationProgressStepper } from './CreationProgressStepper';
 export type { CreationProgressStepperProps } from './CreationProgressStepper';
+
+export { PortalAppointmentCard } from './PortalAppointmentCard';
+export type { PortalAppointmentCardProps } from './PortalAppointmentCard';
+
+export { CreationFittingTracker } from './CreationFittingTracker';
+export type { CreationFittingTrackerProps } from './CreationFittingTracker';
