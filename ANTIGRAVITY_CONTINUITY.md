@@ -2,9 +2,23 @@
 
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
-- **Módulo:** M09 — Portal del Cliente · **Bloque P3 en Rama `preview/m09-p3-fittings-agenda` (ACT-12 Implementación Local Controlada `PASS` · Migración P3 `20261126180000` LOCAL / NO APLICADA · `main` intacto en `864ff02`)**
-- **Fecha actualización:** 2026-11-26T14:45:00-05:00 (`2026-11-26T19:45Z`)
-- **Avance actual (ACT-12 — Implementación Local Controlada de M09 P3: Citas, Fittings y Seguimiento de Pruebas — `PASS` local):**
+- **Módulo:** M09 — Portal del Cliente · **Bloque P3 en Rama `preview/m09-p3-fittings-agenda` (ACT-13.2-R1 Corrección Local Owner Transitorio `PASS` · Migración P3 `20261126180000` LOCAL / NO APLICADA · `main` intacto en `864ff02`)**
+- **Fecha actualización:** 2026-11-27T06:46:00-05:00 (`2026-11-27T11:46Z`)
+- **Avance actual (ACT-13.2-R1 — Corrección Local de Migración M09 P3: Owner Transitorio para Resolución de `auth` — `PASS` local):**
+  1. **Registro de ACT-13.1 (`PREPARADO`, `19/19 PASS`) y ACT-13.2 (`BLOCKED` con rollback atómico `100 %` verificado):**
+     - En `ACT-13.2` (`2026-11-27T11:27:24Z`), `supabase db push` falló de forma limpia y transaccional en la sentencia 8 (`CREATE OR REPLACE VIEW public.v_portal_appointments` bajo `SET LOCAL ROLE atelier_portal_reader`) con `SQLSTATE 42501: permission denied for schema auth` al parsear `auth.uid()`.
+     - **Causa raíz empíricamente verificada (`--read-only`):** `atelier_portal_reader` posee `EXECUTE` sobre `auth.uid()` pero carece intencionalmente de `USAGE` sobre el esquema `auth` (`has_schema_privilege = false`). En PostgreSQL 17, el parseo DDL de `CREATE OR REPLACE VIEW` exige `USAGE` sobre `auth` en el rol activo.
+     - **Rollback atómico certificado (`0` reintentos, `0` residuos):** Supabase Production (`trgoqqvsprknswobvniu`) permaneció en `32/32` migraciones (`max_mig = 20261126040000`), vistas en `7` y `9` columnas, `9` y `10` column grants, `MD5` de `protect_m06_fitting_session_history()` intacto en `813f059e3bf02118076c27012d8ac278`, `p3_rpc_exists = false`, `C15 = approved` y `12/12` huellas `MD5` de tablas idénticas carácter por carácter a `ACT-13.1`.
+  2. **Corrección local exclusiva de Sección 3 en `supabase/migrations/20261126180000_m09_p3_appointments_fittings_portal.sql`:**
+     - **Nuevo `SHA-256`:** **`24944A250F8D1614A6973E3CAA8A609D22C1ECD14FAC31A6B30802E93F826720`** (reemplaza el hash anterior `2A56C2CE0DCD8AD68D45C325923E81F0E7E783F70DD36C62319DEF95F4D80611`).
+     - Aplica la secuencia transaccional de owner transitorio sin `DROP VIEW` y con **cero privilegios otorgados sobre el esquema `auth` a `atelier_portal_reader`**: (a) guarda `OID` previo de ambas vistas, (b) habilita transitoriamente `INHERIT TRUE` en `postgres` para transferir `OWNER TO postgres` y restablece `INHERIT FALSE, SET TRUE` de inmediato, (c) ejecuta `CREATE OR REPLACE VIEW` como `postgres` resolviendo `auth.uid()` y preservando `OID`, (d) restituye inmediatamente `OWNER TO atelier_portal_reader` con `GRANT/REVOKE CREATE ON SCHEMA public`, (e) reafirma `REVOKE ALL FROM PUBLIC, anon` y `GRANT SELECT TO authenticated` bajo `SET LOCAL ROLE atelier_portal_reader`, y (f) verifica intra-transaccionalmente preservación de `OID`, `owner = atelier_portal_reader`, `0` privilegios sobre `auth`, `0` `CREATE` sobre `public` y `inherit_option = false`.
+  3. **Validaciones locales certificadas (`0` conexiones a Production en `ACT-13.2-R1`):**
+     - `npx tsc --noEmit`: **`Exit 0`** (`0` errores).
+     - ESLint focalizado en bloque M09 P3: **`Exit 0`** (`0` errores, `0` warnings).
+     - Suite `src/utils/__tests__/portalP3FittingsAndAgenda.test.ts`: **`13/13 PASS`** (12 pruebas originales intactas + prueba #13 de orden exacto de owner transitorio y ausencia de `GRANT` sobre `auth`).
+     - `npx expo export --platform web`: **`Exit 0`**.
+  4. **Pendientes explícitos:** **`ACT-13.2-R2`** pendiente de autorización expresa (preflight final y aplicación controlada en Supabase Production con el nuevo `SHA-256 = 24944A250F8D1614A6973E3CAA8A609D22C1ECD14FAC31A6B30802E93F826720`), seguido de **`ACT-14`** (integración fast-forward en `main` y promoción a Vercel Production).
+- **Avance previo (ACT-12 — Implementación Local Controlada de M09 P3: Citas, Fittings y Seguimiento de Pruebas — `PASS` local en commit `5243731`):**
   1. **Rama aislada desde baseline certificado:** `preview/m09-p3-fittings-agenda` creada desde `main = origin/main = 864ff02b786b864f1661ab3bfa92afb6520509dc` (`ACT-09` Go-Live M09 P1 en Production `https://www.bykatherinecarroll.com`, `ACT-10` reconocimiento P2–P8 y `ACT-11` diseño P3 aprobados).
   2. **Migración SQL incremental local (NO APLICADA en remoto):** `supabase/migrations/20261126180000_m09_p3_appointments_fittings_portal.sql` (`SHA-256 = 2A56C2CE0DCD8AD68D45C325923E81F0E7E783F70DD36C62319DEF95F4D80611`):
      - `GRANT SELECT` mínimo a nivel de columna para `atelier_portal_reader`: `+1` en `atelier_appointments` (`creation_id`, total `10/29`) y `+5` en `atelier_fitting_sessions` (`footwear_heel_cm`, `garment_state_note`, `approval_scope`, `fit_approved_at`, `delivery_confirmed_at`, total `15/43`); `0/35` en `atelier_fitting_adjustments`.

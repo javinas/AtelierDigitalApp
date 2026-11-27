@@ -695,4 +695,74 @@ test.describe('M09 P3 — Seguridad H-P3-01, RPC y Auditoría Estática de Migra
         expect(sql).not.toContain('90215c93-666b-45e7-9b52-08a35f4d5e5b');
         expect(sql).not.toContain('141693a0-01e8-498a-bbb3-1c4f98036543');
     });
+
+    test('ACT-13.2-R1: verifica orden exacto de owner transitorio postgres -> atelier_portal_reader y cero privilegios sobre schema auth', () => {
+        const nodeProcess = (
+            globalThis as unknown as {
+                process: {
+                    cwd: () => string;
+                    getBuiltinModule: (name: string) => any;
+                };
+            }
+        ).process;
+        const nodeFs = nodeProcess.getBuiltinModule('fs') as {
+            readFileSync: (p: string, enc: string) => string;
+        };
+        const nodePath = nodeProcess.getBuiltinModule('path') as {
+            resolve: (...parts: string[]) => string;
+        };
+
+        const sqlPath = nodePath.resolve(
+            nodeProcess.cwd(),
+            'supabase/migrations/20261126180000_m09_p3_appointments_fittings_portal.sql'
+        );
+        const sql = nodeFs.readFileSync(sqlPath, 'utf8');
+        const executableSql = sql.replace(/--.*$/gm, '');
+
+        // Prohibido otorgar USAGE o CREATE sobre schema auth o funciones/tablas de auth
+        expect(executableSql).not.toMatch(/GRANT\s+.*\s+ON\s+SCHEMA\s+auth\b/i);
+        expect(executableSql).not.toMatch(/GRANT\s+.*\s+ON\s+.*\bauth\./i);
+
+        // Secuencia estricta dentro de Sección 3:
+        // 1) OWNER TO postgres -> 2) CREATE OR REPLACE VIEW (ambas) ->
+        // 3) GRANT CREATE ON SCHEMA public -> 4) OWNER TO atelier_portal_reader ->
+        // 5) REVOKE CREATE ON SCHEMA public -> 6) SET LOCAL ROLE atelier_portal_reader -> 7) RESET ROLE
+        const idxOwnerToPostgresAppt = executableSql.indexOf(
+            'ALTER VIEW public.v_portal_appointments OWNER TO postgres;'
+        );
+        const idxOwnerToPostgresFit = executableSql.indexOf(
+            'ALTER VIEW public.v_portal_fitting_sessions OWNER TO postgres;'
+        );
+        const idxCreateAppt = executableSql.indexOf(
+            'CREATE OR REPLACE VIEW public.v_portal_appointments'
+        );
+        const idxCreateFit = executableSql.indexOf(
+            'CREATE OR REPLACE VIEW public.v_portal_fitting_sessions'
+        );
+        const idxGrantCreatePublic = executableSql.indexOf(
+            'GRANT CREATE ON SCHEMA public TO atelier_portal_reader;'
+        );
+        const idxOwnerRestoreAppt = executableSql.indexOf(
+            'ALTER VIEW public.v_portal_appointments OWNER TO atelier_portal_reader;'
+        );
+        const idxOwnerRestoreFit = executableSql.indexOf(
+            'ALTER VIEW public.v_portal_fitting_sessions OWNER TO atelier_portal_reader;'
+        );
+        const idxRevokeCreatePublic = executableSql.indexOf(
+            'REVOKE CREATE ON SCHEMA public FROM atelier_portal_reader;'
+        );
+        const idxSetRole = executableSql.indexOf('SET LOCAL ROLE atelier_portal_reader;');
+        const idxResetRole = executableSql.indexOf('RESET ROLE;');
+
+        expect(idxOwnerToPostgresAppt).toBeGreaterThan(0);
+        expect(idxOwnerToPostgresFit).toBeGreaterThan(idxOwnerToPostgresAppt);
+        expect(idxCreateAppt).toBeGreaterThan(idxOwnerToPostgresFit);
+        expect(idxCreateFit).toBeGreaterThan(idxCreateAppt);
+        expect(idxGrantCreatePublic).toBeGreaterThan(idxCreateFit);
+        expect(idxOwnerRestoreAppt).toBeGreaterThan(idxGrantCreatePublic);
+        expect(idxOwnerRestoreFit).toBeGreaterThan(idxOwnerRestoreAppt);
+        expect(idxRevokeCreatePublic).toBeGreaterThan(idxOwnerRestoreFit);
+        expect(idxSetRole).toBeGreaterThan(idxRevokeCreatePublic);
+        expect(idxResetRole).toBeGreaterThan(idxSetRole);
+    });
 });

@@ -13,7 +13,11 @@
 --        (summary_notes, client_feedback_notes, fit_approval_notes, delivery_notes,
 --        delivery_checklist, balance_assessment, requires_cad_revision, row_version, etc.).
 --      - public.atelier_fitting_adjustments: 0 columnas concedidas (100 % excluida).
---   2. Extender de forma aditiva (sin DROP VIEW) bajo SET LOCAL ROLE atelier_portal_reader:
+--   2. Extender de forma aditiva (sin DROP VIEW, preservando OID) mediante el
+--      patrón certificado de owner transitorio postgres -> atelier_portal_reader
+--      (ACT-13.2-R1: postgres resuelve auth.uid() en parseo DDL sin otorgar
+--      USAGE ON SCHEMA auth a atelier_portal_reader, restituyendo de inmediato
+--      OWNER TO atelier_portal_reader y reafirmando ACL bajo SET LOCAL ROLE):
 --      - public.v_portal_appointments: añade creation_id al final (posición 8),
 --        enmascarado a NULL cuando la clienta no posee creations:view sobre esa pieza.
 --        Preserva permiso global appointments:view, client_visibility = 'client_visible',
@@ -241,12 +245,45 @@ GRANT SELECT (
 REVOKE ALL ON TABLE public.atelier_fitting_adjustments FROM atelier_portal_reader;
 
 -- ------------------------------------------------------------------------------
--- 3. EXTENSIÓN ADITIVA DE VISTAS BAJO ROL PROPIETARIO (SIN DROP VIEW)
+-- 3. EXTENSIÓN ADITIVA DE VISTAS CON OWNER TRANSITORIO (SIN DROP VIEW — ACT-13.2-R1)
 -- ------------------------------------------------------------------------------
-SET LOCAL ROLE atelier_portal_reader;
+-- Motivo técnico PostgreSQL 17 (ACT-13.2):
+--   atelier_portal_reader carece intencionalmente de USAGE sobre el esquema auth
+--   (principio de mínimo privilegio). Para ejecutar CREATE OR REPLACE VIEW sin
+--   DROP VIEW ni otorgar privilegios sobre auth:
+--     a) Se registran los OIDs previos de ambas vistas en variables locales.
+--     b) Se habilita transitoriamente INHERIT TRUE para permitir transferir el
+--        owner de ambas vistas a postgres y se restablece INHERIT FALSE de inmediato.
+--     c) Se recrean ambas vistas como postgres (resolviendo auth.uid() en parseo DDL
+--        y conservando intacto el OID de cada vista).
+--     d) Se restituye inmediatamente OWNER TO atelier_portal_reader con CREATE
+--        transitorio sobre public y revocación inmediata.
+--     e) Se reafirman REVOKE/GRANT bajo SET LOCAL ROLE atelier_portal_reader
+--        (grantor correcto en PostgreSQL 17) y se verifica estado final de Sección 3.
+DO $$
+BEGIN
+    PERFORM pg_catalog.set_config(
+        'atelier.p3_appt_view_oid',
+        ('public.v_portal_appointments'::regclass)::oid::text,
+        true
+    );
+    PERFORM pg_catalog.set_config(
+        'atelier.p3_fit_view_oid',
+        ('public.v_portal_fitting_sessions'::regclass)::oid::text,
+        true
+    );
+END;
+$$;
 
--- 3.1 Citas M08 -> M09: mantiene columnas 1..7 intactas y añade creation_id (col 8)
---     enmascarado cuando creations:view no está activo sobre esa creación.
+-- 3.1 Transferencia transitoria de owner a postgres (con restitución inmediata de INHERIT FALSE)
+GRANT atelier_portal_reader TO postgres WITH INHERIT TRUE, SET TRUE;
+
+ALTER VIEW public.v_portal_appointments OWNER TO postgres;
+ALTER VIEW public.v_portal_fitting_sessions OWNER TO postgres;
+
+GRANT atelier_portal_reader TO postgres WITH INHERIT FALSE, SET TRUE;
+
+-- 3.2 Citas M08 -> M09 (ejecutada como postgres; mantiene columnas 1..7 y añade creation_id en col 8)
 CREATE OR REPLACE VIEW public.v_portal_appointments
 WITH (security_barrier = true, security_invoker = false) AS
 SELECT
@@ -272,7 +309,7 @@ WHERE ap.client_id IS NOT NULL
   AND ap.client_visibility = 'client_visible'
   AND ap.status NOT IN ('cancelled');
 
--- 3.2 Fittings M06 -> M09: mantiene columnas 1..9 intactas y añade columnas curadas 10..14
+-- 3.3 Fittings M06 -> M09 (ejecutada como postgres; mantiene columnas 1..9 y añade columnas curadas 10..14)
 CREATE OR REPLACE VIEW public.v_portal_fitting_sessions
 WITH (security_barrier = true, security_invoker = false) AS
 SELECT
@@ -300,11 +337,63 @@ WHERE a.auth_user_id = auth.uid()
   AND public.has_portal_permission('creations', 'view', fs.creation_id)
   AND public.has_portal_permission('fittings', 'view', fs.creation_id);
 
--- Reafirmar ACLs con grantor atelier_portal_reader (PostgreSQL 17)
+-- 3.4 Restitución inmediata de propiedad a atelier_portal_reader (patrón certificado 20261118000000 / 20261126040000)
+GRANT CREATE ON SCHEMA public TO atelier_portal_reader;
+
+ALTER VIEW public.v_portal_appointments OWNER TO atelier_portal_reader;
+ALTER VIEW public.v_portal_fitting_sessions OWNER TO atelier_portal_reader;
+
+REVOKE CREATE ON SCHEMA public FROM atelier_portal_reader;
+
+-- 3.5 Reafirmar ACLs bajo el rol propietario atelier_portal_reader (grantor PostgreSQL 17)
+SET LOCAL ROLE atelier_portal_reader;
+
 REVOKE ALL ON public.v_portal_appointments, public.v_portal_fitting_sessions FROM PUBLIC, anon;
 GRANT SELECT ON public.v_portal_appointments, public.v_portal_fitting_sessions TO authenticated;
 
 RESET ROLE;
+
+-- 3.6 Verificación inmediata intra-transaccional de preservación de OID, restitución de owner y aislamiento de schema auth
+DO $$
+BEGIN
+    IF (('public.v_portal_appointments'::regclass)::oid::text
+        IS DISTINCT FROM pg_catalog.current_setting('atelier.p3_appt_view_oid', true))
+       OR (('public.v_portal_fitting_sessions'::regclass)::oid::text
+           IS DISTINCT FROM pg_catalog.current_setting('atelier.p3_fit_view_oid', true)) THEN
+        RAISE EXCEPTION 'SECCIÓN 3 FALLIDA: el OID de v_portal_appointments o v_portal_fitting_sessions fue alterado.'
+            USING ERRCODE = '42501';
+    END IF;
+
+    IF pg_catalog.pg_get_userbyid((SELECT relowner FROM pg_catalog.pg_class WHERE oid = 'public.v_portal_appointments'::regclass)) <> 'atelier_portal_reader'
+       OR pg_catalog.pg_get_userbyid((SELECT relowner FROM pg_catalog.pg_class WHERE oid = 'public.v_portal_fitting_sessions'::regclass)) <> 'atelier_portal_reader' THEN
+        RAISE EXCEPTION 'SECCIÓN 3 FALLIDA: las vistas deben quedar con owner atelier_portal_reader.'
+            USING ERRCODE = '42501';
+    END IF;
+
+    IF pg_catalog.has_schema_privilege('atelier_portal_reader', 'auth', 'USAGE')
+       OR pg_catalog.has_schema_privilege('atelier_portal_reader', 'auth', 'CREATE')
+       OR pg_catalog.has_schema_privilege('atelier_portal_reader', 'public', 'CREATE') THEN
+        RAISE EXCEPTION 'SECCIÓN 3 FALLIDA: atelier_portal_reader no debe poseer privilegios sobre auth ni CREATE sobre public.'
+            USING ERRCODE = '42501';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM pg_catalog.pg_auth_members m
+        JOIN pg_catalog.pg_roles r ON m.roleid = r.oid
+        JOIN pg_catalog.pg_roles mbr ON m.member = mbr.oid
+        WHERE r.rolname = 'atelier_portal_reader'
+          AND mbr.rolname = 'postgres'
+          AND m.inherit_option = true
+    ) THEN
+        RAISE EXCEPTION 'SECCIÓN 3 FALLIDA: postgres no debe conservar inherit_option = true sobre atelier_portal_reader.'
+            USING ERRCODE = '42501';
+    END IF;
+
+    PERFORM pg_catalog.set_config('atelier.p3_appt_view_oid', '', true);
+    PERFORM pg_catalog.set_config('atelier.p3_fit_view_oid', '', true);
+END;
+$$;
 
 -- ------------------------------------------------------------------------------
 -- 4. RESOLUCIÓN H-P3-01: EXCEPCIÓN ESTRICTA EN TRIGGER + RPC DEDICADA M06/M09
