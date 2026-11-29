@@ -414,6 +414,7 @@ export const PORTAL_CANONICAL_VIEWS = {
     appointments: 'v_portal_appointments',
     fittingSessions: 'v_portal_fitting_sessions',
     creationProgress: 'v_portal_creation_progress',
+    payments: 'v_portal_payments',
 } as const;
 
 export type PortalCanonicalViewKey = keyof typeof PORTAL_CANONICAL_VIEWS;
@@ -483,7 +484,9 @@ export interface PortalMeasurementSessionView {
 }
 
 /**
- * Proyección exacta de public.v_portal_commercial_quotes (M09-A v2.10).
+ * Proyección exacta de public.v_portal_commercial_quotes (M09-A v2.10 + extensión aditiva M09 P5).
+ * Mantiene intactas las 9 columnas base y añade de forma retrocompatible los campos curados
+ * de desglose comercial y saldos mantenidos por M07 (cero exposición de snapshot_data ni notes).
  */
 export interface PortalCommercialQuoteView {
     id: string;
@@ -495,6 +498,18 @@ export interface PortalCommercialQuoteView {
     valid_until: string | null;
     status: string;
     approved_at: string | null;
+    /** M09 P5: Desglose comercial seguro y saldos calculados exclusivamente por M07 */
+    subtotal_gross?: number | null;
+    discount_amount?: number | null;
+    subtotal_net?: number | null;
+    tax_rate_pct?: number | null;
+    tax_amount?: number | null;
+    advance_suggested_amount?: number | null;
+    advance_paid_amount?: number | null;
+    balance_pending_amount?: number | null;
+    estimated_delivery_days?: number | null;
+    terms_and_conditions?: string | null;
+    created_at?: string | null;
 }
 
 /**
@@ -561,6 +576,8 @@ export interface ClientPortalDashboardData {
     commercialQuotes: PortalCommercialQuoteView[];
     appointments: PortalAppointmentView[];
     fittingSessions: PortalFittingSessionView[];
+    /** M09 P5: Pagos y reembolsos verificados proyectados desde public.v_portal_payments */
+    payments?: PortalPaymentView[];
     status: PortalViewReadStatus;
     isDemoMode: boolean;
     environment: PortalEnvironmentMode;
@@ -641,4 +658,130 @@ export interface PortalCreationProgressView {
     estimated_delivery_date: string | null;
     actual_delivery_date: string | null;
     updated_at: string;
+}
+
+// ==============================================================================
+// CONTRATOS M09 P5: COTIZACIONES CURADAS, PAGOS CONSULTIVOS Y SALDOS (ACT-17)
+// ==============================================================================
+// Alcance estrictamente consultivo (solo lectura). Cero importación de contratos
+// internos M03/M07 con datos de costeo, márgenes, proveedores o anulaciones.
+// ==============================================================================
+
+export const PORTAL_QUOTE_PUBLIC_STATUSES = ['accepted', 'sent', 'expired'] as const;
+
+export type PortalQuotePublicStatus = (typeof PORTAL_QUOTE_PUBLIC_STATUSES)[number];
+
+export const PORTAL_PAYMENT_MOVEMENT_TYPES = [
+    'advance',
+    'installment',
+    'final_payment',
+    'refund',
+] as const;
+
+export type PortalPaymentMovementType = (typeof PORTAL_PAYMENT_MOVEMENT_TYPES)[number];
+
+export const PORTAL_PAYMENT_METHODS = [
+    'transfer',
+    'wompi',
+    'bold',
+    'cash',
+    'card',
+    'other',
+] as const;
+
+export type PortalPaymentMethod = (typeof PORTAL_PAYMENT_METHODS)[number];
+
+/**
+ * Proyección estricta de 11 columnas desde public.v_portal_payments (M09 P5).
+ * Excluye explícitamente material_purchase, workshop_expense, movimientos anulados,
+ * notes, void_reason, supplier_id, material_id, receipt_url y media_asset_id.
+ */
+export interface PortalPaymentView {
+    id: string;
+    creation_id: string;
+    quote_id: string | null;
+    movement_type: PortalPaymentMovementType;
+    amount: number;
+    currency: string;
+    payment_method: PortalPaymentMethod;
+    reference_number: string | null;
+    movement_date: string;
+    has_receipt_registered: boolean;
+    created_at: string;
+}
+
+/**
+ * Estados visuales informativos y honestos para la presentación consultiva P5.
+ * La contabilidad y el cálculo de saldos pertenecen exclusivamente a M07.
+ */
+export type PortalFinancialDisplayState =
+    | 'empty_no_quote_no_payments'
+    | 'payments_without_formal_quote'
+    | 'quote_sent_pending_decision'
+    | 'quote_expired'
+    | 'quote_accepted_unpaid'
+    | 'quote_accepted_partially_paid'
+    | 'quote_accepted_paid_in_full';
+
+export interface PortalFormattedPaymentItem {
+    id: string;
+    creationId: string;
+    quoteId: string | null;
+    movementType: PortalPaymentMovementType;
+    movementTypeLabel: string;
+    isRefund: boolean;
+    amount: number;
+    currency: string;
+    formattedAmount: string;
+    paymentMethod: PortalPaymentMethod;
+    paymentMethodLabel: string;
+    referenceNumber: string | null;
+    movementDate: string;
+    hasReceiptRegistered: boolean;
+    receiptStatusLabel: string;
+    createdAt: string;
+}
+
+export interface PortalCurrencyPaymentBucket {
+    currency: string;
+    items: PortalFormattedPaymentItem[];
+    paymentsCount: number;
+    refundsCount: number;
+}
+
+export interface PortalCreationQuotesSelection {
+    primaryQuote: PortalCommercialQuoteView | null;
+    historicalQuotes: PortalCommercialQuoteView[];
+    activeAcceptedQuote: PortalCommercialQuoteView | null;
+    quoteLifecycleState: 'none' | PortalQuotePublicStatus;
+    totalPublicQuotesCount: number;
+}
+
+export interface PortalCreationFinancialStatement {
+    creationId: string;
+    displayState: PortalFinancialDisplayState;
+    statusBadgeLabel: string;
+    editorialHeadline: string;
+    editorialNote: string;
+    quotesSelection: PortalCreationQuotesSelection;
+    contractCurrency: string | null;
+    /** Total acordado tomado de la cotización principal (null si no hay cotización formal) */
+    quotedTotal: number | null;
+    formattedQuotedTotal: string;
+    /** Anticipo sugerido tomado de commercial_quotes (null si no aplica o columna P5 no disponible) */
+    suggestedAdvanceAmount: number | null;
+    formattedSuggestedAdvance: string;
+    /** Abono acumulado autoritativo calculado por M07 en commercial_quotes (jamás recalculado en M09) */
+    authoritativePaidAmount: number | null;
+    formattedAuthoritativePaid: string;
+    /** Saldo pendiente autoritativo calculado por M07 en commercial_quotes (jamás recalculado en M09) */
+    authoritativePendingBalance: number | null;
+    formattedAuthoritativePendingBalance: string;
+    hasAuthoritativeM07Balance: boolean;
+    contractCurrencyBucket: PortalCurrencyPaymentBucket | null;
+    alternateCurrencyBuckets: PortalCurrencyPaymentBucket[];
+    allCurrencyBuckets: PortalCurrencyPaymentBucket[];
+    hasAlternateCurrencyPayments: boolean;
+    hasRefundMovements: boolean;
+    totalValidMovementsCount: number;
 }

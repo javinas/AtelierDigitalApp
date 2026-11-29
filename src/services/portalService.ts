@@ -29,6 +29,9 @@ import {
     IssuePortalInvitationResult,
     PORTAL_ACTIONS,
     PORTAL_CANONICAL_VIEWS,
+    PORTAL_PAYMENT_METHODS,
+    PORTAL_PAYMENT_MOVEMENT_TYPES,
+    PORTAL_QUOTE_PUBLIC_STATUSES,
     PORTAL_RESOURCES,
     PORTAL_TELEMETRY_EVENTS,
     PortalAccessStatus,
@@ -50,6 +53,9 @@ import {
     PortalInvitationVerifyResult,
     PortalMeasurementSessionView,
     PortalOperatingModeSnapshot,
+    PortalPaymentMethod,
+    PortalPaymentMovementType,
+    PortalPaymentView,
     PortalPermissionMutationResult,
     PortalPermissionsProjection,
     PortalResource,
@@ -3268,7 +3274,29 @@ function sanitizeMeasurementSessionView(raw: any): PortalMeasurementSessionView 
     };
 }
 
-function sanitizeCommercialQuoteView(raw: any): PortalCommercialQuoteView {
+function toOptionalFiniteNumber(val: unknown): number | null {
+    if (val === null || val === undefined || val === '') return null;
+    const n = typeof val === 'number' ? val : Number(val);
+    return Number.isFinite(n) ? n : null;
+}
+
+function sanitizeCommercialQuoteView(raw: any): PortalCommercialQuoteView | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = raw.id != null ? String(raw.id).trim() : '';
+    if (!PORTAL_UUID_REGEX.test(id)) return null;
+
+    const status = String(raw.status || '').trim().toLowerCase();
+    if (!(PORTAL_QUOTE_PUBLIC_STATUSES as readonly string[]).includes(status)) {
+        // Defensa en profundidad: excluye siempre 'draft', 'rejected' o estados no públicos
+        return null;
+    }
+
+    const totalAmount = toOptionalFiniteNumber(raw.total_amount);
+    if (totalAmount === null || totalAmount < 0) return null;
+
+    const rawCreationId = raw.creation_id != null ? String(raw.creation_id).trim() : '';
+    const safeCreationId = PORTAL_UUID_REGEX.test(rawCreationId) ? rawCreationId : null;
+
     const rawSchedule = raw.payment_schedule;
     let safeSchedule: Record<string, unknown> | unknown[] | string | null = null;
     if (typeof rawSchedule === 'string') {
@@ -3279,16 +3307,110 @@ function sanitizeCommercialQuoteView(raw: any): PortalCommercialQuoteView {
         safeSchedule = rawSchedule as Record<string, unknown>;
     }
 
-    return {
-        id: String(raw.id),
-        creation_id: raw.creation_id != null ? String(raw.creation_id) : null,
+    const rawCurr = String(raw.currency || 'COP').trim().toUpperCase();
+    const safeCurrency = /^[A-Z]{3}$/.test(rawCurr) ? rawCurr : 'COP';
+
+    const rawDeliveryDays = toOptionalFiniteNumber(raw.estimated_delivery_days);
+
+    const sanitized: PortalCommercialQuoteView = {
+        id,
+        creation_id: safeCreationId,
         quote_number: String(raw.quote_number || ''),
-        currency: String(raw.currency || 'COP'),
-        total_amount: Number(raw.total_amount ?? 0),
+        currency: safeCurrency,
+        total_amount: totalAmount,
         payment_schedule: safeSchedule,
         valid_until: raw.valid_until != null ? String(raw.valid_until) : null,
-        status: String(raw.status || ''),
+        status,
         approved_at: raw.approved_at != null ? String(raw.approved_at) : null,
+    };
+
+    if ('subtotal_gross' in raw) sanitized.subtotal_gross = toOptionalFiniteNumber(raw.subtotal_gross);
+    if ('discount_amount' in raw) sanitized.discount_amount = toOptionalFiniteNumber(raw.discount_amount);
+    if ('subtotal_net' in raw) sanitized.subtotal_net = toOptionalFiniteNumber(raw.subtotal_net);
+    if ('tax_rate_pct' in raw) sanitized.tax_rate_pct = toOptionalFiniteNumber(raw.tax_rate_pct);
+    if ('tax_amount' in raw) sanitized.tax_amount = toOptionalFiniteNumber(raw.tax_amount);
+    if ('advance_suggested_amount' in raw) {
+        sanitized.advance_suggested_amount = toOptionalFiniteNumber(raw.advance_suggested_amount);
+    }
+    if ('advance_paid_amount' in raw) {
+        sanitized.advance_paid_amount = toOptionalFiniteNumber(raw.advance_paid_amount);
+    }
+    if ('balance_pending_amount' in raw) {
+        sanitized.balance_pending_amount = toOptionalFiniteNumber(raw.balance_pending_amount);
+    }
+    if ('estimated_delivery_days' in raw) {
+        sanitized.estimated_delivery_days =
+            rawDeliveryDays !== null ? Math.trunc(rawDeliveryDays) : null;
+    }
+    if ('terms_and_conditions' in raw) {
+        sanitized.terms_and_conditions =
+            raw.terms_and_conditions != null ? String(raw.terms_and_conditions) : null;
+    }
+    if ('created_at' in raw) {
+        sanitized.created_at = raw.created_at != null ? String(raw.created_at) : null;
+    }
+
+    return sanitized;
+}
+
+function sanitizePortalPaymentView(raw: any): PortalPaymentView | null {
+    if (!raw || typeof raw !== 'object') return null;
+    // Defensa en profundidad: jamás admitir movimientos anulados
+    if (raw.is_void === true) return null;
+
+    const id = raw.id != null ? String(raw.id).trim() : '';
+    const creationId = raw.creation_id != null ? String(raw.creation_id).trim() : '';
+    if (!PORTAL_UUID_REGEX.test(id) || !PORTAL_UUID_REGEX.test(creationId)) {
+        return null;
+    }
+
+    const rawType = String(raw.movement_type || '').trim().toLowerCase();
+    if (!(PORTAL_PAYMENT_MOVEMENT_TYPES as readonly string[]).includes(rawType)) {
+        // Excluye estrictamente material_purchase, workshop_expense y tipos desconocidos
+        return null;
+    }
+
+    const amount = toOptionalFiniteNumber(raw.amount);
+    if (amount === null || amount <= 0) {
+        return null;
+    }
+
+    const movementDate = raw.movement_date != null ? String(raw.movement_date).trim() : '';
+    if (!movementDate || Number.isNaN(new Date(movementDate).getTime())) {
+        return null;
+    }
+
+    const rawQuoteId = raw.quote_id != null ? String(raw.quote_id).trim() : '';
+    const safeQuoteId = PORTAL_UUID_REGEX.test(rawQuoteId) ? rawQuoteId : null;
+
+    const rawCurr = String(raw.currency || 'COP').trim().toUpperCase();
+    const safeCurrency = /^[A-Z]{3}$/.test(rawCurr) ? rawCurr : 'COP';
+
+    const rawMethod = String(raw.payment_method || '').trim().toLowerCase();
+    const safeMethod: PortalPaymentMethod = (
+        PORTAL_PAYMENT_METHODS as readonly string[]
+    ).includes(rawMethod)
+        ? (rawMethod as PortalPaymentMethod)
+        : 'other';
+
+    const rawRef =
+        raw.reference_number != null && String(raw.reference_number).trim()
+            ? String(raw.reference_number).trim()
+            : null;
+
+    // Exposición estricta de las 11 columnas whitelisted (cero receipt_url, media_asset_id o notes)
+    return {
+        id,
+        creation_id: creationId,
+        quote_id: safeQuoteId,
+        movement_type: rawType as PortalPaymentMovementType,
+        amount,
+        currency: safeCurrency,
+        payment_method: safeMethod,
+        reference_number: rawRef,
+        movement_date: movementDate,
+        has_receipt_registered: Boolean(raw.has_receipt_registered),
+        created_at: raw.created_at != null ? String(raw.created_at) : '',
     };
 }
 
@@ -3494,26 +3616,103 @@ export async function fetchPortalMeasurementSessionsView(
     }
 }
 
+const PORTAL_QUOTES_P5_COLUMNS =
+    'id, creation_id, quote_number, currency, total_amount, payment_schedule, valid_until, status, approved_at, subtotal_gross, discount_amount, subtotal_net, tax_rate_pct, tax_amount, advance_suggested_amount, advance_paid_amount, balance_pending_amount, estimated_delivery_days, terms_and_conditions, created_at';
+const PORTAL_QUOTES_P1_FALLBACK_COLUMNS =
+    'id, creation_id, quote_number, currency, total_amount, payment_schedule, valid_until, status, approved_at';
+const PORTAL_QUOTES_NEW_P5_COLUMN_NAMES = [
+    'subtotal_gross',
+    'discount_amount',
+    'subtotal_net',
+    'tax_rate_pct',
+    'tax_amount',
+    'advance_suggested_amount',
+    'advance_paid_amount',
+    'balance_pending_amount',
+    'estimated_delivery_days',
+    'terms_and_conditions',
+    'created_at',
+] as const;
+
+export interface FetchPortalCommercialQuotesOptions extends PortalPostgrestOptions {
+    creationId?: string;
+    allowedCreationIds?: Iterable<string>;
+}
+
 export async function fetchPortalCommercialQuotesView(
-    options?: PortalPostgrestOptions
+    options?: FetchPortalCommercialQuotesOptions
 ): Promise<PortalViewReadResult<PortalCommercialQuoteView[]>> {
     const db = options?.dbClient || supabase;
+    const currentEnvironment = _postgrestDemoMode ? 'demo_unavailable' : 'production';
+
+    if (options?.creationId !== undefined) {
+        const cleanId = String(options.creationId || '').trim();
+        if (!PORTAL_UUID_REGEX.test(cleanId)) {
+            return {
+                ok: false,
+                status: 'error',
+                data: [],
+                environment: currentEnvironment,
+                errorCode: '22P02',
+                errorMessage: 'Identificador de creación inválido.',
+            };
+        }
+    }
+
+    const allowedSet =
+        options?.allowedCreationIds !== undefined
+            ? new Set(
+                  Array.from(options.allowedCreationIds)
+                      .filter((id) => typeof id === 'string' && PORTAL_UUID_REGEX.test(id.trim()))
+                      .map((id) => id.trim().toLowerCase())
+              )
+            : null;
+
+    const mapRows = (rawList: unknown): PortalCommercialQuoteView[] => {
+        if (!Array.isArray(rawList)) return [];
+        return rawList
+            .map(sanitizeCommercialQuoteView)
+            .filter((row): row is PortalCommercialQuoteView => row !== null)
+            .filter((row) => {
+                if (allowedSet === null) return true;
+                return Boolean(row.creation_id && allowedSet.has(row.creation_id.toLowerCase()));
+            });
+    };
+
+    const runQuery = async (cols: string) => {
+        let q = db.from(PORTAL_CANONICAL_VIEWS.commercialQuotes).select(cols);
+        if (options?.creationId) {
+            q = q.eq('creation_id', options.creationId.trim());
+        }
+        return q.order('approved_at', { ascending: false });
+    };
+
     try {
-        const { data, error } = await db
-            .from(PORTAL_CANONICAL_VIEWS.commercialQuotes)
-            .select(
-                'id, creation_id, quote_number, currency, total_amount, payment_schedule, valid_until, status, approved_at'
-            )
-            .order('approved_at', { ascending: false });
+        const { data, error } = await runQuery(PORTAL_QUOTES_P5_COLUMNS);
 
         if (!error) {
-            const rows = Array.isArray(data) ? data.map(sanitizeCommercialQuoteView) : [];
             return {
                 ok: true,
                 status: 'ok',
-                data: rows,
+                data: mapRows(data),
                 environment: 'production',
             };
+        }
+
+        if (isPortalP3UndefinedColumnFallbackEligible(error, PORTAL_QUOTES_NEW_P5_COLUMN_NAMES)) {
+            const fallbackRes = await runQuery(PORTAL_QUOTES_P1_FALLBACK_COLUMNS);
+            if (!fallbackRes.error) {
+                return {
+                    ok: true,
+                    status: 'ok',
+                    data: mapRows(fallbackRes.data),
+                    environment: 'production',
+                };
+            }
+            return buildViewFailureResult<PortalCommercialQuoteView[]>(
+                [],
+                classifyViewReadError(fallbackRes.error)
+            );
         }
 
         return buildViewFailureResult<PortalCommercialQuoteView[]>(
@@ -3841,6 +4040,109 @@ export async function fetchPortalCreationProgressView(
     }
 }
 
+const PORTAL_PAYMENTS_P5_COLUMNS =
+    'id, creation_id, quote_id, movement_type, amount, currency, payment_method, reference_number, movement_date, has_receipt_registered, created_at';
+
+export interface FetchPortalPaymentsOptions extends PortalPostgrestOptions {
+    creationId?: string;
+    allowedCreationIds?: Iterable<string>;
+}
+
+/**
+ * Lector aditivo M09 P5 sobre la vista SECURITY BARRIER public.v_portal_payments.
+ * - Expone exclusivamente las 11 columnas whitelisted de PortalPaymentView.
+ * - Excluye de forma fail-closed gastos de taller, movimientos anulados y UUIDs inválidos.
+ * - Ante PGRST205 / 42P01 (vista aún no desplegada), retorna status='backend_unavailable'
+ *   y data=[] SIN mutar _postgrestDemoMode ni fabricar datos demo.
+ * - Jamás enmascara 42501 (unauthorized), fallos de autenticación ni errores inesperados.
+ */
+export async function fetchPortalPaymentsView(
+    options?: FetchPortalPaymentsOptions
+): Promise<PortalViewReadResult<PortalPaymentView[]>> {
+    const db = options?.dbClient || supabase;
+    const currentEnvironment = _postgrestDemoMode ? 'demo_unavailable' : 'production';
+
+    if (options?.creationId !== undefined) {
+        const cleanId = String(options.creationId || '').trim();
+        if (!PORTAL_UUID_REGEX.test(cleanId)) {
+            return {
+                ok: false,
+                status: 'error',
+                data: [],
+                environment: currentEnvironment,
+                errorCode: '22P02',
+                errorMessage: 'Identificador de creación inválido.',
+            };
+        }
+    }
+
+    const allowedSet =
+        options?.allowedCreationIds !== undefined
+            ? new Set(
+                  Array.from(options.allowedCreationIds)
+                      .filter((id) => typeof id === 'string' && PORTAL_UUID_REGEX.test(id.trim()))
+                      .map((id) => id.trim().toLowerCase())
+              )
+            : null;
+
+    try {
+        let query = db
+            .from(PORTAL_CANONICAL_VIEWS.payments)
+            .select(PORTAL_PAYMENTS_P5_COLUMNS);
+
+        if (options?.creationId) {
+            query = query.eq('creation_id', options.creationId.trim());
+        }
+
+        const { data, error } = await query
+            .order('movement_date', { ascending: false })
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false });
+
+        if (!error) {
+            const sanitized = Array.isArray(data)
+                ? data
+                      .map(sanitizePortalPaymentView)
+                      .filter((row): row is PortalPaymentView => row !== null)
+                : [];
+            const filtered =
+                allowedSet !== null
+                    ? sanitized.filter((row) => allowedSet.has(row.creation_id.toLowerCase()))
+                    : sanitized;
+
+            return {
+                ok: true,
+                status: 'ok',
+                data: filtered,
+                environment: 'production',
+            };
+        }
+
+        const classified = classifyViewReadError(error);
+        // No mutar _postgrestDemoMode ante PGRST205 en vista aditiva para preservar vistas activas
+        return {
+            ok: false,
+            status: classified.status,
+            data: [],
+            environment:
+                classified.status === 'unauthorized' ? 'production' : currentEnvironment,
+            errorCode: classified.code,
+            errorMessage: classified.message,
+        };
+    } catch (err: any) {
+        const classified = classifyViewReadError(err);
+        return {
+            ok: false,
+            status: classified.status,
+            data: [],
+            environment:
+                classified.status === 'unauthorized' ? 'production' : currentEnvironment,
+            errorCode: classified.code,
+            errorMessage: classified.message,
+        };
+    }
+}
+
 function makeEmptyDashboardResult(params: {
     context: ClientPortalContext;
     status: PortalViewReadStatus;
@@ -3857,6 +4159,7 @@ function makeEmptyDashboardResult(params: {
         commercialQuotes: [],
         appointments: [],
         fittingSessions: [],
+        payments: [],
         status: params.status,
         isDemoMode: params.context.isDemoMode,
         environment: params.context.isDemoMode ? 'demo_unavailable' : 'production',
@@ -4058,6 +4361,7 @@ export async function fetchClientPortalDashboardData(
         commercialQuotes: filteredQuotes,
         appointments: filteredAppointments,
         fittingSessions: filteredFittings,
+        payments: [],
         status: overallStatus,
         isDemoMode: anyDemoUnavailable && !anyUnauthorized,
         environment: anyDemoUnavailable && !anyUnauthorized ? 'demo_unavailable' : 'production',

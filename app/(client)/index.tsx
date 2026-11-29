@@ -117,7 +117,7 @@ export default function ClientHomeScreen() {
     const groupedAppointments = useMemo(
         () =>
             groupPortalAppointments(appointments, {
-                authorizedCreationIds: authorizedCreationNameMap.keys(),
+                authorizedCreationIds: Array.from(authorizedCreationNameMap.keys()),
             }),
         [appointments, authorizedCreationNameMap]
     );
