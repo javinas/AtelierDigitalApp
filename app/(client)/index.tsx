@@ -35,16 +35,14 @@ import {
     PortalCreationView,
     PortalFittingSessionView,
     PortalMeasurementSessionView,
+    PortalPaymentView,
 } from '../../src/types/portal';
 import { usePortalResponsive } from '../../src/hooks/usePortalResponsive';
 import {
     formatBogotaDate,
     formatCreationStatusLabel,
     formatCreationTypeLabel,
-    formatCurrency,
     formatMeasurementStatusLabel,
-    formatPaymentScheduleSummary,
-    formatQuoteStatusLabel,
 } from '../../src/utils/portalFormatters';
 import {
     buildAvailablePortalSections,
@@ -55,6 +53,7 @@ import {
     groupPortalAppointments,
 } from '../../src/utils/portalFittingsAndAgenda';
 import {
+    CreationFinancialSection,
     CreationFittingTracker,
     PortalAccessRestrictedCard,
     PortalAppointmentCard,
@@ -96,7 +95,14 @@ export default function ClientHomeScreen() {
     );
     const measurementSessions: PortalMeasurementSessionView[] =
         dashboard?.measurementSessions ?? [];
-    const commercialQuotes: PortalCommercialQuoteView[] = dashboard?.commercialQuotes ?? [];
+    const commercialQuotes: PortalCommercialQuoteView[] = useMemo(
+        () => dashboard?.commercialQuotes ?? [],
+        [dashboard?.commercialQuotes]
+    );
+    const payments: PortalPaymentView[] = useMemo(
+        () => dashboard?.payments ?? [],
+        [dashboard?.payments]
+    );
     const appointments: PortalAppointmentView[] = useMemo(
         () => dashboard?.appointments ?? [],
         [dashboard?.appointments]
@@ -126,12 +132,22 @@ export default function ClientHomeScreen() {
         () => creations.filter((cr) => cr.can_view_fittings),
         [creations]
     );
+    const creationsWithQuotationsPerm = useMemo(
+        () => creations.filter((cr) => cr.can_view_budget),
+        [creations]
+    );
 
     const appointmentsSectionError = classifyPortalSectionError(
         dashboard?.viewErrors?.appointments
     );
     const fittingsSectionError = classifyPortalSectionError(
         dashboard?.viewErrors?.fittingSessions
+    );
+    const quotesSectionError = classifyPortalSectionError(
+        dashboard?.viewErrors?.commercialQuotes
+    );
+    const paymentsSectionError = classifyPortalSectionError(
+        dashboard?.viewErrors?.payments
     );
 
     const displayName =
@@ -149,10 +165,13 @@ export default function ClientHomeScreen() {
     const hasTechnicalReadError = dashboard?.status === 'error' || Boolean(uiError);
 
     const hasQuotationsSection =
-        Boolean(projection?.globalModules.quotationsView) || commercialQuotes.length > 0;
+        Boolean(projection?.globalModules.quotationsView) ||
+        creationsWithQuotationsPerm.length > 0 ||
+        commercialQuotes.length > 0 ||
+        payments.length > 0;
 
     const hasAnySectionToShow = Boolean(
-        projection?.hasAnyAuthorizedModule || commercialQuotes.length > 0
+        projection?.hasAnyAuthorizedModule || hasQuotationsSection
     );
 
     const availableSections = useMemo(
@@ -164,13 +183,17 @@ export default function ClientHomeScreen() {
                 quotesCount: commercialQuotes.length,
                 appointmentsCount: appointments.length,
                 fittingsCount: fittingSessions.length,
+                hasAnyVisibleQuotations: creationsWithQuotationsPerm.length > 0,
+                paymentsCount: payments.length,
             }),
         [
             appointments.length,
             commercialQuotes.length,
             creations.length,
+            creationsWithQuotationsPerm.length,
             fittingSessions.length,
             measurementSessions.length,
+            payments.length,
             projection,
         ]
     );
@@ -182,6 +205,12 @@ export default function ClientHomeScreen() {
 
     useEffect(() => {
         if (!isActiveAccess || dashboard?.isDemoMode) return;
+
+        if (effectiveSection === 'quotations' && hasQuotationsSection) {
+            logTelemetryOnce('view_quotation', 'portal_section', {
+                source: 'portal_section',
+            });
+        }
 
         if (
             effectiveSection === 'appointments' &&
@@ -203,6 +232,7 @@ export default function ClientHomeScreen() {
     }, [
         dashboard?.isDemoMode,
         effectiveSection,
+        hasQuotationsSection,
         isActiveAccess,
         logTelemetryOnce,
         projection?.creationModules.hasAnyVisibleFittings,
@@ -809,122 +839,81 @@ export default function ClientHomeScreen() {
                                     </View>
                                 )}
 
-                                {/* MÓDULO 3: PROPUESTAS Y COTIZACIONES FORMALES (v_portal_commercial_quotes) */}
+                                {/* MÓDULO 3: COTIZACIONES, PAGOS Y SALDOS (v_portal_commercial_quotes + v_portal_payments — M09 P5) */}
                                 {hasQuotationsSection &&
                                     (effectiveSection === 'all' ||
                                         effectiveSection === 'quotations') && (
                                     <View style={styles.moduleSection}>
                                         <View style={styles.moduleHeaderRow}>
                                             <Text style={styles.moduleSectionTitle}>
-                                                PROPUESTAS & COTIZACIONES FORMALES
+                                                COTIZACIONES, PAGOS & SALDOS
                                             </Text>
                                             <Text style={styles.moduleCountBadge}>
                                                 {commercialQuotes.length}{' '}
                                                 {commercialQuotes.length === 1
                                                     ? 'cotización'
                                                     : 'cotizaciones'}
+                                                {payments.length > 0
+                                                    ? ` · ${payments.length} ${
+                                                          payments.length === 1
+                                                              ? 'movimiento'
+                                                              : 'movimientos'
+                                                      }`
+                                                    : ''}
                                             </Text>
                                         </View>
 
-                                        {commercialQuotes.length === 0 ? (
+                                        {quotesSectionError === 'view_unavailable' ? (
+                                            <View style={styles.emptyModuleCard}>
+                                                <Text style={styles.emptyModuleTitle}>
+                                                    Sección comercial en actualización
+                                                </Text>
+                                                <Text style={styles.emptyModuleText}>
+                                                    La consulta de cotizaciones y estado de cuenta se encuentra temporalmente en mantenimiento. Tus acuerdos permanecen resguardados.
+                                                </Text>
+                                            </View>
+                                        ) : quotesSectionError === 'recoverable_error' ? (
+                                            <PortalErrorBanner
+                                                message="No fue posible consultar tus cotizaciones y saldos en este instante. Puedes reintentar sin afectar el resto de tu dossier."
+                                                retryLabel="Reintentar Cotizaciones"
+                                                onRetry={loadClientDashboard}
+                                            />
+                                        ) : creationsWithQuotationsPerm.length === 0 ? (
                                             <View style={styles.emptyModuleCard}>
                                                 <Text style={styles.emptyModuleTitle}>
                                                     Sin Cotizaciones Vigentes
                                                 </Text>
                                                 <Text style={styles.emptyModuleText}>
-                                                    No se registran cotizaciones autorizadas en este momento. Las propuestas formalizadas por Katherine Carroll se publicarán aquí.
+                                                    No se registran creaciones con estado de cuenta habilitado en este momento. Las propuestas formalizadas por Katherine Carroll se publicarán aquí.
                                                 </Text>
                                             </View>
                                         ) : (
-                                            commercialQuotes.map((quote) => {
-                                                const linkedCreationName = quote.creation_id
-                                                    ? authorizedCreationNameMap.get(
-                                                          quote.creation_id
-                                                      ) || null
-                                                    : null;
-                                                const paymentSummary = formatPaymentScheduleSummary(
-                                                    quote.payment_schedule
+                                            creationsWithQuotationsPerm.map((creationItem) => {
+                                                const quotesForCreation = commercialQuotes.filter(
+                                                    (q) => q.creation_id === creationItem.id
+                                                );
+                                                const paymentsForCreation = payments.filter(
+                                                    (p) => p.creation_id === creationItem.id
                                                 );
 
                                                 return (
-                                                    <View key={quote.id} style={styles.quoteCard}>
-                                                        <View style={styles.quoteCardHeader}>
-                                                            <View style={styles.creationTitleWrap}>
-                                                                <Text style={styles.quoteNumber}>
-                                                                    {quote.quote_number}
-                                                                </Text>
-                                                                <Text
-                                                                    style={styles.quoteCreationName}
-                                                                >
-                                                                    {linkedCreationName ||
-                                                                        'Propuesta Formal de Atelier'}
-                                                                </Text>
-                                                            </View>
-                                                            <View style={styles.quoteStatusBadge}>
-                                                                <Text
-                                                                    style={
-                                                                        styles.quoteStatusBadgeText
-                                                                    }
-                                                                >
-                                                                    {formatQuoteStatusLabel(
-                                                                        quote.status
-                                                                    )}
-                                                                </Text>
-                                                            </View>
-                                                        </View>
-
-                                                        <View style={styles.quoteFinancialRow}>
-                                                            <View>
-                                                                <Text
-                                                                    style={
-                                                                        styles.quoteFinancialLabel
-                                                                    }
-                                                                >
-                                                                    Total Acordado
-                                                                </Text>
-                                                                <Text
-                                                                    style={
-                                                                        styles.quoteFinancialValue
-                                                                    }
-                                                                >
-                                                                    {formatCurrency(
-                                                                        quote.total_amount,
-                                                                        quote.currency
-                                                                    )}
-                                                                </Text>
-                                                            </View>
-                                                            <View>
-                                                                <Text
-                                                                    style={
-                                                                        styles.quoteFinancialLabel
-                                                                    }
-                                                                >
-                                                                    {quote.approved_at
-                                                                        ? 'Fecha Aprobación'
-                                                                        : 'Vigencia'}
-                                                                </Text>
-                                                                <Text
-                                                                    style={
-                                                                        styles.quoteFinancialDate
-                                                                    }
-                                                                >
-                                                                    {quote.approved_at
-                                                                        ? formatBogotaDate(
-                                                                              quote.approved_at
-                                                                          )
-                                                                        : formatBogotaDate(
-                                                                              quote.valid_until
-                                                                          )}
-                                                                </Text>
-                                                            </View>
-                                                        </View>
-
-                                                        {paymentSummary && (
-                                                            <Text style={styles.quoteTermsText}>
-                                                                ✦ {paymentSummary}
-                                                            </Text>
-                                                        )}
-                                                    </View>
+                                                    <CreationFinancialSection
+                                                        key={creationItem.id}
+                                                        creationId={creationItem.id}
+                                                        quotes={quotesForCreation}
+                                                        payments={paymentsForCreation}
+                                                        responsive={responsive}
+                                                        isLoading={refreshing}
+                                                        quotesSectionError={quotesSectionError}
+                                                        paymentsSectionError={paymentsSectionError}
+                                                        onRetry={loadClientDashboard}
+                                                        creationName={creationItem.name}
+                                                        onPressCreation={() =>
+                                                            router.push(
+                                                                `/(client)/creation/${creationItem.id}` as any
+                                                            )
+                                                        }
+                                                    />
                                                 );
                                             })
                                         )}

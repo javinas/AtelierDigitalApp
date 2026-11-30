@@ -74,7 +74,9 @@ export const ClientPortalProvider: React.FC<{ children: React.ReactNode }> = ({ 
                     Number(result.projection.globalModules.measurementsView) +
                     Number(
                         result.projection.globalModules.quotationsView ||
-                            result.commercialQuotes.length > 0
+                            result.creations.some((c) => c.can_view_budget) ||
+                            result.commercialQuotes.length > 0 ||
+                            (result.payments?.length ?? 0) > 0
                     ) +
                     Number(result.projection.globalModules.appointmentsView) +
                     Number(result.projection.creationModules.hasAnyVisibleFittings);

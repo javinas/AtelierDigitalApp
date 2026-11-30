@@ -34,3 +34,6 @@ export type { PortalAppointmentCardProps } from './PortalAppointmentCard';
 
 export { CreationFittingTracker } from './CreationFittingTracker';
 export type { CreationFittingTrackerProps } from './CreationFittingTracker';
+
+export { CreationFinancialSection } from './CreationFinancialSection';
+export type { CreationFinancialSectionProps } from './CreationFinancialSection';

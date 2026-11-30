@@ -261,6 +261,8 @@ export function buildAvailablePortalSections(params: {
     quotesCount: number;
     appointmentsCount: number;
     fittingsCount: number;
+    hasAnyVisibleQuotations?: boolean;
+    paymentsCount?: number;
 }): PortalSectionNavItem[] {
     const {
         projection,
@@ -269,6 +271,8 @@ export function buildAvailablePortalSections(params: {
         quotesCount,
         appointmentsCount,
         fittingsCount,
+        hasAnyVisibleQuotations = false,
+        paymentsCount = 0,
     } = params;
 
     const moduleTabs: PortalSectionNavItem[] = [];
@@ -279,8 +283,17 @@ export function buildAvailablePortalSections(params: {
     if (projection?.globalModules.measurementsView) {
         moduleTabs.push({ key: 'measurements', label: 'Medidas', count: measurementsCount });
     }
-    if (projection?.globalModules.quotationsView || quotesCount > 0) {
-        moduleTabs.push({ key: 'quotations', label: 'Cotizaciones', count: quotesCount });
+    if (
+        projection?.globalModules.quotationsView ||
+        hasAnyVisibleQuotations ||
+        quotesCount > 0 ||
+        paymentsCount > 0
+    ) {
+        moduleTabs.push({
+            key: 'quotations',
+            label: 'Cotizaciones',
+            count: quotesCount,
+        });
     }
     if (projection?.globalModules.appointmentsView) {
         moduleTabs.push({ key: 'appointments', label: 'Agenda', count: appointmentsCount });

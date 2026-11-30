@@ -4214,6 +4214,7 @@ export async function fetchClientPortalDashboardData(
         permissions.some(
             (p) => p.resource === 'quotations' && p.action === 'view' && p.is_granted
         );
+    const shouldReadPayments = shouldReadCreations && shouldReadQuotes;
     const shouldReadAppointments = projection.globalModules.appointmentsView;
     const shouldReadFittings = projection.creationModules.hasAnyVisibleFittings;
 
@@ -4224,25 +4225,35 @@ export async function fetchClientPortalDashboardData(
         environment: 'production',
     });
 
-    const [profileRes, creationsRes, measurementsRes, quotesRes, appointmentsRes, fittingsRes] =
-        await Promise.all([
-            fetchPortalClientProfile(options),
-            shouldReadCreations
-                ? fetchPortalCreationsView(options)
-                : Promise.resolve(skippedOk<PortalCreationView[]>([])),
-            shouldReadMeasurements
-                ? fetchPortalMeasurementSessionsView(options)
-                : Promise.resolve(skippedOk<PortalMeasurementSessionView[]>([])),
-            shouldReadQuotes
-                ? fetchPortalCommercialQuotesView(options)
-                : Promise.resolve(skippedOk<PortalCommercialQuoteView[]>([])),
-            shouldReadAppointments
-                ? fetchPortalAppointmentsView(options)
-                : Promise.resolve(skippedOk<PortalAppointmentView[]>([])),
-            shouldReadFittings
-                ? fetchPortalFittingSessionsView(options)
-                : Promise.resolve(skippedOk<PortalFittingSessionView[]>([])),
-        ]);
+    const [
+        profileRes,
+        creationsRes,
+        measurementsRes,
+        quotesRes,
+        appointmentsRes,
+        fittingsRes,
+        paymentsRes,
+    ] = await Promise.all([
+        fetchPortalClientProfile(options),
+        shouldReadCreations
+            ? fetchPortalCreationsView(options)
+            : Promise.resolve(skippedOk<PortalCreationView[]>([])),
+        shouldReadMeasurements
+            ? fetchPortalMeasurementSessionsView(options)
+            : Promise.resolve(skippedOk<PortalMeasurementSessionView[]>([])),
+        shouldReadQuotes
+            ? fetchPortalCommercialQuotesView(options)
+            : Promise.resolve(skippedOk<PortalCommercialQuoteView[]>([])),
+        shouldReadAppointments
+            ? fetchPortalAppointmentsView(options)
+            : Promise.resolve(skippedOk<PortalAppointmentView[]>([])),
+        shouldReadFittings
+            ? fetchPortalFittingSessionsView(options)
+            : Promise.resolve(skippedOk<PortalFittingSessionView[]>([])),
+        shouldReadPayments
+            ? fetchPortalPaymentsView(options)
+            : Promise.resolve(skippedOk<PortalPaymentView[]>([])),
+    ]);
 
     // Defensa en profundidad: intersección estricta contra client_portal_permissions (el frontend jamás amplía)
     const filteredCreations = creationsRes.data
@@ -4264,20 +4275,44 @@ export async function fetchClientPortalDashboardData(
         ? measurementsRes.data.filter((s) => s.status === 'completed' || s.status === 'verified')
         : [];
 
-    const filteredQuotes = quotesRes.data.filter((q) =>
-        evaluatePortalPermission({
-            accessStatus: access.status,
-            permissions,
-            resource: 'quotations',
-            action: 'view',
-            creationId: q.creation_id,
-            requireActiveAccess: true,
-        })
-    );
-
     const authorizedCreationIdSet = new Set(
         filteredCreations.map((cr) => cr.id.toLowerCase())
     );
+
+    const filteredQuotes = quotesRes.data.filter(
+        (q) =>
+            Boolean(q.creation_id && authorizedCreationIdSet.has(q.creation_id.toLowerCase())) &&
+            Boolean(q.creation_id && projection.byCreationId[q.creation_id]?.canViewQuotations) &&
+            (PORTAL_QUOTE_PUBLIC_STATUSES as readonly string[]).includes(
+                String(q.status || '').trim().toLowerCase()
+            ) &&
+            evaluatePortalPermission({
+                accessStatus: access.status,
+                permissions,
+                resource: 'quotations',
+                action: 'view',
+                creationId: q.creation_id,
+                requireActiveAccess: true,
+            })
+    );
+
+    const filteredPayments = shouldReadPayments
+        ? paymentsRes.data.filter(
+              (pm) =>
+                  Boolean(
+                      pm.creation_id && authorizedCreationIdSet.has(pm.creation_id.toLowerCase())
+                  ) &&
+                  Boolean(projection.byCreationId[pm.creation_id]?.canViewQuotations) &&
+                  evaluatePortalPermission({
+                      accessStatus: access.status,
+                      permissions,
+                      resource: 'quotations',
+                      action: 'view',
+                      creationId: pm.creation_id,
+                      requireActiveAccess: true,
+                  })
+          )
+        : [];
 
     const filteredAppointments = shouldReadAppointments
         ? appointmentsRes.data
@@ -4340,6 +4375,22 @@ export async function fetchClientPortalDashboardData(
         }
     }
 
+    // M09 P5: v_portal_payments es una vista aditiva; PGRST205 o errores puntuales de lectura
+    // se reportan en viewErrors.payments para degradación localizada sin activar MODO DEMO global,
+    // pero un error 42501 (unauthorized) jamás se enmascara.
+    if (!paymentsRes.ok) {
+        viewErrors.payments = {
+            status: paymentsRes.status,
+            code: paymentsRes.errorCode ?? null,
+        };
+        if (paymentsRes.status === 'unauthorized') {
+            anyUnauthorized = true;
+            if (!firstErrorCode && paymentsRes.errorCode) {
+                firstErrorCode = paymentsRes.errorCode;
+            }
+        }
+    }
+
     if (anyUnauthorized) {
         overallStatus = 'unauthorized';
         _postgrestDemoMode = false;
@@ -4361,7 +4412,7 @@ export async function fetchClientPortalDashboardData(
         commercialQuotes: filteredQuotes,
         appointments: filteredAppointments,
         fittingSessions: filteredFittings,
-        payments: [],
+        payments: filteredPayments,
         status: overallStatus,
         isDemoMode: anyDemoUnavailable && !anyUnauthorized,
         environment: anyDemoUnavailable && !anyUnauthorized ? 'demo_unavailable' : 'production',

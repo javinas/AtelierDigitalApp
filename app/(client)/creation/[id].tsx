@@ -34,9 +34,6 @@ import {
     formatBogotaDate,
     formatCreationStatusLabel,
     formatCreationTypeLabel,
-    formatCurrency,
-    formatPaymentScheduleSummary,
-    formatQuoteStatusLabel,
 } from '../../../src/utils/portalFormatters';
 import {
     classifyPortalProgressReadResult,
@@ -48,6 +45,7 @@ import {
     groupPortalAppointments,
 } from '../../../src/utils/portalFittingsAndAgenda';
 import {
+    CreationFinancialSection,
     CreationFittingTracker,
     CreationProgressStepper,
     PortalAccessRestrictedCard,
@@ -120,10 +118,21 @@ export default function ClientCreationDetailScreen() {
     const appointmentsSectionError = classifyPortalSectionError(
         dashboard?.viewErrors?.appointments
     );
+    const quotesSectionError = classifyPortalSectionError(
+        dashboard?.viewErrors?.commercialQuotes
+    );
+    const paymentsSectionError = classifyPortalSectionError(
+        dashboard?.viewErrors?.payments
+    );
 
     const creationQuotes = useMemo(() => {
         if (!creation || !creation.can_view_budget || !dashboard) return [];
         return dashboard.commercialQuotes.filter((q) => q.creation_id === creation.id);
+    }, [creation, dashboard]);
+
+    const creationPayments = useMemo(() => {
+        if (!creation || !creation.can_view_budget || !dashboard?.payments) return [];
+        return dashboard.payments.filter((p) => p.creation_id === creation.id);
     }, [creation, dashboard]);
 
     const isDemoMode = Boolean(dashboard?.isDemoMode);
@@ -157,6 +166,13 @@ export default function ClientCreationDetailScreen() {
 
         if (creation.can_view_fittings) {
             logTelemetryOnce('view_fittings', `creation:${creation.id}`, {
+                creation_id: creation.id,
+                source: 'creation_detail',
+            });
+        }
+
+        if (creation.can_view_budget) {
+            logTelemetryOnce('view_quotation', `creation:${creation.id}`, {
                 creation_id: creation.id,
                 source: 'creation_detail',
             });
@@ -458,73 +474,18 @@ export default function ClientCreationDetailScreen() {
                                     </View>
                                 )}
 
-                                {/* Cotizaciones vinculadas (solo si can_view_budget === true) */}
+                                {/* Cotizaciones, Pagos y Saldos M07 -> M09 P5 (solo si can_view_budget === true) */}
                                 {creation.can_view_budget && (
-                                    <View
-                                        style={[
-                                            styles.contextCard,
-                                            { padding: responsive.cardPadding },
-                                        ]}
-                                    >
-                                        <Text style={styles.sectionEyebrow}>
-                                            COTIZACIÓN FORMAL DE ESTA PRENDA
-                                        </Text>
-                                        {creationQuotes.length === 0 ? (
-                                            <Text style={styles.contextEmptyText}>
-                                                No hay propuestas económicas emitidas aún para esta creación.
-                                            </Text>
-                                        ) : (
-                                            <View style={styles.contextList}>
-                                                {creationQuotes.map((quote) => {
-                                                    const scheduleText =
-                                                        formatPaymentScheduleSummary(
-                                                            quote.payment_schedule
-                                                        );
-                                                    return (
-                                                        <View
-                                                            key={quote.id}
-                                                            style={styles.contextRowCard}
-                                                        >
-                                                            <View style={styles.contextRowHeader}>
-                                                                <Text
-                                                                    style={styles.contextRowTitle}
-                                                                >
-                                                                    {quote.quote_number ||
-                                                                        'Propuesta Formal'}
-                                                                </Text>
-                                                                <Text
-                                                                    style={styles.contextRowBadge}
-                                                                >
-                                                                    {formatQuoteStatusLabel(
-                                                                        quote.status
-                                                                    )}
-                                                                </Text>
-                                                            </View>
-                                                            <Text style={styles.quoteAmount}>
-                                                                {formatCurrency(
-                                                                    quote.total_amount,
-                                                                    quote.currency
-                                                                )}
-                                                            </Text>
-                                                            {quote.valid_until && (
-                                                                <Text style={styles.contextRowMeta}>
-                                                                    Vigencia:{' '}
-                                                                    {formatBogotaDate(
-                                                                        quote.valid_until
-                                                                    )}
-                                                                </Text>
-                                                            )}
-                                                            {scheduleText && (
-                                                                <Text style={styles.contextRowMeta}>
-                                                                    Plan de pagos: {scheduleText}
-                                                                </Text>
-                                                            )}
-                                                        </View>
-                                                    );
-                                                })}
-                                            </View>
-                                        )}
-                                    </View>
+                                    <CreationFinancialSection
+                                        creationId={creation.id}
+                                        quotes={creationQuotes}
+                                        payments={creationPayments}
+                                        responsive={responsive}
+                                        isLoading={dashboardRefreshing}
+                                        quotesSectionError={quotesSectionError}
+                                        paymentsSectionError={paymentsSectionError}
+                                        onRetry={reloadDashboard}
+                                    />
                                 )}
                             </View>
 
@@ -638,7 +599,7 @@ export default function ClientCreationDetailScreen() {
                                             }
                                         >
                                             {creation.can_view_budget
-                                                ? '✦ Cotización formal habilitada'
+                                                ? '✦ Cotización y estado de cuenta habilitados'
                                                 : '· Propuesta económica reservada'}
                                         </Text>
                                     </View>
