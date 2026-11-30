@@ -2,8 +2,8 @@
 
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
-- **Módulo:** M09 — Portal del Cliente · **Bloque P5 Completo (Backend + UI Consultiva) en Rama `preview/m09-p5-quotes-payments` (`ACT-17` + `ACT-18 PASS` Local · Migración P5 `20261129180000` LOCAL / NO APLICADA · `main = origin/main = c43ea49` en Production con M09 P1 + P3 Certificados)**
-- **Fecha actualización:** 2026-11-30T08:12:00-05:00 (`2026-11-30T13:12Z`)
+- **Módulo:** M09 — Portal del Cliente · **Bloque P5 Integrado Localmente en `main` (`ACT-20.1 PASS` Fast-Forward `c5e80db` · Migración P5 `20261129180000` APLICADA EN SUPABASE PRODUCTION — ACT-19.2 PASS — 34/34 MIGRACIONES · Sin `git push` previo a `ACT-20.2` ni despliegue frontend P5 a Production)**
+- **Fecha actualización:** 2026-11-30T14:15:00-05:00 (`2026-11-30T19:15Z`)
 - **Avance actual (ACT-18 — Implementación UI Consultiva M09 P5: Cotizaciones, Pagos y Saldos — `PASS` local):**
   1. **Integración coordinada en `portalService.ts`, `ClientPortalContext.tsx` y `portalCreationProgress.ts`:**
      - `fetchClientPortalDashboardData` consulta `v_portal_payments` en paralelo únicamente cuando existen permisos efectivos `creations:view` + `quotations:view`, intersecta en defensa en profundidad tanto `filteredQuotes` como `filteredPayments` por creación autorizada (respetando `deny-overrides` y excluyendo estados no públicos), y aísla errores aditivos `PGRST205` / puntuales en `viewErrors.payments` sin activar `MODO DEMO` global, sin enmascarar jamás `42501`.
@@ -17,7 +17,10 @@
      - ESLint focalizado (11 archivos M09 P3/P5 + pantallas cliente): **`Exit 0`** (`0` errores, `0` warnings).
      - Suite automatizada combinada Playwright (`portalP3FittingsAndAgenda.test.ts` + `portalP5QuotesAndPayments.test.ts` + `portalP5UiIntegration.test.ts`): **`27/27 PASS`** (`13/13` P3 + `10/10` ACT-17 P5 + `4/4` ACT-18 UI/Responsive Chromium).
      - Auditoría de seguridad y grafo desde `app/(client)`: **`PASS`** (`32` módulos escaneados, `0` referencias a `xlsx`, `0` imports sensibles M03/M05/M07, `0` accesos a Storage, `0` RPCs financieros M07 y `0` operaciones de escritura PostgREST).
-  4. **Punto exacto de continuación:** **`ACT-19.1 / ACT-19.2`** pendiente de autorización expresa (preflight READ-ONLY y aplicación controlada de `20261129180000_m09_p5_quotes_payments_portal.sql` en Supabase Production `trgoqqvsprknswobvniu`, `SHA-256 = FCAB7774910F30AD178C9121D35B041E11A4FBA4939AF42031C36DC9A75791A6`), seguido de **`ACT-20`** (integración fast-forward en `main`, promoción a Vercel Production y piloto funcional P5).
+  4. **Estado de integración y siguientes etapas (`ACT-19.2` / `ACT-20.1` — cierre `OBS-20.0-01`):**
+     - **Migración `20261129180000_m09_p5_quotes_payments_portal.sql`:** **APLICADA EN SUPABASE PRODUCTION — ACT-19.2 PASS — 34/34 MIGRACIONES** (`OID = 20152` preservado en `v_portal_commercial_quotes` con `20` columnas; `v_portal_payments` creada con `OID = 20338` y `11` columnas). Backend P5 migrado a Production.
+     - **Integración local (`ACT-20.1 PASS`):** Frontend P5 integrado localmente en `main` mediante `git merge --ff-only preview/m09-p5-quotes-payments` (`HEAD = c5e80db9d70c43cc904b4cbd8a23267f48382311`), sin `git push` previo a `ACT-20.2` y sin despliegue del frontend P5 a Production.
+     - **Etapas del bloque `ACT-20`:** **`ACT-20.2`** etapa actual de publicación controlada de `main` en GitHub; **`ACT-20.3`** y **`ACT-20.4`** etapas pendientes y no autorizadas.
 - **Avance previo (ACT-17 — Implementación Local Backend M09 P5 + Servicios Puros + `OBS-P3-01` — `PASS` local en commit `de48a1b`):**
   1. **Baselines previos certificados en Production (`ACT-13.2-R2`, `ACT-14`, `ACT-14.1` y `ACT-15`):**
      - **ACT-13.2-R2 (`PASS`):** Aplicada migración `20261126180000_m09_p3_appointments_fittings_portal.sql` (`SHA-256 = 24944A250F8D1614A6973E3CAA8A609D22C1ECD14FAC31A6B30802E93F826720`) en Supabase Production `trgoqqvsprknswobvniu` (PostgreSQL `17.11`), alcanzando paridad `33/33`, preservando OIDs `20142`/`20147` e invariancia `MD5` `12/12`.
