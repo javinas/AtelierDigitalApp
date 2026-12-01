@@ -124,16 +124,14 @@ export const MoodboardItemModal: React.FC<MoodboardItemModalProps> = ({
     const handleSelectCatalogMaterial = (mat: MaterialItem) => {
         setSelectedMaterialId(mat.id);
         setTitle(mat.name);
-        const subParts = [mat.supplier_name, mat.composition].filter(Boolean);
-        setSubtitle(subParts.length > 0 ? subParts.join(' · ') : 'Muestra Textil M03');
+        // D4 (M09 P2): Excluir supplier_name y notas internas al generar etiquetas editoriales
+        const subParts = [mat.composition, mat.color_name].filter(Boolean);
+        setSubtitle(subParts.length > 0 ? subParts.join(' · ') : 'Muestra Textil de Autor');
         if (mat.color_code) {
             setColorHex(mat.color_code);
         }
-        if (mat.notes) {
-            setDescription(mat.notes);
-        }
         setTagsInput(
-            ['Muestra Textil', mat.category, mat.color_name || '', mat.supplier_name || '']
+            ['Muestra Textil', mat.category, mat.color_name || '']
                 .filter(Boolean)
                 .join(', ')
         );
@@ -174,8 +172,9 @@ export const MoodboardItemModal: React.FC<MoodboardItemModalProps> = ({
         if (selectedMaterialId && linkedMaterial) {
             metadata.material_id = linkedMaterial.id;
             metadata.material_name = linkedMaterial.name;
-            metadata.supplier_name = linkedMaterial.supplier_name || null;
             metadata.composition = linkedMaterial.composition || null;
+            // D4 (M09 P2): No persistir supplier_name en metadatos vinculados desde el moodboard
+            delete metadata.supplier_name;
         }
 
         setSaving(true);

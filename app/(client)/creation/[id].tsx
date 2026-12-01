@@ -26,10 +26,22 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useClientPortal } from '../../../src/context/ClientPortalContext';
 import { usePortalResponsive } from '../../../src/hooks/usePortalResponsive';
+import { usePortalSignedMedia } from '../../../src/hooks/usePortalSignedMedia';
 import { colors } from '../../../src/theme/colors';
 import { typography } from '../../../src/theme/typography';
-import { PortalCreationProgressView, PortalViewReadResult } from '../../../src/types/portal';
-import { fetchPortalCreationProgressView } from '../../../src/services/portalService';
+import {
+    PortalCreationMaterialView,
+    PortalCreationMoodboardView,
+    PortalCreationProgressView,
+    PortalMoodboardItemView,
+    PortalViewReadResult,
+} from '../../../src/types/portal';
+import {
+    fetchPortalCreationMaterialsView,
+    fetchPortalCreationMoodboardView,
+    fetchPortalCreationProgressView,
+    fetchPortalMoodboardItemsView,
+} from '../../../src/services/portalService';
 import {
     formatBogotaDate,
     formatCreationStatusLabel,
@@ -45,6 +57,8 @@ import {
     groupPortalAppointments,
 } from '../../../src/utils/portalFittingsAndAgenda';
 import {
+    CreationDesignMoodboardSection,
+    CreationFabricSelectionSection,
     CreationFinancialSection,
     CreationFittingTracker,
     CreationProgressStepper,
@@ -79,6 +93,19 @@ export default function ClientCreationDetailScreen() {
     const [progressRecord, setProgressRecord] = useState<{
         creationId: string;
         result: PortalViewReadResult<PortalCreationProgressView[]>;
+    } | null>(null);
+
+    const [p2SketchesLoading, setP2SketchesLoading] = useState<boolean>(false);
+    const [p2MoodboardRecord, setP2MoodboardRecord] = useState<{
+        creationId: string;
+        boards: PortalViewReadResult<PortalCreationMoodboardView[]>;
+        items: PortalViewReadResult<PortalMoodboardItemView[]>;
+    } | null>(null);
+
+    const [p2FabricsLoading, setP2FabricsLoading] = useState<boolean>(false);
+    const [p2MaterialsRecord, setP2MaterialsRecord] = useState<{
+        creationId: string;
+        result: PortalViewReadResult<PortalCreationMaterialView[]>;
     } | null>(null);
 
     const access = dashboard?.access ?? null;
@@ -137,6 +164,20 @@ export default function ClientCreationDetailScreen() {
 
     const isDemoMode = Boolean(dashboard?.isDemoMode);
 
+    const sketchesMedia = usePortalSignedMedia({
+        creationId: creation?.id ?? '',
+        enabled: Boolean(
+            isUuidValid && creation && isActiveAccess && !isDemoMode && creation.can_view_sketches
+        ),
+    });
+
+    const fabricsMedia = usePortalSignedMedia({
+        creationId: creation?.id ?? '',
+        enabled: Boolean(
+            isUuidValid && creation && isActiveAccess && !isDemoMode && creation.can_view_fabrics
+        ),
+    });
+
     const loadCreationProgress = useCallback(async () => {
         if (!isUuidValid || !creation || !isActiveAccess || isDemoMode) {
             return;
@@ -153,6 +194,58 @@ export default function ClientCreationDetailScreen() {
         }
     }, [creation, isActiveAccess, isDemoMode, isUuidValid]);
 
+    const loadCreationMoodboard = useCallback(async () => {
+        if (
+            !isUuidValid ||
+            !creation ||
+            !isActiveAccess ||
+            isDemoMode ||
+            !creation.can_view_sketches
+        ) {
+            return;
+        }
+        setP2SketchesLoading(true);
+        try {
+            const targetId = creation.id;
+            const [boards, items] = await Promise.all([
+                fetchPortalCreationMoodboardView({
+                    creationId: targetId,
+                    allowedCreationIds: [targetId],
+                }),
+                fetchPortalMoodboardItemsView({
+                    creationId: targetId,
+                    allowedCreationIds: [targetId],
+                }),
+            ]);
+            setP2MoodboardRecord({ creationId: targetId, boards, items });
+        } finally {
+            setP2SketchesLoading(false);
+        }
+    }, [creation, isActiveAccess, isDemoMode, isUuidValid]);
+
+    const loadCreationMaterials = useCallback(async () => {
+        if (
+            !isUuidValid ||
+            !creation ||
+            !isActiveAccess ||
+            isDemoMode ||
+            !creation.can_view_fabrics
+        ) {
+            return;
+        }
+        setP2FabricsLoading(true);
+        try {
+            const targetId = creation.id;
+            const res = await fetchPortalCreationMaterialsView({
+                creationId: targetId,
+                allowedCreationIds: [targetId],
+            });
+            setP2MaterialsRecord({ creationId: targetId, result: res });
+        } finally {
+            setP2FabricsLoading(false);
+        }
+    }, [creation, isActiveAccess, isDemoMode, isUuidValid]);
+
     useEffect(() => {
         if (!isUuidValid || !creation || !isActiveAccess || isDemoMode) {
             return;
@@ -163,6 +256,20 @@ export default function ClientCreationDetailScreen() {
             creation_id: creation.id,
             source: 'creation_detail',
         });
+
+        if (creation.can_view_sketches) {
+            logTelemetryOnce('view_sketches', `creation:${creation.id}`, {
+                creation_id: creation.id,
+                source: 'creation_detail',
+            });
+        }
+
+        if (creation.can_view_fabrics) {
+            logTelemetryOnce('view_fabrics', `creation:${creation.id}`, {
+                creation_id: creation.id,
+                source: 'creation_detail',
+            });
+        }
 
         if (creation.can_view_fittings) {
             logTelemetryOnce('view_fittings', `creation:${creation.id}`, {
@@ -185,18 +292,57 @@ export default function ClientCreationDetailScreen() {
             });
         }
 
-        async function fetchProgress() {
+        async function fetchDetailViews() {
             const targetId = creation!.id;
-            const res = await fetchPortalCreationProgressView({
+            const progressPromise = fetchPortalCreationProgressView({
                 creationId: targetId,
                 allowedCreationIds: [targetId],
             });
-            if (isMounted) {
-                setProgressRecord({ creationId: targetId, result: res });
+            const moodboardPromise = creation!.can_view_sketches
+                ? Promise.all([
+                      fetchPortalCreationMoodboardView({
+                          creationId: targetId,
+                          allowedCreationIds: [targetId],
+                      }),
+                      fetchPortalMoodboardItemsView({
+                          creationId: targetId,
+                          allowedCreationIds: [targetId],
+                      }),
+                  ])
+                : Promise.resolve(null);
+            const materialsPromise = creation!.can_view_fabrics
+                ? fetchPortalCreationMaterialsView({
+                      creationId: targetId,
+                      allowedCreationIds: [targetId],
+                  })
+                : Promise.resolve(null);
+
+            const [progressRes, moodboardRes, materialsRes] = await Promise.all([
+                progressPromise,
+                moodboardPromise,
+                materialsPromise,
+            ]);
+
+            if (!isMounted) return;
+
+            setProgressRecord({ creationId: targetId, result: progressRes });
+            if (moodboardRes) {
+                setP2MoodboardRecord({
+                    creationId: targetId,
+                    boards: moodboardRes[0],
+                    items: moodboardRes[1],
+                });
+            } else {
+                setP2MoodboardRecord(null);
+            }
+            if (materialsRes) {
+                setP2MaterialsRecord({ creationId: targetId, result: materialsRes });
+            } else {
+                setP2MaterialsRecord(null);
             }
         }
 
-        void fetchProgress();
+        void fetchDetailViews();
         return () => {
             isMounted = false;
         };
@@ -212,6 +358,19 @@ export default function ClientCreationDetailScreen() {
 
     const activeProgressResult =
         creation && progressRecord?.creationId === creation.id ? progressRecord.result : null;
+
+    const activeMoodboardsResult =
+        creation && p2MoodboardRecord?.creationId === creation.id
+            ? p2MoodboardRecord.boards
+            : null;
+    const activeMoodboardItemsResult =
+        creation && p2MoodboardRecord?.creationId === creation.id
+            ? p2MoodboardRecord.items
+            : null;
+    const activeMaterialsResult =
+        creation && p2MaterialsRecord?.creationId === creation.id
+            ? p2MaterialsRecord.result
+            : null;
 
     const progressState: PortalProgressDisplayState = useMemo(() => {
         if (!activeProgressResult) {
@@ -237,8 +396,17 @@ export default function ClientCreationDetailScreen() {
 
     const handleRefreshAll = useCallback(async () => {
         await refreshDashboard();
-        await loadCreationProgress();
-    }, [loadCreationProgress, refreshDashboard]);
+        await Promise.all([
+            loadCreationProgress(),
+            loadCreationMoodboard(),
+            loadCreationMaterials(),
+        ]);
+    }, [
+        loadCreationMaterials,
+        loadCreationMoodboard,
+        loadCreationProgress,
+        refreshDashboard,
+    ]);
 
     return (
         <View style={styles.container}>
@@ -416,6 +584,33 @@ export default function ClientCreationDetailScreen() {
                                     responsive={responsive}
                                     onRetry={loadCreationProgress}
                                 />
+
+                                {/* Bocetos, Arquitectura y Paleta M04 -> M09 P2 (solo si can_view_sketches === true) */}
+                                {creation.can_view_sketches && (
+                                    <CreationDesignMoodboardSection
+                                        moodboardsResult={activeMoodboardsResult}
+                                        itemsResult={activeMoodboardItemsResult}
+                                        responsive={responsive}
+                                        isLoading={p2SketchesLoading}
+                                        onRetry={loadCreationMoodboard}
+                                        getMediaSlot={sketchesMedia.getMediaSlot}
+                                        requestMediaUrl={sketchesMedia.requestMediaUrl}
+                                        handleImageLoadError={sketchesMedia.handleImageLoadError}
+                                    />
+                                )}
+
+                                {/* Selección Textil Curada M05 -> M09 P2 (solo si can_view_fabrics === true) */}
+                                {creation.can_view_fabrics && (
+                                    <CreationFabricSelectionSection
+                                        materialsResult={activeMaterialsResult}
+                                        responsive={responsive}
+                                        isLoading={p2FabricsLoading}
+                                        onRetry={loadCreationMaterials}
+                                        getMediaSlot={fabricsMedia.getMediaSlot}
+                                        requestMediaUrl={fabricsMedia.requestMediaUrl}
+                                        handleImageLoadError={fabricsMedia.handleImageLoadError}
+                                    />
+                                )}
 
                                 {/* Seguimiento Curado de Pruebas de Calce M06 -> M09 (solo si can_view_fittings === true) */}
                                 {creation.can_view_fittings && (

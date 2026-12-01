@@ -37,3 +37,9 @@ export type { CreationFittingTrackerProps } from './CreationFittingTracker';
 
 export { CreationFinancialSection } from './CreationFinancialSection';
 export type { CreationFinancialSectionProps } from './CreationFinancialSection';
+
+export { CreationDesignMoodboardSection } from './CreationDesignMoodboardSection';
+export type { CreationDesignMoodboardSectionProps } from './CreationDesignMoodboardSection';
+
+export { CreationFabricSelectionSection } from './CreationFabricSelectionSection';
+export type { CreationFabricSelectionSectionProps } from './CreationFabricSelectionSection';

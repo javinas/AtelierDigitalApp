@@ -29,6 +29,8 @@ import {
     IssuePortalInvitationResult,
     PORTAL_ACTIONS,
     PORTAL_CANONICAL_VIEWS,
+    PORTAL_MOODBOARD_VISIBLE_ITEM_TYPES,
+    PORTAL_MOODBOARD_VISIBLE_STATUSES,
     PORTAL_PAYMENT_METHODS,
     PORTAL_PAYMENT_MOVEMENT_TYPES,
     PORTAL_QUOTE_PUBLIC_STATUSES,
@@ -41,6 +43,8 @@ import {
     PortalCanonicalViewKey,
     PortalClientProfileView,
     PortalCommercialQuoteView,
+    PortalCreationMaterialView,
+    PortalCreationMoodboardView,
     PortalCreationPermissionsProjection,
     PortalCreationProgressView,
     PortalCreationView,
@@ -51,7 +55,13 @@ import {
     PortalInvitationFlowOutcome,
     PortalInvitationStatus,
     PortalInvitationVerifyResult,
+    PortalMaterialSourceKind,
     PortalMeasurementSessionView,
+    PortalMediaSignerKind,
+    PortalMoodboardColorSwatch,
+    PortalMoodboardItemType,
+    PortalMoodboardItemView,
+    PortalMoodboardVisibleStatus,
     PortalOperatingModeSnapshot,
     PortalPaymentMethod,
     PortalPaymentMovementType,
@@ -59,6 +69,7 @@ import {
     PortalPermissionMutationResult,
     PortalPermissionsProjection,
     PortalResource,
+    PortalSignedMediaResult,
     PortalTelemetryEventType,
     PortalTelemetryLogResult,
     PortalViewReadResult,
@@ -2591,7 +2602,8 @@ async function parseErrorResponseBody(response: any): Promise<Record<string, unk
 
 async function extractEdgeInvocationResult(
     data: any,
-    error: any
+    error: any,
+    functionName: string = PORTAL_INVITE_EDGE_FUNCTION
 ): Promise<{
     isBackendUnavailable: boolean;
     httpStatus: number;
@@ -2621,7 +2633,7 @@ async function extractEdgeInvocationResult(
             isBackendUnavailable: true,
             httpStatus: 503,
             body: null,
-            detail: `Edge Function "${PORTAL_INVITE_EDGE_FUNCTION}" no desplegada o inaccesible (${errName || 'Network'}: ${errMsg}).`,
+            detail: `Edge Function "${functionName}" no desplegada o inaccesible (${errName || 'Network'}: ${errMsg}).`,
         };
     }
 
@@ -2656,7 +2668,7 @@ async function extractEdgeInvocationResult(
                     isBackendUnavailable: true,
                     httpStatus: 404,
                     body: parsedBody,
-                    detail: `Edge Function "${PORTAL_INVITE_EDGE_FUNCTION}" aún no desplegada en el gateway de Supabase (HTTP 404 NOT_FOUND).`,
+                    detail: `Edge Function "${functionName}" aún no desplegada en el gateway de Supabase (HTTP 404 NOT_FOUND).`,
                 };
             }
         }
@@ -4572,6 +4584,675 @@ export async function logPortalTelemetryEvent(
             eventType,
             errorCode: err?.code ? String(err.code) : null,
             message: err?.message || String(err),
+        };
+    }
+}
+
+// ==============================================================================
+// M09 P2: LECTORES CURADOS DE BOCETOS, PALETA (M04), TELAS (M05) Y MEDIA SIGNER
+// ==============================================================================
+
+export const PORTAL_MEDIA_SIGNER_EDGE_FUNCTION = 'portal-media-signer';
+const PORTAL_MEDIA_SIGNER_MAX_TTL_SECONDS = 600;
+
+const PORTAL_MOODBOARD_P2_COLUMNS =
+    'id, creation_id, title, theme_concept, silhouette_code, neckline_code, sleeve_code, color_palette, status, approved_at, updated_at';
+
+const PORTAL_MOODBOARD_ITEMS_P2_COLUMNS =
+    'id, moodboard_id, creation_id, item_type, title, subtitle, description, image_key, has_storage_image, color_hex, is_pinned, sort_order, updated_at';
+
+const PORTAL_CREATION_MATERIALS_P2_COLUMNS =
+    'creation_id, material_id, source_kind, display_order, material_name, category, composition, color_name, color_code, width_cm, weight_gsm, drape_profile, care_instructions, has_storage_image';
+
+function buildAllowedCreationSet(allowedCreationIds?: Iterable<string>): Set<string> | null {
+    if (allowedCreationIds === undefined) return null;
+    return new Set(
+        Array.from(allowedCreationIds)
+            .filter((id) => typeof id === 'string' && PORTAL_UUID_REGEX.test(id.trim()))
+            .map((id) => id.trim().toLowerCase())
+    );
+}
+
+function sanitizeOptionalPortalText(value: unknown): string | null {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+}
+
+function sanitizeOptionalFiniteNumber(value: unknown): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+}
+
+function sanitizePortalColorSwatch(raw: unknown, fallbackIdx: number): PortalMoodboardColorSwatch | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const row = raw as Record<string, unknown>;
+    const name = sanitizeOptionalPortalText(row.name);
+    const hex = sanitizeOptionalPortalText(row.hex);
+    if (!name || !hex) return null;
+
+    return {
+        id: sanitizeOptionalPortalText(row.id) || `swatch-${fallbackIdx + 1}`,
+        name,
+        hex,
+        finish: sanitizeOptionalPortalText(row.finish),
+        role: sanitizeOptionalPortalText(row.role),
+    };
+}
+
+export function sanitizePortalCreationMoodboardView(
+    raw: unknown
+): PortalCreationMoodboardView | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const row = raw as Record<string, unknown>;
+    const id = sanitizeOptionalPortalText(row.id);
+    const creationId = sanitizeOptionalPortalText(row.creation_id);
+    const title = sanitizeOptionalPortalText(row.title);
+    const status = sanitizeOptionalPortalText(row.status);
+    const updatedAt = sanitizeOptionalPortalText(row.updated_at);
+
+    if (
+        !id ||
+        !creationId ||
+        !PORTAL_UUID_REGEX.test(id) ||
+        !PORTAL_UUID_REGEX.test(creationId) ||
+        !title ||
+        !updatedAt ||
+        !status ||
+        !(PORTAL_MOODBOARD_VISIBLE_STATUSES as readonly string[]).includes(status)
+    ) {
+        return null;
+    }
+
+    const paletteSource = Array.isArray(row.color_palette) ? row.color_palette : [];
+    const colorPalette = paletteSource
+        .map((sw, idx) => sanitizePortalColorSwatch(sw, idx))
+        .filter((sw): sw is PortalMoodboardColorSwatch => sw !== null);
+
+    // Proyección estricta de 11 columnas (jamás expone artistic_notes, created_by ni created_at)
+    return {
+        id,
+        creation_id: creationId,
+        title,
+        theme_concept: sanitizeOptionalPortalText(row.theme_concept),
+        silhouette_code: sanitizeOptionalPortalText(row.silhouette_code),
+        neckline_code: sanitizeOptionalPortalText(row.neckline_code),
+        sleeve_code: sanitizeOptionalPortalText(row.sleeve_code),
+        color_palette: colorPalette,
+        status: status as PortalMoodboardVisibleStatus,
+        approved_at: sanitizeOptionalPortalText(row.approved_at),
+        updated_at: updatedAt,
+    };
+}
+
+export function sanitizePortalMoodboardItemView(
+    raw: unknown
+): PortalMoodboardItemView | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const row = raw as Record<string, unknown>;
+    const id = sanitizeOptionalPortalText(row.id);
+    const creationId = sanitizeOptionalPortalText(row.creation_id);
+    const itemType = sanitizeOptionalPortalText(row.item_type);
+    const title = sanitizeOptionalPortalText(row.title);
+    const updatedAt = sanitizeOptionalPortalText(row.updated_at);
+
+    // D2: Exclusión estricta de editorial_note y tipos desconocidos
+    if (
+        !id ||
+        !creationId ||
+        !PORTAL_UUID_REGEX.test(id) ||
+        !PORTAL_UUID_REGEX.test(creationId) ||
+        !title ||
+        !updatedAt ||
+        !itemType ||
+        !(PORTAL_MOODBOARD_VISIBLE_ITEM_TYPES as readonly string[]).includes(itemType)
+    ) {
+        return null;
+    }
+
+    const rawMoodboardId = sanitizeOptionalPortalText(row.moodboard_id);
+    const moodboardId =
+        rawMoodboardId && PORTAL_UUID_REGEX.test(rawMoodboardId) ? rawMoodboardId : null;
+
+    // D4: Suprimir subtitle y description en fabric_swatch para impedir fuga histórica de supplier/notes
+    const isFabricSwatch = itemType === 'fabric_swatch';
+    const rawSortOrder = Number(row.sort_order);
+
+    // Proyección estricta de 13 columnas (jamás image_url, storage_path, tags, metadata ni library_item_id)
+    return {
+        id,
+        moodboard_id: moodboardId,
+        creation_id: creationId,
+        item_type: itemType as PortalMoodboardItemType,
+        title,
+        subtitle: isFabricSwatch ? null : sanitizeOptionalPortalText(row.subtitle),
+        description: isFabricSwatch ? null : sanitizeOptionalPortalText(row.description),
+        image_key: sanitizeOptionalPortalText(row.image_key),
+        has_storage_image: Boolean(row.has_storage_image),
+        color_hex: sanitizeOptionalPortalText(row.color_hex),
+        is_pinned: Boolean(row.is_pinned),
+        sort_order: Number.isFinite(rawSortOrder) ? Math.trunc(rawSortOrder) : 0,
+        updated_at: updatedAt,
+    };
+}
+
+export function sanitizePortalCreationMaterialView(
+    raw: unknown
+): PortalCreationMaterialView | null {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const row = raw as Record<string, unknown>;
+    const creationId = sanitizeOptionalPortalText(row.creation_id);
+    const materialId = sanitizeOptionalPortalText(row.material_id);
+    const materialName = sanitizeOptionalPortalText(row.material_name);
+    const category = sanitizeOptionalPortalText(row.category);
+    const rawSource = sanitizeOptionalPortalText(row.source_kind) || 'proposal';
+
+    if (
+        !creationId ||
+        !materialId ||
+        !PORTAL_UUID_REGEX.test(creationId) ||
+        !PORTAL_UUID_REGEX.test(materialId) ||
+        !materialName ||
+        !category
+    ) {
+        return null;
+    }
+
+    const sourceKind: PortalMaterialSourceKind =
+        rawSource === 'moodboard' || rawSource === 'both' ? rawSource : 'proposal';
+    const rawOrder = Number(row.display_order);
+
+    // Proyección estricta de 14 columnas (0 precios, 0 stock, 0 proveedor, 0 SKU, 0 notas, 0 storage_path)
+    return {
+        creation_id: creationId,
+        material_id: materialId,
+        source_kind: sourceKind,
+        display_order: Number.isFinite(rawOrder) ? Math.trunc(rawOrder) : 0,
+        material_name: materialName,
+        category,
+        composition: sanitizeOptionalPortalText(row.composition),
+        color_name: sanitizeOptionalPortalText(row.color_name),
+        color_code: sanitizeOptionalPortalText(row.color_code),
+        width_cm: sanitizeOptionalFiniteNumber(row.width_cm),
+        weight_gsm: sanitizeOptionalFiniteNumber(row.weight_gsm),
+        drape_profile: sanitizeOptionalPortalText(row.drape_profile),
+        care_instructions: sanitizeOptionalPortalText(row.care_instructions),
+        has_storage_image: Boolean(row.has_storage_image),
+    };
+}
+
+export interface FetchPortalCreationScopedOptions extends PortalPostgrestOptions {
+    creationId?: string;
+    allowedCreationIds?: Iterable<string>;
+}
+
+/**
+ * Lector aditivo M09 P2 sobre public.v_portal_creation_moodboards.
+ * - Expone solo las 11 columnas whitelist y estados 'in_review' | 'approved'.
+ * - Jamás activa _postgrestDemoMode global ante PGRST205 ni enmascara 42501.
+ */
+export async function fetchPortalCreationMoodboardView(
+    options?: FetchPortalCreationScopedOptions
+): Promise<PortalViewReadResult<PortalCreationMoodboardView[]>> {
+    const db = options?.dbClient || supabase;
+    const currentEnvironment = _postgrestDemoMode ? 'demo_unavailable' : 'production';
+
+    if (options?.creationId !== undefined) {
+        const cleanId = String(options.creationId || '').trim();
+        if (!PORTAL_UUID_REGEX.test(cleanId)) {
+            return {
+                ok: false,
+                status: 'error',
+                data: [],
+                environment: currentEnvironment,
+                errorCode: '22P02',
+                errorMessage: 'Identificador de creación inválido.',
+            };
+        }
+    }
+
+    const allowedSet = buildAllowedCreationSet(options?.allowedCreationIds);
+
+    try {
+        let query = db
+            .from(PORTAL_CANONICAL_VIEWS.creationMoodboards)
+            .select(PORTAL_MOODBOARD_P2_COLUMNS);
+
+        if (options?.creationId) {
+            query = query.eq('creation_id', options.creationId.trim());
+        }
+
+        const { data, error } = await query
+            .order('updated_at', { ascending: false })
+            .order('id', { ascending: false });
+
+        if (!error) {
+            const sanitized = Array.isArray(data)
+                ? data
+                      .map(sanitizePortalCreationMoodboardView)
+                      .filter((row): row is PortalCreationMoodboardView => row !== null)
+                : [];
+            const filtered =
+                allowedSet !== null
+                    ? sanitized.filter((row) => allowedSet.has(row.creation_id.toLowerCase()))
+                    : sanitized;
+
+            return {
+                ok: true,
+                status: 'ok',
+                data: filtered,
+                environment: 'production',
+            };
+        }
+
+        const classified = classifyViewReadError(error);
+        return {
+            ok: false,
+            status: classified.status,
+            data: [],
+            environment:
+                classified.status === 'unauthorized' ? 'production' : currentEnvironment,
+            errorCode: classified.code,
+            errorMessage: classified.message,
+        };
+    } catch (err: any) {
+        const classified = classifyViewReadError(err);
+        return {
+            ok: false,
+            status: classified.status,
+            data: [],
+            environment:
+                classified.status === 'unauthorized' ? 'production' : currentEnvironment,
+            errorCode: classified.code,
+            errorMessage: classified.message,
+        };
+    }
+}
+
+/**
+ * Lector aditivo M09 P2 sobre public.v_portal_moodboard_items.
+ * - Excluye editorial_note, textos contaminados en fabric_swatch y rutas/URLs de Storage.
+ * - Jamás activa _postgrestDemoMode global ante PGRST205 ni enmascara 42501.
+ */
+export async function fetchPortalMoodboardItemsView(
+    options?: FetchPortalCreationScopedOptions
+): Promise<PortalViewReadResult<PortalMoodboardItemView[]>> {
+    const db = options?.dbClient || supabase;
+    const currentEnvironment = _postgrestDemoMode ? 'demo_unavailable' : 'production';
+
+    if (options?.creationId !== undefined) {
+        const cleanId = String(options.creationId || '').trim();
+        if (!PORTAL_UUID_REGEX.test(cleanId)) {
+            return {
+                ok: false,
+                status: 'error',
+                data: [],
+                environment: currentEnvironment,
+                errorCode: '22P02',
+                errorMessage: 'Identificador de creación inválido.',
+            };
+        }
+    }
+
+    const allowedSet = buildAllowedCreationSet(options?.allowedCreationIds);
+
+    try {
+        let query = db
+            .from(PORTAL_CANONICAL_VIEWS.moodboardItems)
+            .select(PORTAL_MOODBOARD_ITEMS_P2_COLUMNS);
+
+        if (options?.creationId) {
+            query = query.eq('creation_id', options.creationId.trim());
+        }
+
+        const { data, error } = await query
+            .order('sort_order', { ascending: true })
+            .order('updated_at', { ascending: false })
+            .order('id', { ascending: true });
+
+        if (!error) {
+            const sanitized = Array.isArray(data)
+                ? data
+                      .map(sanitizePortalMoodboardItemView)
+                      .filter((row): row is PortalMoodboardItemView => row !== null)
+                : [];
+            const filtered =
+                allowedSet !== null
+                    ? sanitized.filter((row) => allowedSet.has(row.creation_id.toLowerCase()))
+                    : sanitized;
+
+            filtered.sort((a, b) => {
+                if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+                return a.id.localeCompare(b.id);
+            });
+
+            return {
+                ok: true,
+                status: 'ok',
+                data: filtered,
+                environment: 'production',
+            };
+        }
+
+        const classified = classifyViewReadError(error);
+        return {
+            ok: false,
+            status: classified.status,
+            data: [],
+            environment:
+                classified.status === 'unauthorized' ? 'production' : currentEnvironment,
+            errorCode: classified.code,
+            errorMessage: classified.message,
+        };
+    } catch (err: any) {
+        const classified = classifyViewReadError(err);
+        return {
+            ok: false,
+            status: classified.status,
+            data: [],
+            environment:
+                classified.status === 'unauthorized' ? 'production' : currentEnvironment,
+            errorCode: classified.code,
+            errorMessage: classified.message,
+        };
+    }
+}
+
+/**
+ * Lector aditivo M09 P2 sobre public.v_portal_creation_materials.
+ * - Proyecta exclusivamente los 14 campos curados de M05 y deduplica por (creation_id, material_id).
+ * - Jamás activa _postgrestDemoMode global ante PGRST205 ni enmascara 42501.
+ */
+export async function fetchPortalCreationMaterialsView(
+    options?: FetchPortalCreationScopedOptions
+): Promise<PortalViewReadResult<PortalCreationMaterialView[]>> {
+    const db = options?.dbClient || supabase;
+    const currentEnvironment = _postgrestDemoMode ? 'demo_unavailable' : 'production';
+
+    if (options?.creationId !== undefined) {
+        const cleanId = String(options.creationId || '').trim();
+        if (!PORTAL_UUID_REGEX.test(cleanId)) {
+            return {
+                ok: false,
+                status: 'error',
+                data: [],
+                environment: currentEnvironment,
+                errorCode: '22P02',
+                errorMessage: 'Identificador de creación inválido.',
+            };
+        }
+    }
+
+    const allowedSet = buildAllowedCreationSet(options?.allowedCreationIds);
+
+    try {
+        let query = db
+            .from(PORTAL_CANONICAL_VIEWS.creationMaterials)
+            .select(PORTAL_CREATION_MATERIALS_P2_COLUMNS);
+
+        if (options?.creationId) {
+            query = query.eq('creation_id', options.creationId.trim());
+        }
+
+        const { data, error } = await query
+            .order('display_order', { ascending: true })
+            .order('material_name', { ascending: true });
+
+        if (!error) {
+            const sanitized = Array.isArray(data)
+                ? data
+                      .map(sanitizePortalCreationMaterialView)
+                      .filter((row): row is PortalCreationMaterialView => row !== null)
+                : [];
+            const filtered =
+                allowedSet !== null
+                    ? sanitized.filter((row) => allowedSet.has(row.creation_id.toLowerCase()))
+                    : sanitized;
+
+            // D3: Deduplicación defensiva por (creation_id, material_id)
+            const dedupMap = new Map<string, PortalCreationMaterialView>();
+            for (const item of filtered) {
+                const key = `${item.creation_id.toLowerCase()}:${item.material_id.toLowerCase()}`;
+                if (!dedupMap.has(key)) {
+                    dedupMap.set(key, item);
+                } else {
+                    const prev = dedupMap.get(key)!;
+                    const mergedSource: PortalMaterialSourceKind =
+                        prev.source_kind !== item.source_kind || prev.source_kind === 'both'
+                            ? 'both'
+                            : prev.source_kind;
+                    dedupMap.set(key, {
+                        ...prev,
+                        source_kind: mergedSource,
+                        display_order: Math.min(prev.display_order, item.display_order),
+                        has_storage_image: prev.has_storage_image || item.has_storage_image,
+                    });
+                }
+            }
+
+            const deduped = Array.from(dedupMap.values()).sort((a, b) => {
+                if (a.display_order !== b.display_order) {
+                    return a.display_order - b.display_order;
+                }
+                const nameCmp = a.material_name.localeCompare(b.material_name, 'es');
+                if (nameCmp !== 0) return nameCmp;
+                return a.material_id.localeCompare(b.material_id);
+            });
+
+            return {
+                ok: true,
+                status: 'ok',
+                data: deduped,
+                environment: 'production',
+            };
+        }
+
+        const classified = classifyViewReadError(error);
+        return {
+            ok: false,
+            status: classified.status,
+            data: [],
+            environment:
+                classified.status === 'unauthorized' ? 'production' : currentEnvironment,
+            errorCode: classified.code,
+            errorMessage: classified.message,
+        };
+    } catch (err: any) {
+        const classified = classifyViewReadError(err);
+        return {
+            ok: false,
+            status: classified.status,
+            data: [],
+            environment:
+                classified.status === 'unauthorized' ? 'production' : currentEnvironment,
+            errorCode: classified.code,
+            errorMessage: classified.message,
+        };
+    }
+}
+
+export interface RequestPortalSignedMediaOptions {
+    invokeFn?: (
+        fnName: string,
+        opts: { body: Record<string, unknown>; headers?: Record<string, string> }
+    ) => Promise<{ data: any; error: any }>;
+    accessToken?: string | null;
+}
+
+/**
+ * Solicita una URL firmada efímera a la Edge Function portal-media-signer.
+ * Jamás envía bucket, storage_path ni TTL arbitrario desde el cliente.
+ */
+export async function requestPortalSignedMediaUrl(
+    params: {
+        creationId: string;
+        mediaKind: PortalMediaSignerKind;
+        entityId: string;
+    },
+    options?: RequestPortalSignedMediaOptions
+): Promise<PortalSignedMediaResult> {
+    const cleanCreationId = String(params.creationId || '').trim();
+    const cleanEntityId = String(params.entityId || '').trim();
+    const cleanMediaKind = String(params.mediaKind || '').trim();
+
+    if (
+        !PORTAL_UUID_REGEX.test(cleanCreationId) ||
+        !PORTAL_UUID_REGEX.test(cleanEntityId) ||
+        (cleanMediaKind !== 'moodboard_item' && cleanMediaKind !== 'material_swatch')
+    ) {
+        return {
+            ok: false,
+            status: 'error',
+            signedUrl: null,
+            expiresAt: null,
+            ttlSeconds: null,
+            errorCode: 'INVALID_REQUEST',
+            errorMessage: 'Solicitud de recurso visual inválida.',
+        };
+    }
+
+    const invoke =
+        options?.invokeFn ||
+        ((fnName: string, invokeOpts: { body: Record<string, unknown>; headers?: Record<string, string> }) =>
+            supabase.functions.invoke(fnName, invokeOpts));
+
+    try {
+        const headers: Record<string, string> = {};
+        let token = options?.accessToken ?? null;
+        if (!token && !options?.invokeFn) {
+            const { data: sessionData } = await supabase.auth.getSession();
+            token = sessionData?.session?.access_token ?? null;
+        }
+        if (token) {
+            headers.Authorization = `Bearer ${token}`;
+        }
+
+        const { data, error } = await invoke(PORTAL_MEDIA_SIGNER_EDGE_FUNCTION, {
+            body: {
+                creation_id: cleanCreationId,
+                media_kind: cleanMediaKind,
+                entity_id: cleanEntityId,
+            },
+            ...(Object.keys(headers).length > 0 ? { headers } : {}),
+        });
+
+        const parsed = await extractEdgeInvocationResult(
+            data,
+            error,
+            PORTAL_MEDIA_SIGNER_EDGE_FUNCTION
+        );
+
+        if (parsed.isBackendUnavailable) {
+            return {
+                ok: false,
+                status: 'backend_unavailable',
+                signedUrl: null,
+                expiresAt: null,
+                ttlSeconds: null,
+                errorCode: parsed.httpStatus === 404 ? 'NOT_FOUND' : 'EDGE_UNAVAILABLE',
+                errorMessage:
+                    'La galería segura de imágenes aún no está disponible en el servidor.',
+            };
+        }
+
+        const body = parsed.body || {};
+        const bodyCode = typeof body.code === 'string' ? body.code : null;
+        const bodyMsg =
+            typeof body.message === 'string'
+                ? body.message
+                : 'No fue posible cargar este recurso visual.';
+
+        if (parsed.httpStatus === 401) {
+            return {
+                ok: false,
+                status: 'unauthorized',
+                signedUrl: null,
+                expiresAt: null,
+                ttlSeconds: null,
+                errorCode: bodyCode || 'UNAUTHORIZED',
+                errorMessage: bodyMsg,
+            };
+        }
+
+        if (parsed.httpStatus === 403) {
+            return {
+                ok: false,
+                status: 'forbidden',
+                signedUrl: null,
+                expiresAt: null,
+                ttlSeconds: null,
+                errorCode: bodyCode || 'FORBIDDEN',
+                errorMessage: bodyMsg,
+            };
+        }
+
+        if (parsed.httpStatus === 404) {
+            return {
+                ok: false,
+                status: 'not_available',
+                signedUrl: null,
+                expiresAt: null,
+                ttlSeconds: null,
+                errorCode: bodyCode || 'MEDIA_NOT_AVAILABLE',
+                errorMessage: bodyMsg,
+            };
+        }
+
+        if (parsed.httpStatus < 200 || parsed.httpStatus >= 300) {
+            return {
+                ok: false,
+                status: 'error',
+                signedUrl: null,
+                expiresAt: null,
+                ttlSeconds: null,
+                errorCode: bodyCode || `HTTP_${parsed.httpStatus}`,
+                errorMessage: bodyMsg,
+            };
+        }
+
+        const signedUrl = sanitizeOptionalPortalText(body.signedUrl);
+        const expiresAt = sanitizeOptionalPortalText(body.expiresAt);
+        const rawTtl = Number(body.ttlSeconds);
+
+        if (
+            !signedUrl ||
+            (!signedUrl.startsWith('https://') && !signedUrl.startsWith('http://'))
+        ) {
+            return {
+                ok: false,
+                status: 'error',
+                signedUrl: null,
+                expiresAt: null,
+                ttlSeconds: null,
+                errorCode: 'INVALID_SIGNED_URL',
+                errorMessage: 'Respuesta de firma temporal inválida.',
+            };
+        }
+
+        const safeTtl =
+            Number.isFinite(rawTtl) && rawTtl > 0
+                ? Math.min(Math.trunc(rawTtl), PORTAL_MEDIA_SIGNER_MAX_TTL_SECONDS)
+                : 300;
+
+        return {
+            ok: true,
+            status: 'ok',
+            signedUrl,
+            expiresAt,
+            ttlSeconds: safeTtl,
+            errorCode: null,
+            errorMessage: null,
+        };
+    } catch {
+        return {
+            ok: false,
+            status: 'backend_unavailable',
+            signedUrl: null,
+            expiresAt: null,
+            ttlSeconds: null,
+            errorCode: 'EDGE_UNAVAILABLE',
+            errorMessage: 'No fue posible conectar con el servicio de imágenes seguras.',
         };
     }
 }

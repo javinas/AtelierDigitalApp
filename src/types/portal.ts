@@ -415,6 +415,9 @@ export const PORTAL_CANONICAL_VIEWS = {
     fittingSessions: 'v_portal_fitting_sessions',
     creationProgress: 'v_portal_creation_progress',
     payments: 'v_portal_payments',
+    creationMoodboards: 'v_portal_creation_moodboards',
+    moodboardItems: 'v_portal_moodboard_items',
+    creationMaterials: 'v_portal_creation_materials',
 } as const;
 
 export type PortalCanonicalViewKey = keyof typeof PORTAL_CANONICAL_VIEWS;
@@ -426,6 +429,7 @@ export const PORTAL_TELEMETRY_EVENTS = [
     'view_portal_home',
     'view_creation',
     'view_sketches',
+    'view_fabrics',
     'view_quotation',
     'view_appointment',
     'view_measurements',
@@ -784,4 +788,115 @@ export interface PortalCreationFinancialStatement {
     hasAlternateCurrencyPayments: boolean;
     hasRefundMovements: boolean;
     totalValidMovementsCount: number;
+}
+
+// ==============================================================================
+// CONTRATOS M09 P2: BOCETOS, PALETA M04, SELECCIÓN TEXTIL M05 Y MEDIA SIGNER
+// ==============================================================================
+// Alcance estrictamente consultivo (solo lectura). Cero importación de contratos
+// internos M04/M05 con costos, proveedores, stock, SKU, URLs 365d ni rutas crudas.
+// ==============================================================================
+
+export const PORTAL_MOODBOARD_VISIBLE_STATUSES = ['in_review', 'approved'] as const;
+
+export type PortalMoodboardVisibleStatus = (typeof PORTAL_MOODBOARD_VISIBLE_STATUSES)[number];
+
+export const PORTAL_MOODBOARD_VISIBLE_ITEM_TYPES = [
+    'sketch',
+    'fabric_swatch',
+    'silhouette_ref',
+    'detail_finish',
+    'color_inspiration',
+] as const;
+
+export type PortalMoodboardItemType = (typeof PORTAL_MOODBOARD_VISIBLE_ITEM_TYPES)[number];
+
+export interface PortalMoodboardColorSwatch {
+    id: string;
+    name: string;
+    hex: string;
+    finish: string | null;
+    role: string | null;
+}
+
+/**
+ * Proyección exacta de 11 columnas desde public.v_portal_creation_moodboards (M09 P2).
+ * Excluye explícitamente artistic_notes, created_by, created_at y estados draft/archived.
+ */
+export interface PortalCreationMoodboardView {
+    id: string;
+    creation_id: string;
+    title: string;
+    theme_concept: string | null;
+    silhouette_code: string | null;
+    neckline_code: string | null;
+    sleeve_code: string | null;
+    color_palette: PortalMoodboardColorSwatch[];
+    status: PortalMoodboardVisibleStatus;
+    approved_at: string | null;
+    updated_at: string;
+}
+
+/**
+ * Proyección exacta de 13 columnas desde public.v_portal_moodboard_items (M09 P2).
+ * Excluye editorial_note, image_url (365d), storage_path, tags, metadata, library_item_id
+ * y textos libres de fabric_swatch potencialmente contaminados.
+ */
+export interface PortalMoodboardItemView {
+    id: string;
+    moodboard_id: string | null;
+    creation_id: string;
+    item_type: PortalMoodboardItemType;
+    title: string;
+    subtitle: string | null;
+    description: string | null;
+    image_key: string | null;
+    has_storage_image: boolean;
+    color_hex: string | null;
+    is_pinned: boolean;
+    sort_order: number;
+    updated_at: string;
+}
+
+export type PortalMaterialSourceKind = 'proposal' | 'moodboard' | 'both';
+
+/**
+ * Proyección exacta de 14 columnas curadas desde public.v_portal_creation_materials (M09 P2).
+ * Cero exposición de precios, stock, SKU, proveedores, cantidades ni rutas de Storage.
+ */
+export interface PortalCreationMaterialView {
+    creation_id: string;
+    material_id: string;
+    source_kind: PortalMaterialSourceKind;
+    display_order: number;
+    material_name: string;
+    category: string;
+    composition: string | null;
+    color_name: string | null;
+    color_code: string | null;
+    width_cm: number | null;
+    weight_gsm: number | null;
+    drape_profile: string | null;
+    care_instructions: string | null;
+    has_storage_image: boolean;
+}
+
+export type PortalMediaSignerKind = 'moodboard_item' | 'material_swatch';
+
+export type PortalSignedMediaStatus =
+    | 'ok'
+    | 'unauthorized'
+    | 'forbidden'
+    | 'not_available'
+    | 'backend_unavailable'
+    | 'error';
+
+export interface PortalSignedMediaResult {
+    ok: boolean;
+    status: PortalSignedMediaStatus;
+    signedUrl: string | null;
+    expiresAt: string | null;
+    ttlSeconds: number | null;
+    errorCode?: string | null;
+    errorMessage?: string | null;
 }
