@@ -58,7 +58,14 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === 'portal-invitation' ||
             pathname === '/portal-invitation' ||
             pathname === '/(client)/portal-invitation';
-        const inClientGroup = currentGroup === '(client)' || isClientPortalExperience;
+        const isClientCreationDetail =
+            currentGroup === 'creation' ||
+            pathname?.startsWith('/creation/') ||
+            pathname?.startsWith('/(client)/creation/');
+        const inClientGroup =
+            currentGroup === '(client)' ||
+            isClientPortalExperience ||
+            isClientCreationDetail;
         const inAdminGroup = currentGroup === '(admin)';
 
         // 1. Detección exhaustiva y determinística del flujo de restablecimiento de contraseña:

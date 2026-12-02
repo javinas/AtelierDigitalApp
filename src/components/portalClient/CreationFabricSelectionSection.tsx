@@ -12,10 +12,14 @@
 // - Resuelve fotografías privadas exclusivamente vía portal-media-signer.
 // ==============================================================================
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Image,
+    Modal,
+    Platform,
+    Pressable,
+    ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
@@ -47,7 +51,11 @@ export interface CreationFabricSelectionSectionProps {
         mediaKind: PortalMediaSignerKind,
         entityId: string
     ) => PortalMediaSlotState | null;
-    requestMediaUrl?: (mediaKind: PortalMediaSignerKind, entityId: string) => void;
+    requestMediaUrl?: (
+        mediaKind: PortalMediaSignerKind,
+        entityId: string,
+        opts?: { forceRefresh?: boolean }
+    ) => void;
     handleImageLoadError?: (mediaKind: PortalMediaSignerKind, entityId: string) => void;
 }
 
@@ -60,6 +68,8 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
     requestMediaUrl,
     handleImageLoadError,
 }) => {
+    const [selectedMaterial, setSelectedMaterial] =
+        useState<PortalCreationMaterialView | null>(null);
     const sectionState = classifyPortalP2SectionState(materialsResult, isLoading);
 
     const materials = useMemo(() => {
@@ -76,22 +86,59 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
         }
     }, [materials, requestMediaUrl, sectionState]);
 
+    useEffect(() => {
+        if (!selectedMaterial || Platform.OS !== 'web' || typeof window === 'undefined') return;
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setSelectedMaterial(null);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [selectedMaterial]);
+
+    const handleOpenMaterial = (mat: PortalCreationMaterialView) => {
+        if (mat.has_storage_image && requestMediaUrl) {
+            requestMediaUrl('material_swatch', mat.material_id);
+        }
+        setSelectedMaterial(mat);
+    };
+
     const cardWidthPercent = responsive.isMobile ? '100%' : '48.5%';
 
-    const renderSwatchMedia = (mat: PortalCreationMaterialView) => {
+    const renderSwatchMedia = (
+        mat: PortalCreationMaterialView,
+        options?: { interactive?: boolean; height?: number }
+    ) => {
+        const interactive = options?.interactive ?? true;
+        const photoHeight = options?.height ?? 148;
+
         if (mat.has_storage_image) {
             const slot = getMediaSlot ? getMediaSlot('material_swatch', mat.material_id) : null;
             if (slot?.signedUrl) {
-                return (
+                const imgElement = (
                     <Image
                         source={{ uri: slot.signedUrl }}
-                        style={styles.swatchPhoto}
+                        style={[styles.swatchPhoto, { height: photoHeight }]}
                         resizeMode="cover"
                         onError={() =>
                             handleImageLoadError &&
                             handleImageLoadError('material_swatch', mat.material_id)
                         }
                     />
+                );
+                if (!interactive) {
+                    return imgElement;
+                }
+                return (
+                    <TouchableOpacity
+                        onPress={() => handleOpenMaterial(mat)}
+                        activeOpacity={0.9}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Ampliar muestra textil: ${mat.material_name}`}
+                    >
+                        {imgElement}
+                    </TouchableOpacity>
                 );
             }
             if (slot?.loading || !slot) {
@@ -125,9 +172,13 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
                             <TouchableOpacity
                                 style={styles.inlineRetryBtn}
                                 onPress={() =>
-                                    requestMediaUrl('material_swatch', mat.material_id)
+                                    requestMediaUrl('material_swatch', mat.material_id, {
+                                        forceRefresh: true,
+                                    })
                                 }
                                 activeOpacity={0.8}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Reintentar foto textil de ${mat.material_name}`}
                             >
                                 <Text style={styles.inlineRetryBtnText}>Reintentar foto</Text>
                             </TouchableOpacity>
@@ -143,7 +194,7 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
     return (
         <View style={[styles.containerCard, { padding: responsive.cardPadding }]}>
             <View style={styles.headerWrap}>
-                <Text style={styles.sectionEyebrow}>SELECCIÓN TEXTIL DE ATELIER (M05)</Text>
+                <Text style={styles.sectionEyebrow}>SELECCIÓN TEXTIL DE ATELIER</Text>
                 <Text style={styles.sectionTitle}>Telas y Materiales Seleccionados</Text>
             </View>
 
@@ -160,6 +211,17 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
                     <Text style={styles.errorText}>
                         Tus permisos actuales no autorizan la consulta de telas para esta prenda.
                     </Text>
+                    {onRetry && (
+                        <TouchableOpacity
+                            style={styles.retryButton}
+                            onPress={onRetry}
+                            activeOpacity={0.85}
+                            accessibilityRole="button"
+                            accessibilityLabel="Reintentar verificación de selección textil"
+                        >
+                            <Text style={styles.retryButtonText}>REINTENTAR VERIFICACIÓN</Text>
+                        </TouchableOpacity>
+                    )}
                 </View>
             ) : sectionState === 'view_unavailable' ? (
                 <View style={styles.noticeBox}>
@@ -179,6 +241,8 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
                             style={styles.retryButton}
                             onPress={onRetry}
                             activeOpacity={0.85}
+                            accessibilityRole="button"
+                            accessibilityLabel="Reintentar carga de telas y materiales"
                         >
                             <Text style={styles.retryButtonText}>REINTENTAR</Text>
                         </TouchableOpacity>
@@ -270,12 +334,100 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
                                             </Text>
                                         </View>
                                     )}
+
+                                    {mat.has_storage_image &&
+                                        Boolean(
+                                            getMediaSlot?.('material_swatch', mat.material_id)
+                                                ?.signedUrl
+                                        ) && (
+                                            <TouchableOpacity
+                                                onPress={() => handleOpenMaterial(mat)}
+                                                activeOpacity={0.8}
+                                                accessibilityRole="button"
+                                                accessibilityLabel={`Ampliar fotografía textil de ${mat.material_name}`}
+                                            >
+                                                <Text style={styles.inspectHint}>
+                                                    Ampliar muestra textil →
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
                                 </View>
                             </View>
                         );
                     })}
                 </View>
             )}
+
+            <Modal
+                visible={selectedMaterial !== null}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setSelectedMaterial(null)}
+            >
+                <Pressable
+                    style={styles.modalBackdrop}
+                    onPress={() => setSelectedMaterial(null)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cerrar vista ampliada de muestra textil"
+                >
+                    <Pressable
+                        style={[
+                            styles.modalCard,
+                            { maxWidth: responsive.isMobile ? '94%' : 620 },
+                        ]}
+                        onPress={(e) => e.stopPropagation()}
+                        accessible={false}
+                    >
+                        {selectedMaterial && (
+                            <ScrollView
+                                contentContainerStyle={styles.modalScrollContent}
+                                showsVerticalScrollIndicator={false}
+                            >
+                                <View style={styles.modalHeader}>
+                                    <View style={styles.modalHeaderTitleWrap}>
+                                        <Text style={styles.categoryBadge}>
+                                            {formatPortalMaterialCategory(
+                                                selectedMaterial.category
+                                            )}
+                                        </Text>
+                                        <Text style={styles.modalTitle}>
+                                            {selectedMaterial.material_name}
+                                        </Text>
+                                    </View>
+                                    <TouchableOpacity
+                                        style={styles.modalCloseBtn}
+                                        onPress={() => setSelectedMaterial(null)}
+                                        activeOpacity={0.8}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Cerrar vista ampliada"
+                                    >
+                                        <Text style={styles.modalCloseText}>Cerrar</Text>
+                                    </TouchableOpacity>
+                                </View>
+
+                                {renderSwatchMedia(selectedMaterial, {
+                                    interactive: false,
+                                    height: responsive.isMobile ? 240 : 320,
+                                })}
+
+                                {selectedMaterial.composition && (
+                                    <Text style={styles.modalSubtitle}>
+                                        Composición: {selectedMaterial.composition}
+                                    </Text>
+                                )}
+                                {selectedMaterial.care_instructions && (
+                                    <Text style={styles.modalDescription}>
+                                        {selectedMaterial.care_instructions}
+                                    </Text>
+                                )}
+                                <Text style={styles.modalFootnote}>
+                                    Vista consultiva protegida · By Katherine Carroll
+                                </Text>
+                            </ScrollView>
+                        )}
+                    </Pressable>
+                </Pressable>
+            </Modal>
         </View>
     );
 };
@@ -283,13 +435,15 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
 const styles = StyleSheet.create({
     containerCard: {
         backgroundColor: colors.surface,
-        borderRadius: 14,
+        borderRadius: 6,
         borderWidth: 1,
         borderColor: colors.border,
         gap: 16,
+        marginBottom: 20,
     },
     headerWrap: {
         gap: 4,
+        minWidth: 0,
     },
     sectionEyebrow: {
         fontFamily: typography.sans,
@@ -444,6 +598,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         flexWrap: 'wrap',
         gap: 6,
+        minWidth: 0,
     },
     categoryBadge: {
         fontFamily: typography.sans,
@@ -501,6 +656,7 @@ const styles = StyleSheet.create({
         fontWeight: '500',
         color: colors.atelierBlack,
         flexShrink: 1,
+        minWidth: 0,
         textAlign: 'right',
     },
     careBox: {
@@ -524,5 +680,79 @@ const styles = StyleSheet.create({
         fontSize: 12,
         lineHeight: 18,
         color: colors.textSecondary,
+    },
+    inspectHint: {
+        marginTop: 4,
+        fontFamily: typography.sans,
+        fontSize: 11,
+        fontWeight: '600',
+        color: colors.champagneGold,
+    },
+    modalBackdrop: {
+        flex: 1,
+        backgroundColor: 'rgba(23, 20, 17, 0.72)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 16,
+    },
+    modalCard: {
+        width: '100%',
+        maxHeight: '88%',
+        backgroundColor: colors.surface,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        padding: 18,
+    },
+    modalScrollContent: {
+        gap: 12,
+    },
+    modalHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        gap: 12,
+    },
+    modalHeaderTitleWrap: {
+        flex: 1,
+        minWidth: 0,
+        gap: 4,
+    },
+    modalTitle: {
+        fontFamily: typography.serif,
+        fontSize: 20,
+        color: colors.atelierBlack,
+    },
+    modalCloseBtn: {
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        backgroundColor: colors.ivoryWarm,
+    },
+    modalCloseText: {
+        fontFamily: typography.sans,
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    modalSubtitle: {
+        fontFamily: typography.sans,
+        fontSize: 14,
+        fontWeight: '600',
+        color: colors.bronze,
+    },
+    modalDescription: {
+        fontFamily: typography.sans,
+        fontSize: 14,
+        lineHeight: 21,
+        color: colors.textSecondary,
+    },
+    modalFootnote: {
+        fontFamily: typography.sans,
+        fontSize: 11,
+        color: colors.textMuted,
+        marginTop: 4,
     },
 });

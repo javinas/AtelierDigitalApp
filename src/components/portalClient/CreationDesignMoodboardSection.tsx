@@ -19,6 +19,8 @@ import {
     Image,
     ImageSourcePropType,
     Modal,
+    Platform,
+    Pressable,
     ScrollView,
     StyleSheet,
     Text,
@@ -72,7 +74,11 @@ export interface CreationDesignMoodboardSectionProps {
         mediaKind: PortalMediaSignerKind,
         entityId: string
     ) => PortalMediaSlotState | null;
-    requestMediaUrl?: (mediaKind: PortalMediaSignerKind, entityId: string) => void;
+    requestMediaUrl?: (
+        mediaKind: PortalMediaSignerKind,
+        entityId: string,
+        opts?: { forceRefresh?: boolean }
+    ) => void;
     handleImageLoadError?: (mediaKind: PortalMediaSignerKind, entityId: string) => void;
 }
 
@@ -109,12 +115,25 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
         }
     }, [boardState, gallery.groups, requestMediaUrl]);
 
-    const gridWidthPercent =
-        responsive.gridColumns === 3
-            ? '31.5%'
-            : responsive.gridColumns === 2
-              ? '48.5%'
-              : '100%';
+    useEffect(() => {
+        if (!selectedItem || Platform.OS !== 'web' || typeof window === 'undefined') return;
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setSelectedItem(null);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [selectedItem]);
+
+    const handleOpenItem = (item: PortalMoodboardItemView) => {
+        if (item.has_storage_image && requestMediaUrl) {
+            requestMediaUrl('moodboard_item', item.id);
+        }
+        setSelectedItem(item);
+    };
+
+    const gridWidthPercent = responsive.isMobile ? '100%' : '48.5%';
 
     const renderMoodboardMedia = (item: PortalMoodboardItemView, height: number) => {
         const safeHex = isValidHexColor(item.color_hex);
@@ -174,8 +193,14 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                         {requestMediaUrl && (
                             <TouchableOpacity
                                 style={styles.inlineRetryButton}
-                                onPress={() => requestMediaUrl('moodboard_item', item.id)}
+                                onPress={() =>
+                                    requestMediaUrl('moodboard_item', item.id, {
+                                        forceRefresh: true,
+                                    })
+                                }
                                 activeOpacity={0.8}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Reintentar imagen de ${item.title}`}
                             >
                                 <Text style={styles.inlineRetryButtonText}>Reintentar imagen</Text>
                             </TouchableOpacity>
@@ -220,7 +245,7 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
             <View style={styles.headerRow}>
                 <View style={styles.headerTextWrap}>
                     <Text style={styles.sectionEyebrow}>
-                        DIRECCIÓN CREATIVA, BOCETOS Y PALETA (M04)
+                        DIRECCIÓN CREATIVA, BOCETOS Y PALETA
                     </Text>
                     <Text style={styles.sectionTitle}>Moodboard de Diseño</Text>
                 </View>
@@ -239,6 +264,17 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                     <Text style={styles.errorText}>
                         Tu sesión o los permisos de bocetos para esta creación no autorizan esta lectura en este momento.
                     </Text>
+                    {onRetry && (
+                        <TouchableOpacity
+                            style={styles.retryButton}
+                            onPress={onRetry}
+                            activeOpacity={0.85}
+                            accessibilityRole="button"
+                            accessibilityLabel="Reintentar verificación de bocetos"
+                        >
+                            <Text style={styles.retryButtonText}>REINTENTAR VERIFICACIÓN</Text>
+                        </TouchableOpacity>
+                    )}
                 </View>
             ) : boardState === 'view_unavailable' ? (
                 <View style={styles.noticeBox}>
@@ -258,6 +294,8 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                             style={styles.retryButton}
                             onPress={onRetry}
                             activeOpacity={0.85}
+                            accessibilityRole="button"
+                            accessibilityLabel="Reintentar carga del moodboard"
                         >
                             <Text style={styles.retryButtonText}>REINTENTAR</Text>
                         </TouchableOpacity>
@@ -276,14 +314,25 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                         const silhouette = formatPortalSilhouetteLabel(moodboard.silhouette_code);
                         const neckline = formatPortalNecklineLabel(moodboard.neckline_code);
                         const sleeve = formatPortalSleeveLabel(moodboard.sleeve_code);
+                        const isApproved = moodboard.status === 'approved';
 
                         return (
                             <View key={moodboard.id} style={styles.boardBlock}>
                                 <View style={styles.boardMetaHeader}>
                                     <View style={styles.boardTitleWrap}>
                                         <Text style={styles.boardTitle}>{moodboard.title}</Text>
-                                        <View style={styles.statusChip}>
-                                            <Text style={styles.statusChipText}>
+                                        <View
+                                            style={[
+                                                styles.statusChip,
+                                                isApproved && styles.statusChipApproved,
+                                            ]}
+                                        >
+                                            <Text
+                                                style={[
+                                                    styles.statusChipText,
+                                                    isApproved && styles.statusChipTextApproved,
+                                                ]}
+                                            >
                                                 {formatPortalMoodboardStatus(moodboard.status)}
                                             </Text>
                                         </View>
@@ -369,6 +418,19 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                                             <Text style={styles.errorText}>
                                                 Acceso restringido a los elementos del moodboard.
                                             </Text>
+                                            {onRetry && (
+                                                <TouchableOpacity
+                                                    style={styles.retryButton}
+                                                    onPress={onRetry}
+                                                    activeOpacity={0.85}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel="Reintentar verificación de elementos del moodboard"
+                                                >
+                                                    <Text style={styles.retryButtonText}>
+                                                        REINTENTAR VERIFICACIÓN
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )}
                                         </View>
                                     ) : itemsState === 'view_unavailable' ? (
                                         <View style={styles.noticeBox}>
@@ -387,6 +449,8 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                                                     style={styles.retryButton}
                                                     onPress={onRetry}
                                                     activeOpacity={0.85}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel="Reintentar carga de tarjetas del moodboard"
                                                 >
                                                     <Text style={styles.retryButtonText}>
                                                         REINTENTAR
@@ -409,8 +473,10 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                                                         styles.itemCard,
                                                         { width: gridWidthPercent as any },
                                                     ]}
-                                                    onPress={() => setSelectedItem(item)}
+                                                    onPress={() => handleOpenItem(item)}
                                                     activeOpacity={0.88}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel={`Ampliar referencia: ${item.title}`}
                                                 >
                                                     {renderMoodboardMedia(item, 170)}
                                                     <View style={styles.itemBody}>
@@ -456,12 +522,19 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                 animationType="fade"
                 onRequestClose={() => setSelectedItem(null)}
             >
-                <View style={styles.modalBackdrop}>
-                    <View
+                <Pressable
+                    style={styles.modalBackdrop}
+                    onPress={() => setSelectedItem(null)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cerrar vista ampliada"
+                >
+                    <Pressable
                         style={[
                             styles.modalCard,
                             { maxWidth: responsive.isMobile ? '94%' : 640 },
                         ]}
+                        onPress={(e) => e.stopPropagation()}
+                        accessible={false}
                     >
                         {selectedItem && (
                             <ScrollView
@@ -481,6 +554,8 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                                         style={styles.modalCloseBtn}
                                         onPress={() => setSelectedItem(null)}
                                         activeOpacity={0.8}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Cerrar vista ampliada"
                                     >
                                         <Text style={styles.modalCloseText}>Cerrar</Text>
                                     </TouchableOpacity>
@@ -503,8 +578,8 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                                 </Text>
                             </ScrollView>
                         )}
-                    </View>
-                </View>
+                    </Pressable>
+                </Pressable>
             </Modal>
         </View>
     );
@@ -513,10 +588,11 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
 const styles = StyleSheet.create({
     containerCard: {
         backgroundColor: colors.surface,
-        borderRadius: 14,
+        borderRadius: 6,
         borderWidth: 1,
         borderColor: colors.border,
         gap: 16,
+        marginBottom: 20,
     },
     headerRow: {
         flexDirection: 'row',
@@ -527,6 +603,7 @@ const styles = StyleSheet.create({
     },
     headerTextWrap: {
         flexShrink: 1,
+        minWidth: 0,
         gap: 4,
     },
     sectionEyebrow: {
@@ -633,6 +710,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         flexWrap: 'wrap',
         gap: 8,
+        minWidth: 0,
     },
     boardTitle: {
         fontFamily: typography.serif,
@@ -648,11 +726,18 @@ const styles = StyleSheet.create({
         paddingHorizontal: 10,
         paddingVertical: 4,
     },
+    statusChipApproved: {
+        backgroundColor: colors.successBg,
+        borderColor: colors.successBorder,
+    },
     statusChipText: {
         fontFamily: typography.sans,
         fontSize: 11,
         fontWeight: '600',
         color: colors.bronze,
+    },
+    statusChipTextApproved: {
+        color: colors.success,
     },
     conceptText: {
         fontFamily: typography.sans,
@@ -728,6 +813,7 @@ const styles = StyleSheet.create({
     },
     swatchInfo: {
         flex: 1,
+        minWidth: 0,
         gap: 2,
     },
     swatchName: {
@@ -885,6 +971,7 @@ const styles = StyleSheet.create({
     },
     modalHeaderTitleWrap: {
         flex: 1,
+        minWidth: 0,
         gap: 4,
     },
     modalTitle: {

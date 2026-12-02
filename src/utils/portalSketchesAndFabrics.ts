@@ -314,7 +314,27 @@ export function classifyPortalP2SectionState<T>(
     if (result.status === 'unauthorized' || result.status === 'inactive_access') {
         return 'unauthorized';
     }
-    if (result.status === 'backend_unavailable') {
+
+    // Diferenciación H-05: vista SQL aún no disponible (PGRST205/42P01 genuino)
+    // vs fallo transitorio de red/gateway (classifyViewReadError sintetiza PGRST205
+    // cuando un fallo 'Failed to fetch' llega sin error.code).
+    const normalizedCode = String(result.errorCode || '').toUpperCase();
+    const lowerMsg = String(result.errorMessage || '').toLowerCase();
+    const isTransientNetworkMessage =
+        lowerMsg.includes('failed to fetch') ||
+        lowerMsg.includes('network request failed') ||
+        lowerMsg.includes('fetcherror') ||
+        lowerMsg.includes('timeout') ||
+        lowerMsg.includes('service unavailable') ||
+        lowerMsg.includes('bad gateway') ||
+        lowerMsg.includes('gateway timeout');
+
+    const isSchemaViewMissing =
+        result.status === 'backend_unavailable' &&
+        !isTransientNetworkMessage &&
+        (normalizedCode === 'PGRST205' || normalizedCode === '42P01');
+
+    if (isSchemaViewMissing) {
         return 'view_unavailable';
     }
     return 'recoverable_error';

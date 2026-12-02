@@ -112,7 +112,9 @@ export function usePortalSignedMedia(params: {
                             errorMessage: null,
                             retriedAfterError: opts?.markRetry
                                 ? true
-                                : Boolean(baseMap[key]?.retriedAfterError),
+                                : opts?.forceRefresh
+                                  ? false
+                                  : Boolean(baseMap[key]?.retriedAfterError),
                         },
                     },
                 };
@@ -142,7 +144,9 @@ export function usePortalSignedMedia(params: {
                                 errorMessage: res.errorMessage ?? null,
                                 retriedAfterError: opts?.markRetry
                                     ? true
-                                    : Boolean(baseMap[key]?.retriedAfterError),
+                                    : res.ok || opts?.forceRefresh
+                                      ? false
+                                      : Boolean(baseMap[key]?.retriedAfterError),
                             },
                         },
                     };

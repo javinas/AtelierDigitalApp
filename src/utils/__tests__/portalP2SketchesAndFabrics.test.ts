@@ -916,6 +916,48 @@ test.describe('M09 P2 (P2-T01 a P2-T08) — Seguridad Backend, Edge Function y S
         expect(getPortalServiceOperatingMode().postgrestDemoMode).toBe(modeBefore);
         expect(classifyPortalP2SectionState(pgrstRes, false)).toBe('view_unavailable');
 
+        // Diferenciación H-05 (D1.5): fallo transitorio de red ("Failed to fetch" o 502)
+        // jamás se clasifica como view_unavailable sino como recoverable_error con REINTENTAR.
+        const networkFailClient = {
+            from: () => ({
+                select: () =>
+                    makeOrderChain({
+                        data: null,
+                        error: { message: 'TypeError: Failed to fetch' },
+                    }),
+            }),
+        };
+        const networkFailRes = await fetchPortalCreationMaterialsView({
+            dbClient: networkFailClient,
+        });
+        expect(classifyPortalP2SectionState(networkFailRes, false)).toBe('recoverable_error');
+        expect(
+            classifyPortalP2SectionState(
+                {
+                    ok: false,
+                    status: 'backend_unavailable',
+                    data: [],
+                    environment: 'production',
+                    errorCode: '502',
+                    errorMessage: 'Bad Gateway',
+                },
+                false
+            )
+        ).toBe('recoverable_error');
+        expect(
+            classifyPortalP2SectionState(
+                {
+                    ok: false,
+                    status: 'backend_unavailable',
+                    data: [],
+                    environment: 'production',
+                    errorCode: '42P01',
+                    errorMessage: 'relation public.v_portal_creation_materials does not exist',
+                },
+                false
+            )
+        ).toBe('view_unavailable');
+
         const deniedClient = {
             from: () => ({
                 select: () =>

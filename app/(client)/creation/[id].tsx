@@ -247,6 +247,31 @@ export default function ClientCreationDetailScreen() {
     }, [creation, isActiveAccess, isDemoMode, isUuidValid]);
 
     useEffect(() => {
+        if (
+            !isUuidValid ||
+            !creation ||
+            !isActiveAccess ||
+            isDemoMode ||
+            !canViewAppointmentsGlobal ||
+            creationAppointments.totalVisible <= 0
+        ) {
+            return;
+        }
+        logTelemetryOnce('view_appointment', `creation:${creation.id}`, {
+            creation_id: creation.id,
+            source: 'creation_detail',
+        });
+    }, [
+        canViewAppointmentsGlobal,
+        creation,
+        creationAppointments.totalVisible,
+        isActiveAccess,
+        isDemoMode,
+        isUuidValid,
+        logTelemetryOnce,
+    ]);
+
+    useEffect(() => {
         if (!isUuidValid || !creation || !isActiveAccess || isDemoMode) {
             return;
         }
@@ -285,60 +310,67 @@ export default function ClientCreationDetailScreen() {
             });
         }
 
-        if (canViewAppointmentsGlobal && creationAppointments.totalVisible > 0) {
-            logTelemetryOnce('view_appointment', `creation:${creation.id}`, {
-                creation_id: creation.id,
-                source: 'creation_detail',
-            });
-        }
-
         async function fetchDetailViews() {
             const targetId = creation!.id;
-            const progressPromise = fetchPortalCreationProgressView({
-                creationId: targetId,
-                allowedCreationIds: [targetId],
-            });
-            const moodboardPromise = creation!.can_view_sketches
-                ? Promise.all([
-                      fetchPortalCreationMoodboardView({
-                          creationId: targetId,
-                          allowedCreationIds: [targetId],
-                      }),
-                      fetchPortalMoodboardItemsView({
-                          creationId: targetId,
-                          allowedCreationIds: [targetId],
-                      }),
-                  ])
-                : Promise.resolve(null);
-            const materialsPromise = creation!.can_view_fabrics
-                ? fetchPortalCreationMaterialsView({
-                      creationId: targetId,
-                      allowedCreationIds: [targetId],
-                  })
-                : Promise.resolve(null);
-
-            const [progressRes, moodboardRes, materialsRes] = await Promise.all([
-                progressPromise,
-                moodboardPromise,
-                materialsPromise,
-            ]);
-
-            if (!isMounted) return;
-
-            setProgressRecord({ creationId: targetId, result: progressRes });
-            if (moodboardRes) {
-                setP2MoodboardRecord({
-                    creationId: targetId,
-                    boards: moodboardRes[0],
-                    items: moodboardRes[1],
-                });
-            } else {
-                setP2MoodboardRecord(null);
+            if (creation!.can_view_sketches) {
+                setP2SketchesLoading(true);
             }
-            if (materialsRes) {
-                setP2MaterialsRecord({ creationId: targetId, result: materialsRes });
-            } else {
-                setP2MaterialsRecord(null);
+            if (creation!.can_view_fabrics) {
+                setP2FabricsLoading(true);
+            }
+
+            try {
+                const progressPromise = fetchPortalCreationProgressView({
+                    creationId: targetId,
+                    allowedCreationIds: [targetId],
+                });
+                const moodboardPromise = creation!.can_view_sketches
+                    ? Promise.all([
+                          fetchPortalCreationMoodboardView({
+                              creationId: targetId,
+                              allowedCreationIds: [targetId],
+                          }),
+                          fetchPortalMoodboardItemsView({
+                              creationId: targetId,
+                              allowedCreationIds: [targetId],
+                          }),
+                      ])
+                    : Promise.resolve(null);
+                const materialsPromise = creation!.can_view_fabrics
+                    ? fetchPortalCreationMaterialsView({
+                          creationId: targetId,
+                          allowedCreationIds: [targetId],
+                      })
+                    : Promise.resolve(null);
+
+                const [progressRes, moodboardRes, materialsRes] = await Promise.all([
+                    progressPromise,
+                    moodboardPromise,
+                    materialsPromise,
+                ]);
+
+                if (!isMounted) return;
+
+                setProgressRecord({ creationId: targetId, result: progressRes });
+                if (moodboardRes) {
+                    setP2MoodboardRecord({
+                        creationId: targetId,
+                        boards: moodboardRes[0],
+                        items: moodboardRes[1],
+                    });
+                } else {
+                    setP2MoodboardRecord(null);
+                }
+                if (materialsRes) {
+                    setP2MaterialsRecord({ creationId: targetId, result: materialsRes });
+                } else {
+                    setP2MaterialsRecord(null);
+                }
+            } finally {
+                if (isMounted) {
+                    setP2SketchesLoading(false);
+                    setP2FabricsLoading(false);
+                }
             }
         }
 
@@ -346,31 +378,42 @@ export default function ClientCreationDetailScreen() {
         return () => {
             isMounted = false;
         };
-    }, [
-        canViewAppointmentsGlobal,
-        creation,
-        creationAppointments.totalVisible,
-        isActiveAccess,
-        isDemoMode,
-        isUuidValid,
-        logTelemetryOnce,
-    ]);
+    }, [creation, isActiveAccess, isDemoMode, isUuidValid, logTelemetryOnce]);
+
+    const demoP2UnavailableResult = useMemo<PortalViewReadResult<never[]>>(
+        () => ({
+            ok: false,
+            status: 'backend_unavailable',
+            data: [],
+            environment: 'demo_unavailable',
+            errorCode: 'PGRST205',
+            errorMessage:
+                'Las vistas protegidas de bocetos y telas no se consultan en modo demostración.',
+        }),
+        []
+    );
 
     const activeProgressResult =
         creation && progressRecord?.creationId === creation.id ? progressRecord.result : null;
 
-    const activeMoodboardsResult =
-        creation && p2MoodboardRecord?.creationId === creation.id
-            ? p2MoodboardRecord.boards
-            : null;
-    const activeMoodboardItemsResult =
-        creation && p2MoodboardRecord?.creationId === creation.id
-            ? p2MoodboardRecord.items
-            : null;
-    const activeMaterialsResult =
-        creation && p2MaterialsRecord?.creationId === creation.id
-            ? p2MaterialsRecord.result
-            : null;
+    const activeMoodboardsResult: PortalViewReadResult<PortalCreationMoodboardView[]> | null =
+        isDemoMode
+            ? demoP2UnavailableResult
+            : creation && p2MoodboardRecord?.creationId === creation.id
+              ? p2MoodboardRecord.boards
+              : null;
+    const activeMoodboardItemsResult: PortalViewReadResult<PortalMoodboardItemView[]> | null =
+        isDemoMode
+            ? demoP2UnavailableResult
+            : creation && p2MoodboardRecord?.creationId === creation.id
+              ? p2MoodboardRecord.items
+              : null;
+    const activeMaterialsResult: PortalViewReadResult<PortalCreationMaterialView[]> | null =
+        isDemoMode
+            ? demoP2UnavailableResult
+            : creation && p2MaterialsRecord?.creationId === creation.id
+              ? p2MaterialsRecord.result
+              : null;
 
     const progressState: PortalProgressDisplayState = useMemo(() => {
         if (!activeProgressResult) {
@@ -430,7 +473,12 @@ export default function ClientCreationDetailScreen() {
                 ]}
                 refreshControl={
                     <RefreshControl
-                        refreshing={dashboardRefreshing || progressLoading}
+                        refreshing={
+                            dashboardRefreshing ||
+                            progressLoading ||
+                            p2SketchesLoading ||
+                            p2FabricsLoading
+                        }
                         onRefresh={handleRefreshAll}
                         tintColor={colors.accent}
                         colors={[colors.accent]}
