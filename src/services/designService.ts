@@ -37,14 +37,21 @@ export function isValidUuid(value?: string | null): boolean {
 export const MOCK_UUID_PERSISTENCE_ERROR =
     'Identificador de demostración (no UUID): operación no persistida en Supabase.';
 
+export interface DesignServiceDbOptions {
+    dbClient?: any;
+    recordEventFn?: typeof recordCommercialEvent;
+}
+
 // ==============================================================================
 // 1. CABECERA DE MOODBOARD DE LA CREACIÓN (creation_moodboards)
 // ==============================================================================
 
 export async function fetchMoodboardByCreation(
     creationId: string,
-    creationName?: string
+    creationName?: string,
+    options?: DesignServiceDbOptions
 ): Promise<{ data: CreationMoodboard; error: string | null }> {
+    const db = options?.dbClient || supabase;
     const now = new Date().toISOString();
 
     if (!isValidUuid(creationId)) {
@@ -77,7 +84,7 @@ export async function fetchMoodboardByCreation(
     };
 
     try {
-        const { data, error } = await supabase
+        const { data, error } = await db
             .from('creation_moodboards')
             .select('*')
             .eq('creation_id', creationId)
@@ -100,14 +107,16 @@ export async function fetchMoodboardByCreation(
 
 export async function upsertCreationMoodboard(
     creationId: string,
-    dto: UpsertMoodboardDTO
+    dto: UpsertMoodboardDTO,
+    options?: DesignServiceDbOptions
 ): Promise<{ data: CreationMoodboard | null; error: string | null }> {
+    const db = options?.dbClient || supabase;
     if (!isValidUuid(creationId)) {
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
     }
 
     try {
-        const { data: existingRow, error: fetchErr } = await supabase
+        const { data: existingRow, error: fetchErr } = await db
             .from('creation_moodboards')
             .select('*')
             .eq('creation_id', creationId)
@@ -140,7 +149,7 @@ export async function upsertCreationMoodboard(
             updated_at: new Date().toISOString(),
         };
 
-        const { data, error } = await supabase
+        const { data, error } = await db
             .from('creation_moodboards')
             .upsert(payload, { onConflict: 'creation_id' })
             .select()
@@ -157,19 +166,95 @@ export async function upsertCreationMoodboard(
     }
 }
 
+/**
+ * OBS-M04-01: Garantiza de forma idempotente la existencia de la cabecera
+ * `creation_moodboards` para una creación real (1:1 por restricción UNIQUE creation_id)
+ * antes de insertar cualquier tarjeta en `moodboard_items`.
+ * - Si la cabecera ya existe, la devuelve sin sobrescribir estado ni metadatos.
+ * - Si no existe, la crea vía upsert idempotente (con recuperación ante colisión 23505)
+ *   y verifica que su identificador sea un UUID real.
+ */
+export async function ensureCreationMoodboard(
+    creationId: string,
+    options?: DesignServiceDbOptions & { title?: string }
+): Promise<{ data: CreationMoodboard | null; error: string | null }> {
+    const db = options?.dbClient || supabase;
+    if (!isValidUuid(creationId)) {
+        return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
+    }
+
+    try {
+        const { data: existingRow, error: fetchErr } = await db
+            .from('creation_moodboards')
+            .select('*')
+            .eq('creation_id', creationId)
+            .maybeSingle();
+
+        if (fetchErr) {
+            return { data: null, error: fetchErr.message };
+        }
+
+        const existing = existingRow as CreationMoodboard | null;
+        if (existing && isValidUuid(existing.id)) {
+            return { data: existing, error: null };
+        }
+
+        const upsertRes = await upsertCreationMoodboard(
+            creationId,
+            { title: options?.title },
+            { dbClient: db }
+        );
+
+        if (upsertRes.data && isValidUuid(upsertRes.data.id)) {
+            return { data: upsertRes.data, error: null };
+        }
+
+        // Recuperación idempotente ante condición de carrera UNIQUE (creation_id)
+        const { data: racedRow, error: racedErr } = await db
+            .from('creation_moodboards')
+            .select('*')
+            .eq('creation_id', creationId)
+            .maybeSingle();
+
+        if (!racedErr && racedRow && isValidUuid((racedRow as CreationMoodboard).id)) {
+            return { data: racedRow as CreationMoodboard, error: null };
+        }
+
+        return {
+            data: null,
+            error:
+                upsertRes.error ||
+                racedErr?.message ||
+                'No fue posible obtener un UUID válido para la cabecera del moodboard.',
+        };
+    } catch (err: unknown) {
+        const message =
+            err instanceof Error
+                ? err.message
+                : 'Error al asegurar la cabecera del moodboard.';
+        return { data: null, error: message };
+    }
+}
+
 export async function approveCreationMoodboard(
-    creationId: string
+    creationId: string,
+    options?: DesignServiceDbOptions
 ): Promise<{ data: CreationMoodboard | null; error: string | null }> {
     const approvedAt = new Date().toISOString();
-    const res = await upsertCreationMoodboard(creationId, {
-        status: 'approved',
-        approved_at: approvedAt,
-    });
+    const res = await upsertCreationMoodboard(
+        creationId,
+        {
+            status: 'approved',
+            approved_at: approvedAt,
+        },
+        options
+    );
     if (res.error || !res.data) {
         return { data: null, error: res.error || 'No fue posible aprobar el moodboard.' };
     }
 
-    const eventRes = await recordCommercialEvent({
+    const emitEvent = options?.recordEventFn || recordCommercialEvent;
+    const eventRes = await emitEvent({
         creation_id: creationId,
         event_type: 'moodboard_approved',
         title: 'Dirección Estética y Moodboard Aprobados',
@@ -182,17 +267,23 @@ export async function approveCreationMoodboard(
 }
 
 export async function reopenCreationMoodboard(
-    creationId: string
+    creationId: string,
+    options?: DesignServiceDbOptions
 ): Promise<{ data: CreationMoodboard | null; error: string | null }> {
-    const res = await upsertCreationMoodboard(creationId, {
-        status: 'in_review',
-        approved_at: null,
-    });
+    const res = await upsertCreationMoodboard(
+        creationId,
+        {
+            status: 'in_review',
+            approved_at: null,
+        },
+        options
+    );
     if (res.error || !res.data) {
         return { data: null, error: res.error || 'No fue posible reabrir el moodboard.' };
     }
 
-    const eventRes = await recordCommercialEvent({
+    const emitEvent = options?.recordEventFn || recordCommercialEvent;
+    const eventRes = await emitEvent({
         creation_id: creationId,
         event_type: 'moodboard_reopened',
         title: 'Moodboard Reabierto para Ajuste Estético',
@@ -209,8 +300,10 @@ export async function reopenCreationMoodboard(
 // ==============================================================================
 
 export async function fetchMoodboardItems(
-    creationId: string
+    creationId: string,
+    options?: DesignServiceDbOptions
 ): Promise<{ data: MoodboardItem[]; error: string | null }> {
+    const db = options?.dbClient || supabase;
     if (!isValidUuid(creationId)) {
         const filtered = SAMPLE_MOODBOARD_ITEMS.filter((item) => item.creation_id === creationId);
         return {
@@ -220,7 +313,7 @@ export async function fetchMoodboardItems(
     }
 
     try {
-        const { data, error } = await supabase
+        const { data, error } = await db
             .from('moodboard_items')
             .select('*')
             .eq('creation_id', creationId)
@@ -240,16 +333,69 @@ export async function fetchMoodboardItems(
 }
 
 export async function addMoodboardItem(
-    dto: CreateMoodboardItemDTO
+    dto: CreateMoodboardItemDTO,
+    options?: DesignServiceDbOptions
 ): Promise<{ data: MoodboardItem | null; error: string | null }> {
+    const db = options?.dbClient || supabase;
     if (!isValidUuid(dto.creation_id)) {
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
     }
-    if (dto.moodboard_id && !isValidUuid(dto.moodboard_id)) {
+    const candidateMoodboardId = dto.moodboard_id?.trim() || '';
+    if (candidateMoodboardId && !isValidUuid(candidateMoodboardId)) {
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
     }
     if (dto.library_item_id && !isValidUuid(dto.library_item_id)) {
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
+    }
+
+    // OBS-M04-01: Resolver y verificar siempre un moodboard_id real perteneciente a creation_id
+    // antes de insertar la tarjeta (evita inserciones huérfanas con moodboard_id = NULL).
+    let resolvedMoodboardId: string | null = null;
+    try {
+        if (candidateMoodboardId) {
+            const { data: verifiedHeader, error: verifyErr } = await db
+                .from('creation_moodboards')
+                .select('id, creation_id')
+                .eq('id', candidateMoodboardId)
+                .eq('creation_id', dto.creation_id)
+                .maybeSingle();
+
+            if (verifyErr) {
+                return {
+                    data: null,
+                    error: `No fue posible verificar la cabecera del moodboard: ${verifyErr.message}`,
+                };
+            }
+            if (verifiedHeader && isValidUuid(verifiedHeader.id)) {
+                resolvedMoodboardId = verifiedHeader.id;
+            }
+        }
+
+        if (!resolvedMoodboardId) {
+            const ensured = await ensureCreationMoodboard(dto.creation_id, { dbClient: db });
+            if (ensured.error || !ensured.data || !isValidUuid(ensured.data.id)) {
+                return {
+                    data: null,
+                    error:
+                        ensured.error ||
+                        'No fue posible inicializar la cabecera del moodboard antes de guardar la tarjeta.',
+                };
+            }
+            resolvedMoodboardId = ensured.data.id;
+        }
+    } catch (err: unknown) {
+        const message =
+            err instanceof Error
+                ? err.message
+                : 'Error al resolver la cabecera del moodboard antes de guardar la tarjeta.';
+        return { data: null, error: message };
+    }
+
+    if (!isValidUuid(resolvedMoodboardId)) {
+        return {
+            data: null,
+            error: 'No se obtuvo un identificador UUID válido para vincular la tarjeta al moodboard.',
+        };
     }
 
     const enrichedMetadata: Record<string, unknown> = {
@@ -259,7 +405,7 @@ export async function addMoodboardItem(
 
     const sqlPayload = {
         creation_id: dto.creation_id,
-        moodboard_id: dto.moodboard_id || null,
+        moodboard_id: resolvedMoodboardId,
         item_type: dto.item_type,
         title: dto.title.trim(),
         subtitle: dto.subtitle?.trim() || null,
@@ -276,7 +422,7 @@ export async function addMoodboardItem(
     };
 
     try {
-        const { data, error } = await supabase
+        const { data, error } = await db
             .from('moodboard_items')
             .insert(sqlPayload)
             .select()
@@ -649,7 +795,8 @@ export async function archiveDesignLibraryItem(
 
 export async function importLibraryItemToCreation(
     libItem: DesignLibraryItem,
-    creationId: string
+    creationId: string,
+    options?: DesignServiceDbOptions
 ): Promise<{ data: MoodboardItem | null; error: string | null }> {
     const categoryToItemType: Record<string, MoodboardItemType> = {
         silhouette: 'silhouette_ref',
@@ -663,24 +810,27 @@ export async function importLibraryItemToCreation(
 
     const itemType: MoodboardItemType = categoryToItemType[libItem.category] || 'detail_finish';
 
-    return addMoodboardItem({
-        creation_id: creationId,
-        item_type: itemType,
-        title: `${libItem.title} (${libItem.code})`,
-        subtitle: libItem.subtitle || 'Importado de Biblioteca de Autor',
-        description: libItem.technical_notes
-            ? `${libItem.description}\n\n• Nota Técnica: ${libItem.technical_notes}`
-            : libItem.description,
-        image_key: libItem.image_key || 'dress',
-        image_url: libItem.image_url || null,
-        storage_path: libItem.storage_path || null,
-        color_hex: libItem.accent_hex || '#C5A880',
-        tags: [...libItem.tags, libItem.code],
-        is_pinned: true,
-        library_item_id: libItem.id,
-        metadata: {
-            source_library_id: libItem.id,
-            source_library_code: libItem.code,
+    return addMoodboardItem(
+        {
+            creation_id: creationId,
+            item_type: itemType,
+            title: `${libItem.title} (${libItem.code})`,
+            subtitle: libItem.subtitle || 'Importado de Biblioteca de Autor',
+            description: libItem.technical_notes
+                ? `${libItem.description}\n\n• Nota Técnica: ${libItem.technical_notes}`
+                : libItem.description,
+            image_key: libItem.image_key || 'dress',
+            image_url: libItem.image_url || null,
+            storage_path: libItem.storage_path || null,
+            color_hex: libItem.accent_hex || '#C5A880',
+            tags: [...libItem.tags, libItem.code],
+            is_pinned: true,
+            library_item_id: libItem.id,
+            metadata: {
+                source_library_id: libItem.id,
+                source_library_code: libItem.code,
+            },
         },
-    });
+        options
+    );
 }
