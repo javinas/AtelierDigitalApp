@@ -22,6 +22,7 @@ import {
     useLandingLanguage,
 } from '../src/context/LandingLanguageContext';
 import { LanguageSelector } from '../src/components/LanguageSelector';
+import { resolveHomeContinueRoute } from '../src/utils/homeRoute';
 
 function HomeScreenContent() {
     const { session, role, loading, signOut } = useAuth();
@@ -30,11 +31,7 @@ function HomeScreenContent() {
     const { t } = useLandingLanguage();
 
     const handleContinue = () => {
-        if (role === 'designer') {
-            router.push('/(designer)');
-        } else {
-            router.push('/(client)');
-        }
+        router.push(resolveHomeContinueRoute(role));
     };
 
     // 4 servicios destacados para la portada comercial
@@ -297,7 +294,12 @@ function HomeScreenContent() {
                             <View style={styles.authContainer}>
                                 <View style={styles.sessionBox}>
                                     <Text style={styles.sessionRole}>
-                                        {t.accessCard.sessionActive} · {role === 'designer' ? t.accessCard.designerRole : t.accessCard.clientRole}
+                                        {t.accessCard.sessionActive} ·{' '}
+                                        {role === 'admin'
+                                            ? t.accessCard.adminRole
+                                            : role === 'designer'
+                                              ? t.accessCard.designerRole
+                                              : t.accessCard.clientRole}
                                     </Text>
                                     <Text style={styles.sessionEmail}>{session.user.email}</Text>
                                 </View>
@@ -308,9 +310,11 @@ function HomeScreenContent() {
                                     activeOpacity={0.88}
                                 >
                                     <Text style={styles.primaryButtonText}>
-                                        {role === 'designer'
-                                            ? t.accessCard.continueDesigner
-                                            : t.accessCard.continueClient}
+                                        {role === 'admin'
+                                            ? t.accessCard.continueAdmin
+                                            : role === 'designer'
+                                              ? t.accessCard.continueDesigner
+                                              : t.accessCard.continueClient}
                                     </Text>
                                     <Text style={styles.buttonArrow}>→</Text>
                                 </TouchableOpacity>

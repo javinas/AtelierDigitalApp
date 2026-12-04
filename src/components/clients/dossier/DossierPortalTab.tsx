@@ -29,6 +29,7 @@ import {
 import { colors } from '../../../theme/colors';
 import { typography } from '../../../theme/typography';
 import { usePortalResponsive } from '../../../hooks/usePortalResponsive';
+import { PORTAL_ACTIVITY_EVENT_LABELS } from '../../../utils/portalActivityLabels';
 import { supabase } from '../../../supabase';
 import { Client } from '../../../types/client';
 import { Creation } from '../../../types/creation';
@@ -91,11 +92,7 @@ const INVITATION_STATUS_META: Record<
     failed: { label: 'FALLIDA', bg: '#FCEAEA', text: '#9E2A2B', border: '#E5B3B3' },
 };
 
-const ACTIVITY_EVENT_LABELS: Record<string, string> = {
-    invitation_accepted: 'Invitación aceptada y cuenta vinculada',
-    invitation_email_dispatched: 'Correo de invitación despachado vía SMTP',
-    portal_switches_updated_demo: 'Permisos modulares actualizados (DEMO)',
-};
+const ACTIVITY_EVENT_LABELS: Record<string, string> = PORTAL_ACTIVITY_EVENT_LABELS;
 
 export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
     client,
@@ -958,9 +955,9 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
                 {/* Switch 2: Medidas */}
                 <View style={localStyles.switchRow}>
                     <View style={localStyles.switchInfoCol}>
-                        <Text style={localStyles.switchTitle}>2. Ficha Antropométrica y Medidas</Text>
+                        <Text style={localStyles.switchTitle}>2. Historial de Sesiones de Medidas</Text>
                         <Text style={localStyles.switchSubtitle}>
-                            Permite consultar los valores anatómicos y sesiones de toma de medidas registradas.
+                            Permite consultar fechas, estado y unidad de las sesiones de toma de medidas finalizadas o verificadas (sin exponer medidas anatómicas individuales).
                         </Text>
                     </View>
                     <Switch
@@ -1046,52 +1043,48 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
 
                 <View style={localStyles.divider} />
 
-                {/* Extensibilidad Fases Futuras */}
-                <Text style={localStyles.subSectionHeader}>EXTENSIBILIDAD DE INTERACCIÓN (FASES M09-C / M09-D)</Text>
+                {/* Extensibilidad Fases Futuras (controles deshabilitados hasta implementación funcional) */}
+                <Text style={localStyles.subSectionHeader}>
+                    EXTENSIBILIDAD DE INTERACCIÓN (PRÓXIMAMENTE · FASES M09-C / M09-D)
+                </Text>
 
-                <View style={localStyles.switchRow}>
+                <View style={[localStyles.switchRow, localStyles.switchRowDisabled]}>
                     <View style={localStyles.switchInfoCol}>
-                        <Text style={localStyles.switchTitle}>Aprobación Interactiva de Bocetos (M09-C)</Text>
+                        <View style={localStyles.switchTitleRow}>
+                            <Text style={localStyles.switchTitle}>Aprobación Interactiva de Bocetos (M09-C)</Text>
+                            <View style={localStyles.comingSoonBadge}>
+                                <Text style={localStyles.comingSoonBadgeText}>PRÓXIMAMENTE</Text>
+                            </View>
+                        </View>
                         <Text style={localStyles.switchSubtitle}>
-                            Habilita el visto bueno digital sobre ilustraciones de diseño (`sketches:approve`).
+                            Próximamente: el visto bueno digital de bocetos (`sketches:approve`) aún no tiene flujo interactivo habilitado para clientas.
                         </Text>
                     </View>
                     <Switch
                         value={permissionsProjection.globalModules.sketchesApprove}
-                        onValueChange={() =>
-                            handleToggleGlobalResourceSwitch(
-                                'sketches:approve',
-                                'sketches',
-                                'approve',
-                                permissionsProjection.globalModules.sketchesApprove
-                            )
-                        }
                         trackColor={{ false: colors.border, true: colors.champagneGold }}
                         thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined}
-                        disabled={!access || savingSwitchKey === 'sketches:approve'}
+                        disabled={true}
                     />
                 </View>
 
-                <View style={localStyles.switchRow}>
+                <View style={[localStyles.switchRow, localStyles.switchRowDisabled]}>
                     <View style={localStyles.switchInfoCol}>
-                        <Text style={localStyles.switchTitle}>Canal de Mensajería Editorial (M09-D)</Text>
+                        <View style={localStyles.switchTitleRow}>
+                            <Text style={localStyles.switchTitle}>Canal de Mensajería Editorial (M09-D)</Text>
+                            <View style={localStyles.comingSoonBadge}>
+                                <Text style={localStyles.comingSoonBadgeText}>PRÓXIMAMENTE</Text>
+                            </View>
+                        </View>
                         <Text style={localStyles.switchSubtitle}>
-                            Habilita el hilo de notas y observaciones directas (`messaging:observe`).
+                            Próximamente: el hilo de notas y observaciones directas (`messaging:observe`) aún no está implementado en el portal de clientas.
                         </Text>
                     </View>
                     <Switch
                         value={permissionsProjection.globalModules.messagingObserve}
-                        onValueChange={() =>
-                            handleToggleGlobalResourceSwitch(
-                                'messaging:observe',
-                                'messaging',
-                                'observe',
-                                permissionsProjection.globalModules.messagingObserve
-                            )
-                        }
                         trackColor={{ false: colors.border, true: colors.champagneGold }}
                         thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined}
-                        disabled={!access || savingSwitchKey === 'messaging:observe'}
+                        disabled={true}
                     />
                 </View>
             </View>
@@ -1299,8 +1292,9 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
 
                 <Text style={localStyles.sectionExplainer}>
                     Cada invitación genera un token criptográfico de 256 bits en memoria y almacena exclusivamente su hash
-                    SHA-256 en backend autorizado. El envío automático de correos permanece pendiente de Edge Function;
-                    entrega el enlace único generado por tu canal privado.
+                    SHA-256 en backend autorizado. El envío automático por correo depende de que la cuenta SMTP de
+                    invitaciones y el protocolo de despacho estén habilitados por administración; mientras permanezcan
+                    desactivados, entrega el enlace único generado por tu canal privado.
                 </Text>
 
                 {lifecycleNotice && (
@@ -1945,6 +1939,30 @@ const localStyles = StyleSheet.create({
         paddingVertical: 10,
         borderBottomWidth: 1,
         borderBottomColor: '#F0EBE3',
+    },
+    switchRowDisabled: {
+        opacity: 0.68,
+    },
+    switchTitleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginBottom: 2,
+    },
+    comingSoonBadge: {
+        backgroundColor: '#F4EFE6',
+        borderWidth: 1,
+        borderColor: '#D8C7AB',
+        borderRadius: 999,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+    },
+    comingSoonBadgeText: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 0.5,
+        color: '#7A6340',
     },
     switchInfoCol: {
         flex: 1,

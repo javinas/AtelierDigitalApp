@@ -33,8 +33,10 @@ export interface LandingTranslations {
         welcomeSubtitle: string;
         connecting: string;
         sessionActive: string;
+        adminRole: string;
         designerRole: string;
         clientRole: string;
+        continueAdmin: string;
         continueDesigner: string;
         continueClient: string;
         logout: string;
@@ -162,8 +164,10 @@ export const LANDING_TRANSLATIONS: Record<SupportedLandingLanguage, LandingTrans
             welcomeSubtitle: 'Un espacio exclusivo donde la moda, el diseño y la creatividad se encuentran para hacer realidad tus ideas.',
             connecting: 'Conectando con el atelier...',
             sessionActive: 'SESIÓN ACTIVA',
+            adminRole: 'ADMINISTRADOR',
             designerRole: 'DISEÑADORA',
             clientRole: 'CLIENTA',
+            continueAdmin: 'CONTINUAR A ADMINISTRACIÓN',
             continueDesigner: 'CONTINUAR AL ATELIER',
             continueClient: 'IR A MI ESPACIO DE CLIENTA',
             logout: 'Cerrar sesión activa',
@@ -289,8 +293,10 @@ export const LANDING_TRANSLATIONS: Record<SupportedLandingLanguage, LandingTrans
             welcomeSubtitle: 'An exclusive sanctuary where couture, design, and bespoke craftsmanship unite to bring your vision to life.',
             connecting: 'Connecting to atelier...',
             sessionActive: 'ACTIVE SESSION',
+            adminRole: 'ADMINISTRATOR',
             designerRole: 'DESIGNER',
             clientRole: 'CLIENT',
+            continueAdmin: 'CONTINUE TO ADMIN PANEL',
             continueDesigner: 'CONTINUE TO ATELIER',
             continueClient: 'GO TO MY CLIENT SUITE',
             logout: 'Sign out active session',

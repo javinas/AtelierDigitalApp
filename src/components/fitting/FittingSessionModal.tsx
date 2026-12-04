@@ -29,6 +29,11 @@ import {
     updateFittingSession,
 } from '../../services/fittingService';
 import {
+    buildBogotaFittingTimestamp,
+    extractBogotaIsoDate,
+    isValidIsoCalendarDate,
+} from '../../utils/fittingDates';
+import {
     FITTING_BALANCE_ASSESSMENT_LABELS,
     FITTING_ROUND_OPTIONS,
 } from './fittingLabels';
@@ -73,8 +78,16 @@ export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
         if (initialSession) {
             setRoundType(initialSession.round_type);
             setTitle(initialSession.title);
-            setScheduledDate(initialSession.scheduled_at ? initialSession.scheduled_at.slice(0, 10) : getLocalIsoDate());
-            setConductedDate(initialSession.conducted_at ? initialSession.conducted_at.slice(0, 10) : '');
+            setScheduledDate(
+                initialSession.scheduled_at
+                    ? extractBogotaIsoDate(initialSession.scheduled_at) || getLocalIsoDate()
+                    : getLocalIsoDate(),
+            );
+            setConductedDate(
+                initialSession.conducted_at
+                    ? extractBogotaIsoDate(initialSession.conducted_at)
+                    : '',
+            );
             setLocationNote(initialSession.location_note || 'Atelier Principal · Probador de Autor');
             setGarmentStateNote(initialSession.garment_state_note || '');
             setFootwearHeelCm(
@@ -123,6 +136,21 @@ export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
             heelValue = parsed;
         }
 
+        const trimmedScheduledDate = scheduledDate.trim();
+        if (trimmedScheduledDate && !isValidIsoCalendarDate(trimmedScheduledDate)) {
+            setErrorMessage('La fecha de cita debe tener un formato válido YYYY-MM-DD (zona horaria Colombia).');
+            return;
+        }
+
+        const trimmedConductedDate = conductedDate.trim();
+        if (trimmedConductedDate && !isValidIsoCalendarDate(trimmedConductedDate)) {
+            setErrorMessage('La fecha de realización debe tener un formato válido YYYY-MM-DD (zona horaria Colombia).');
+            return;
+        }
+
+        const scheduledAtIso = buildBogotaFittingTimestamp(trimmedScheduledDate, '10:00:00');
+        const conductedAtIso = buildBogotaFittingTimestamp(trimmedConductedDate, '12:00:00');
+
         setIsSaving(true);
         setErrorMessage(null);
         setIsConcurrencyConflict(false);
@@ -135,8 +163,8 @@ export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
                     idempotencyKey: generateFittingIdempotencyKey('update_session'),
                     title: title.trim(),
                     status,
-                    scheduledAt: scheduledDate.trim() ? `${scheduledDate}T10:00:00Z` : null,
-                    conductedAt: conductedDate.trim() ? `${conductedDate}T12:00:00Z` : null,
+                    scheduledAt: scheduledAtIso,
+                    conductedAt: conductedAtIso,
                     locationNote: locationNote.trim() || null,
                     garmentStateNote: garmentStateNote.trim() || null,
                     footwearHeelCm: heelValue,
@@ -167,8 +195,8 @@ export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
                     idempotencyKey: generateFittingIdempotencyKey('create_session'),
                     roundType,
                     title: title.trim(),
-                    scheduledAt: scheduledDate.trim() ? `${scheduledDate}T10:00:00Z` : null,
-                    conductedAt: conductedDate.trim() ? `${conductedDate}T12:00:00Z` : null,
+                    scheduledAt: scheduledAtIso,
+                    conductedAt: conductedAtIso,
                     locationNote: locationNote.trim() || null,
                     garmentStateNote: garmentStateNote.trim() || null,
                     footwearHeelCm: heelValue,
@@ -176,7 +204,7 @@ export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
                     summaryNotes: summaryNotes.trim() || null,
                     clientFeedbackNotes: clientFeedbackNotes.trim() || null,
                     requiresCadRevision,
-                    initialStatus: conductedDate.trim() ? 'completed' : 'scheduled',
+                    initialStatus: trimmedConductedDate ? 'completed' : 'scheduled',
                 });
 
                 setIsSaving(false);

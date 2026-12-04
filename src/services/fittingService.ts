@@ -50,6 +50,7 @@ import {
     removeCommercialAsset,
     uploadCommercialAsset,
 } from './commercialService';
+import { getBogotaIsoDate } from '../utils/fittingDates';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -58,13 +59,11 @@ export function isValidUuid(value?: string | null): boolean {
 }
 
 /**
- * Obtiene la fecha local en formato ISO YYYY-MM-DD sin desviaciones por huso UTC.
+ * Obtiene la fecha calendario en formato ISO YYYY-MM-DD para la zona horaria
+ * oficial de Colombia (America/Bogota, UTC-5) sin desviaciones por huso UTC.
  */
 export function getLocalIsoDate(date: Date = new Date()): string {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    return getBogotaIsoDate(date);
 }
 
 /**

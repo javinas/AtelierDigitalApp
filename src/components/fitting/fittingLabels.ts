@@ -16,6 +16,7 @@ import {
     FittingRoundType,
     FittingSessionStatus,
 } from '../../types/fitting';
+import { formatBogotaFittingDate } from '../../utils/fittingDates';
 
 // ==============================================================================
 // 1. DICCIONARIOS Y OPCIONES DE SESIÓN DE PRUEBA
@@ -173,26 +174,11 @@ export const FITTING_STATUS_LABELS: Record<FittingAdjustmentStatus, string> = {
 // ==============================================================================
 
 /**
- * Formatea una fecha ISO para visualización editorial en español.
+ * Formatea una fecha o timestamp ISO para visualización editorial en español
+ * utilizando el día calendario oficial de America/Bogota (UTC-5).
  */
 export function formatFittingDate(isoString?: string | null): string {
-    if (!isoString) return 'Sin fecha programada';
-    try {
-        const parts = isoString.split('T')[0].split('-');
-        if (parts.length === 3) {
-            const year = parts[0];
-            const month = parseInt(parts[1], 10);
-            const day = parseInt(parts[2], 10);
-            const months = [
-                'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
-                'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic',
-            ];
-            return `${day} ${months[month - 1]} ${year}`;
-        }
-        return isoString.slice(0, 10);
-    } catch {
-        return isoString || 'Fecha no disponible';
-    }
+    return formatBogotaFittingDate(isoString);
 }
 
 /**

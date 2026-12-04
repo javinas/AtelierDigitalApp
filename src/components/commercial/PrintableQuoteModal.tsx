@@ -82,7 +82,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
                                     <Text style={printStyles.brandTitle}>ATELIER DE AUTOR</Text>
                                     <Text style={printStyles.brandSubTitle}>BY KATHERINE CARROLL</Text>
                                     <Text style={printStyles.brandMeta}>
-                                        Alta Costura · Sastrería Bespoke · Bogotá D.C., Colombia
+                                        Alta Costura · Sastrería Bespoke · Barranquilla, Colombia
                                     </Text>
                                 </View>
                                 <View style={printStyles.quoteCodeBox}>
