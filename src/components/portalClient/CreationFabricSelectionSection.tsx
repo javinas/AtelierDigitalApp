@@ -108,10 +108,13 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
 
     const renderSwatchMedia = (
         mat: PortalCreationMaterialView,
-        options?: { interactive?: boolean; height?: number }
+        options?: { interactive?: boolean; height?: number; resizeMode?: 'cover' | 'contain' }
     ) => {
         const interactive = options?.interactive ?? true;
         const photoHeight = options?.height ?? 148;
+        const resizeMode = options?.resizeMode ?? 'cover';
+        const containCanvasStyle =
+            resizeMode === 'contain' ? { backgroundColor: '#FAF8F4' } : null;
 
         if (mat.has_storage_image) {
             const slot = getMediaSlot ? getMediaSlot('material_swatch', mat.material_id) : null;
@@ -119,8 +122,8 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
                 const imgElement = (
                     <Image
                         source={{ uri: slot.signedUrl }}
-                        style={[styles.swatchPhoto, { height: photoHeight }]}
-                        resizeMode="cover"
+                        style={[styles.swatchPhoto, containCanvasStyle, { height: photoHeight }]}
+                        resizeMode={resizeMode}
                         onError={() =>
                             handleImageLoadError &&
                             handleImageLoadError('material_swatch', mat.material_id)
@@ -407,7 +410,8 @@ export const CreationFabricSelectionSection: React.FC<CreationFabricSelectionSec
 
                                 {renderSwatchMedia(selectedMaterial, {
                                     interactive: false,
-                                    height: responsive.isMobile ? 240 : 320,
+                                    height: responsive.isMobile ? 300 : 420,
+                                    resizeMode: 'contain',
                                 })}
 
                                 {selectedMaterial.composition && (

@@ -46,6 +46,7 @@ import {
     formatBogotaDate,
     formatCreationStatusLabel,
     formatCreationTypeLabel,
+    formatGarmentTypeLabel,
 } from '../../../src/utils/portalFormatters';
 import {
     classifyPortalProgressReadResult,
@@ -765,7 +766,7 @@ export default function ClientCreationDetailScreen() {
                                             <View style={styles.metaRow}>
                                                 <Text style={styles.metaLabel}>Silueta</Text>
                                                 <Text style={styles.metaValue}>
-                                                    {creation.garment_type}
+                                                    {formatGarmentTypeLabel(creation.garment_type)}
                                                 </Text>
                                             </View>
                                         )}

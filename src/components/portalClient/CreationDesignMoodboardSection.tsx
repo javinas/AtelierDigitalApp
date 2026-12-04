@@ -135,8 +135,14 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
 
     const gridWidthPercent = responsive.isMobile ? '100%' : '48.5%';
 
-    const renderMoodboardMedia = (item: PortalMoodboardItemView, height: number) => {
+    const renderMoodboardMedia = (
+        item: PortalMoodboardItemView,
+        height: number,
+        resizeMode: 'cover' | 'contain' = 'cover'
+    ) => {
         const safeHex = isValidHexColor(item.color_hex);
+        const containCanvasStyle =
+            resizeMode === 'contain' ? { backgroundColor: '#FAF8F4' } : null;
 
         if (item.has_storage_image) {
             const slot = getMediaSlot ? getMediaSlot('moodboard_item', item.id) : null;
@@ -144,8 +150,8 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                 return (
                     <Image
                         source={{ uri: slot.signedUrl }}
-                        style={[styles.mediaImage, { height }]}
-                        resizeMode="cover"
+                        style={[styles.mediaImage, containCanvasStyle, { height }]}
+                        resizeMode={resizeMode}
                         onError={() =>
                             handleImageLoadError && handleImageLoadError('moodboard_item', item.id)
                         }
@@ -217,8 +223,8 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                 return (
                     <Image
                         source={localAsset}
-                        style={[styles.mediaImage, { height }]}
-                        resizeMode="cover"
+                        style={[styles.mediaImage, containCanvasStyle, { height }]}
+                        resizeMode={resizeMode}
                     />
                 );
             }
@@ -561,7 +567,11 @@ export const CreationDesignMoodboardSection: React.FC<CreationDesignMoodboardSec
                                     </TouchableOpacity>
                                 </View>
 
-                                {renderMoodboardMedia(selectedItem, responsive.isMobile ? 240 : 320)}
+                                {renderMoodboardMedia(
+                                    selectedItem,
+                                    responsive.isMobile ? 340 : 460,
+                                    'contain'
+                                )}
 
                                 {selectedItem.subtitle && (
                                     <Text style={styles.modalSubtitle}>

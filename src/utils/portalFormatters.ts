@@ -99,6 +99,37 @@ export function formatCreationTypeLabel(type?: string | null): string {
     return (type && map[type]) || 'Diseño de Autor';
 }
 
+export function formatGarmentTypeLabel(garmentType?: string | null): string {
+    if (!garmentType) return '';
+    const trimmed = garmentType.trim();
+    if (!trimmed) return '';
+    const normalized = trimmed.toLowerCase();
+    const map: Record<string, string> = {
+        evening_gown: 'Vestido de Gala / Noche',
+        bridal_gown: 'Vestido de Novia',
+        dress: 'Vestido de Alta Costura',
+        draped_asymmetric_dress: 'Vestido Asimétrico Drapeado',
+        shirt_dress: 'Vestido Camisero de Autor',
+        bodice: 'Corpiño Estructurado',
+        corset: 'Corsé de Alta Costura',
+        jacket: 'Chaqueta Sastre',
+        coat: 'Abrigo Sastre',
+        trench_coat: 'Gabardina de Autor',
+        bomber_jacket: 'Chaqueta Bomber Couture',
+        denim_couture_jacket: 'Chaqueta Denim Couture',
+        tailored_vest: 'Chaleco Sastre',
+        skirt: 'Falda de Alta Costura',
+        pants: 'Pantalón Sastre',
+        cargo_pants: 'Pantalón Cargo Couture',
+        short: 'Short Sastre',
+        blouse: 'Blusa de Autor',
+        shirt: 'Camisa Sastre',
+        atelier_robe: 'Bata de Atelier',
+        sleeve: 'Estudio de Manga',
+    };
+    return map[normalized] || trimmed;
+}
+
 export function formatCreationStatusLabel(st?: string | null): string {
     const map: Record<string, string> = {
         draft: 'Borrador de Taller',

@@ -46,6 +46,7 @@ import {
     groupPortalMoodboardData,
     isSignedMediaExpiredOrExpiringSoon,
 } from '../portalSketchesAndFabrics';
+import { formatGarmentTypeLabel } from '../portalFormatters';
 
 const CLIENT_A = 'aaaaaaaa-0001-4000-8000-000000000001';
 const CLIENT_B = 'aaaaaaaa-0002-4000-8000-000000000002';
@@ -1253,5 +1254,13 @@ test.describe('M09 P2 (P2-T09 y P2-T10) — Auditoría Responsive Chromium, SQL 
         }
 
         expect(visited.size).toBeGreaterThanOrEqual(15);
+    });
+
+    test('DEF-PILOT-02: traduce garment_type técnico (evening_gown) a etiqueta editorial de alta costura', () => {
+        expect(formatGarmentTypeLabel('evening_gown')).toBe('Vestido de Gala / Noche');
+        expect(formatGarmentTypeLabel('bridal_gown')).toBe('Vestido de Novia');
+        expect(formatGarmentTypeLabel('corset')).toBe('Corsé de Alta Costura');
+        expect(formatGarmentTypeLabel('Vestido largo de noche')).toBe('Vestido largo de noche');
+        expect(formatGarmentTypeLabel(null)).toBe('');
     });
 });
