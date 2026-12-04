@@ -42,6 +42,7 @@ import {
     formatBogotaDate,
     formatCreationStatusLabel,
     formatCreationTypeLabel,
+    formatGarmentTypeLabel,
     formatMeasurementStatusLabel,
 } from '../../src/utils/portalFormatters';
 import {
@@ -573,7 +574,9 @@ export default function ClientHomeScreen() {
                                                                     Silueta
                                                                 </Text>
                                                                 <Text style={styles.detailValue}>
-                                                                    {creation.garment_type}
+                                                                    {formatGarmentTypeLabel(
+                                                                        creation.garment_type
+                                                                    )}
                                                                 </Text>
                                                             </View>
                                                         )}
