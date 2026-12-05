@@ -22,6 +22,7 @@ import {
     formatAtelierPublicLocation,
     formatQuoteHeaderTaxId,
 } from '../../utils/atelierFormatters';
+import { resolvePrintableQuoteSnapshot } from '../../utils/quoteDefaults';
 
 export interface PrintableQuoteModalProps {
     visible: boolean;
@@ -43,6 +44,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
     // Preservar estrictamente el snapshot histórico inmutable de la cotización
     const calc = quote.calculation;
     const currency = quote.currency || 'COP';
+    const persisted = resolvePrintableQuoteSnapshot(quote);
     const locationLabel = formatAtelierPublicLocation(
         publicSettings.city,
         publicSettings.country,
@@ -121,6 +123,11 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
                                     <Text style={printStyles.quoteDateText}>
                                         Válida hasta: {formatAtelierDate(quote.valid_until, publicSettings)}
                                     </Text>
+                                    {persisted.estimatedDeliveryDays ? (
+                                        <Text style={printStyles.quoteDateText}>
+                                            Entrega estimada: {persisted.estimatedDeliveryDays} días
+                                        </Text>
+                                    ) : null}
                                 </View>
                             </View>
 
@@ -217,29 +224,55 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
                             <View style={printStyles.totalSection}>
                                 <View style={printStyles.paymentBox}>
                                     <Text style={printStyles.paymentBoxTitle}>PROGRAMA DE PAGOS DE ALTA COSTURA</Text>
-                                    <View style={printStyles.paymentRow}>
-                                        <Text style={printStyles.paymentLabel}>
-                                            • Anticipo Inicial ({calc.suggested_advance_percentage}%):
-                                        </Text>
-                                        <Text style={printStyles.paymentVal}>
-                                            {formatMoney(calc.suggested_advance_amount)}
-                                        </Text>
-                                    </View>
-                                    <Text style={printStyles.paymentSub}>
-                                        Requerido para aprovisionamiento de telas y trazado de patronaje CAD.
-                                    </Text>
+                                    {persisted.hasAdvance ? (
+                                        <>
+                                            <View style={printStyles.paymentRow}>
+                                                <Text style={printStyles.paymentLabel}>
+                                                    • Anticipo Inicial ({persisted.advancePercentage}%):
+                                                </Text>
+                                                <Text style={printStyles.paymentVal}>
+                                                    {formatMoney(persisted.advanceAmount)}
+                                                </Text>
+                                            </View>
+                                            <Text style={printStyles.paymentSub}>
+                                                Requerido para aprovisionamiento de telas y trazado de patronaje CAD.
+                                            </Text>
 
-                                    <View style={[printStyles.paymentRow, { marginTop: 6 }]}>
-                                        <Text style={printStyles.paymentLabel}>
-                                            • Saldo Contra Entrega ({100 - calc.suggested_advance_percentage}%):
-                                        </Text>
-                                        <Text style={printStyles.paymentVal}>
-                                            {formatMoney(calc.total - calc.suggested_advance_amount)}
-                                        </Text>
-                                    </View>
-                                    <Text style={printStyles.paymentSub}>
-                                        Pagadero tras la prueba final y entrega conforme de la prenda.
-                                    </Text>
+                                            <View style={[printStyles.paymentRow, { marginTop: 6 }]}>
+                                                <Text style={printStyles.paymentLabel}>
+                                                    • Saldo Contra Entrega ({persisted.balancePercentage}%):
+                                                </Text>
+                                                <Text style={printStyles.paymentVal}>
+                                                    {formatMoney(persisted.balanceAmount)}
+                                                </Text>
+                                            </View>
+                                            <Text style={printStyles.paymentSub}>
+                                                Pagadero tras la prueba final y entrega conforme de la prenda.
+                                            </Text>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <View style={printStyles.paymentRow}>
+                                                <Text style={printStyles.paymentLabel}>
+                                                    • Anticipo Inicial (0%):
+                                                </Text>
+                                                <Text style={printStyles.paymentVal}>
+                                                    Sin anticipo
+                                                </Text>
+                                            </View>
+                                            <View style={[printStyles.paymentRow, { marginTop: 6 }]}>
+                                                <Text style={printStyles.paymentLabel}>
+                                                    • Pago Contra Entrega (100%):
+                                                </Text>
+                                                <Text style={printStyles.paymentVal}>
+                                                    {formatMoney(persisted.balanceAmount)}
+                                                </Text>
+                                            </View>
+                                            <Text style={printStyles.paymentSub}>
+                                                Pagadero tras la prueba final y entrega conforme de la prenda.
+                                            </Text>
+                                        </>
+                                    )}
                                 </View>
 
                                 <View style={printStyles.totalBox}>
@@ -252,6 +285,16 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
                                     </Text>
                                 </View>
                             </View>
+
+                            {/* Instrucciones de Pago persistidas en la cotización */}
+                            {persisted.paymentInstructions && (
+                                <View style={printStyles.termsBox}>
+                                    <Text style={printStyles.termsTitle}>INSTRUCCIONES DE PAGO</Text>
+                                    <Text style={printStyles.termsContent}>
+                                        {persisted.paymentInstructions}
+                                    </Text>
+                                </View>
+                            )}
 
                             {/* Términos y Condiciones */}
                             {quote.terms_and_conditions && (
