@@ -315,8 +315,17 @@ export default function CommunicationsScreen() {
                     <Text style={styles.backButtonText}>← Volver a Administración</Text>
                 </TouchableOpacity>
 
-                <View style={styles.badgeContainer}>
-                    <Text style={styles.badgeText}>ROL: ADMINISTRADOR</Text>
+                <View style={styles.topNavRight}>
+                    <TouchableOpacity
+                        onPress={() => router.push('/(admin)/settings')}
+                        style={styles.settingsShortcutBtn}
+                        activeOpacity={0.8}
+                    >
+                        <Text style={styles.settingsShortcutText}>⚙ Configuración Global</Text>
+                    </TouchableOpacity>
+                    <View style={styles.badgeContainer}>
+                        <Text style={styles.badgeText}>ROL: ADMINISTRADOR</Text>
+                    </View>
                 </View>
             </View>
 
@@ -959,6 +968,9 @@ const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.ivoryWarm },
     content: { paddingHorizontal: 24, paddingTop: 40, paddingBottom: 64, maxWidth: 960, width: '100%', alignSelf: 'center' },
     topNavRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 },
+    topNavRight: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
+    settingsShortcutBtn: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 2, borderWidth: 1, borderColor: colors.champagneGold, backgroundColor: '#FAF5EC' },
+    settingsShortcutText: { fontFamily: typography.sans, fontSize: 12, color: colors.atelierBlack, fontWeight: '600' },
     backButton: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 2, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
     backButtonText: { fontFamily: typography.sans, fontSize: 13, color: colors.textPrimary, fontWeight: '600' },
     badgeContainer: { paddingVertical: 6, paddingHorizontal: 12, backgroundColor: colors.atelierBlack, borderRadius: 2 },

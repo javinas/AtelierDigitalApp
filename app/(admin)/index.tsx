@@ -1590,6 +1590,7 @@ const styles = StyleSheet.create({
     },
     navBar: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         gap: 10,
         marginBottom: 20,
     },

@@ -319,6 +319,40 @@ function HomeScreenContent() {
                                     <Text style={styles.buttonArrow}>→</Text>
                                 </TouchableOpacity>
 
+                                {(role === 'admin' || role === 'designer') && (
+                                    <View style={styles.quickShortcutsRow}>
+                                        <TouchableOpacity
+                                            style={styles.quickShortcutBtn}
+                                            onPress={() =>
+                                                router.push(
+                                                    role === 'admin'
+                                                        ? '/(admin)/settings'
+                                                        : '/(designer)/settings',
+                                                )
+                                            }
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={styles.quickShortcutBtnText}>
+                                                ⚙ Configuración
+                                            </Text>
+                                        </TouchableOpacity>
+
+                                        {role === 'admin' && (
+                                            <TouchableOpacity
+                                                style={styles.quickShortcutBtn}
+                                                onPress={() =>
+                                                    router.push('/(admin)/communications')
+                                                }
+                                                activeOpacity={0.85}
+                                            >
+                                                <Text style={styles.quickShortcutBtnText}>
+                                                    ✉ Comunicaciones SMTP
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
+                                )}
+
                                 <TouchableOpacity
                                     style={styles.logoutLink}
                                     onPress={() => signOut()}
@@ -1089,6 +1123,27 @@ const styles = StyleSheet.create({
     },
     logoutLink: {
         paddingVertical: 6,
+    },
+    quickShortcutsRow: {
+        width: '100%',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        gap: 8,
+    },
+    quickShortcutBtn: {
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        backgroundColor: '#FAF5EC',
+        borderRadius: 4,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+    },
+    quickShortcutBtnText: {
+        color: colors.atelierBlack,
+        fontSize: 11.5,
+        fontWeight: '600',
+        fontFamily: typography.sans,
     },
     logoutLinkText: {
         color: '#968A7E',

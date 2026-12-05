@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import {
     Image,
-    Modal,
-    Platform,
     StyleSheet,
     Text,
     TouchableOpacity,
@@ -45,7 +43,9 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
     const handleAuthAction = () => {
         setMobileMenuOpen(false);
         if (session) {
-            if (role === 'designer') {
+            if (role === 'admin') {
+                router.push('/(admin)');
+            } else if (role === 'designer') {
                 router.push('/(designer)');
             } else {
                 router.push('/(client)');
@@ -54,6 +54,17 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
             router.push('/(auth)/login');
         }
     };
+
+    const handleSettingsAction = () => {
+        setMobileMenuOpen(false);
+        if (role === 'admin') {
+            router.push('/(admin)/settings');
+        } else if (role === 'designer') {
+            router.push('/(designer)/settings');
+        }
+    };
+
+    const canOpenSettings = Boolean(session && (role === 'admin' || role === 'designer'));
 
     return (
         <View style={styles.headerWrapper}>
@@ -116,9 +127,23 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
                                         activeOpacity={0.85}
                                     >
                                         <Text style={styles.atelierButtonText}>
-                                            {role === 'designer' ? 'ATELIER DISEÑO' : 'MI ESPACIO'}
+                                            {role === 'admin'
+                                                ? 'PANEL ADMIN'
+                                                : role === 'designer'
+                                                    ? 'ATELIER DISEÑO'
+                                                    : 'MI ESPACIO'}
                                         </Text>
                                     </TouchableOpacity>
+                                    {canOpenSettings && (
+                                        <TouchableOpacity
+                                            style={styles.settingsShortcutBtn}
+                                            onPress={handleSettingsAction}
+                                            activeOpacity={0.85}
+                                            accessibilityLabel="Abrir configuración del atelier"
+                                        >
+                                            <Text style={styles.settingsShortcutBtnText}>⚙ Config</Text>
+                                        </TouchableOpacity>
+                                    )}
                                     <TouchableOpacity
                                         style={styles.logoutButton}
                                         onPress={() => signOut()}
@@ -203,9 +228,24 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
                                     activeOpacity={0.85}
                                 >
                                     <Text style={styles.mobilePrimaryBtnText}>
-                                        {role === 'designer' ? 'IR AL ATELIER DISEÑADORA' : 'IR A MI ESPACIO DE CLIENTA'}
+                                        {role === 'admin'
+                                            ? 'IR AL PANEL ADMINISTRADOR'
+                                            : role === 'designer'
+                                                ? 'IR AL ATELIER DISEÑADORA'
+                                                : 'IR A MI ESPACIO DE CLIENTA'}
                                     </Text>
                                 </TouchableOpacity>
+                                {canOpenSettings && (
+                                    <TouchableOpacity
+                                        style={styles.mobileSecondaryBtn}
+                                        onPress={handleSettingsAction}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Text style={styles.mobileSecondaryBtnText}>
+                                            ⚙ CONFIGURACIÓN DEL ATELIER
+                                        </Text>
+                                    </TouchableOpacity>
+                                )}
                                 <TouchableOpacity
                                     style={styles.mobileSecondaryBtn}
                                     onPress={() => {
@@ -342,6 +382,20 @@ const styles = StyleSheet.create({
         color: '#171411',
         fontSize: 11,
         letterSpacing: 1.5,
+        fontWeight: '700',
+        fontFamily: typography.sans,
+    },
+    settingsShortcutBtn: {
+        borderWidth: 1,
+        borderColor: 'rgba(167, 131, 80, 0.7)',
+        paddingVertical: 8,
+        paddingHorizontal: 11,
+        borderRadius: 4,
+    },
+    settingsShortcutBtnText: {
+        color: colors.champagneGold,
+        fontSize: 11,
+        letterSpacing: 0.8,
         fontWeight: '700',
         fontFamily: typography.sans,
     },

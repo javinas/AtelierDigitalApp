@@ -547,6 +547,15 @@ export default function DesignerHomeScreen() {
                                     >
                                         <Text style={styles.workbenchSecondaryButtonText}>Agenda del Atelier</Text>
                                     </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                        onPress={() => router.push('/(designer)/settings')}
+                                        style={styles.workbenchSecondaryButton}
+                                        activeOpacity={0.85}
+                                        accessibilityLabel="Abrir Centro de Configuración del Atelier desde mesa de trabajo"
+                                    >
+                                        <Text style={styles.workbenchSecondaryButtonText}>⚙ Configuración del Atelier</Text>
+                                    </TouchableOpacity>
                                 </View>
                             </View>
                         </View>
@@ -743,6 +752,38 @@ export default function DesignerHomeScreen() {
                                 </View>
                             </View>
                         </TouchableOpacity>
+
+                        {/* CENTRO DE CONFIGURACIÓN DEL ATELIER (ETAPA 1) */}
+                        <TouchableOpacity
+                            style={[styles.subordinatedCard, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}
+                            onPress={() => router.push('/(designer)/settings')}
+                            activeOpacity={0.85}
+                            accessibilityLabel="Abrir Centro de Configuración del Atelier"
+                        >
+                            <View style={styles.subordinatedImageWrapper}>
+                                <Image
+                                    source={CARD_SECURITY}
+                                    style={styles.subordinatedImage}
+                                    resizeMode="cover"
+                                />
+                                <View style={styles.experienceImageDimmer} />
+                                <View style={styles.experienceTag}>
+                                    <Text style={styles.experienceTagText}>CONFIGURACIÓN · ACTIVO</Text>
+                                </View>
+                            </View>
+                            <View style={styles.subordinatedBody}>
+                                <View>
+                                    <Text style={styles.subordinatedCardTitle}>Centro de Configuración</Text>
+                                    <Text style={styles.subordinatedCardText}>
+                                        Identidad de marca, logotipo institucional, preferencias de moneda/fecha, parámetros comerciales y Mi Perfil.
+                                    </Text>
+                                </View>
+                                <View style={styles.securityCheckBadge}>
+                                    <Text style={styles.securityCheckIcon}>⚙</Text>
+                                    <Text style={styles.securityCheckText}>Abrir Configuración del Atelier →</Text>
+                                </View>
+                            </View>
+                        </TouchableOpacity>
                     </View>
                 </View>
 
@@ -779,8 +820,10 @@ const styles = StyleSheet.create({
     },
     headerInner: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         justifyContent: 'space-between',
         alignItems: 'center',
+        gap: 12,
         paddingHorizontal: 32,
         paddingTop: Platform.OS === 'web' ? 20 : 44,
         paddingBottom: 20,
@@ -830,8 +873,9 @@ const styles = StyleSheet.create({
     },
     userSection: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'center',
-        gap: 16,
+        gap: 12,
     },
     userSectionMobile: {
         width: '100%',
