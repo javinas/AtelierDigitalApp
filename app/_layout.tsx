@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
+import { AtelierSettingsProvider } from '../src/context/AtelierSettingsContext';
 import { colors } from '../src/theme/colors';
 import { typography } from '../src/theme/typography';
 import { injectGlobalWebStyles } from '../src/theme/webStyles';
@@ -67,6 +68,10 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             isClientPortalExperience ||
             isClientCreationDetail;
         const inAdminGroup = currentGroup === '(admin)';
+        const isSettingsLeaf =
+            currentGroup === 'settings' ||
+            currentScreen === 'settings' ||
+            pathname === '/settings';
 
         // 1. Detección exhaustiva y determinística del flujo de restablecimiento de contraseña:
         // A. Por pathname visible de Expo Router
@@ -161,7 +166,8 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             if (
                 inDesignerGroup ||
                 inClientGroup ||
-                inAdminGroup
+                inAdminGroup ||
+                isSettingsLeaf
             ) {
                 router.replace('/(auth)/login');
             }
@@ -209,11 +215,19 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
         }
 
         if (role === 'admin') {
+            if (isSettingsLeaf && currentGroup !== '(admin)') {
+                router.replace('/(admin)/settings');
+                return;
+            }
             if (!inAdminGroup && !isDesignerClientPortal) router.replace('/(admin)');
             return;
         }
 
         if (role === 'designer') {
+            if (isSettingsLeaf && currentGroup !== '(designer)') {
+                router.replace('/(designer)/settings');
+                return;
+            }
             if (!inDesignerGroup) router.replace('/(designer)');
             return;
         }
@@ -240,14 +254,16 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
 export default function RootLayout() {
     return (
         <AuthProvider>
-            <NavigationGate>
-                <Stack
-                    screenOptions={{
-                        headerShown: false,
-                        contentStyle: { backgroundColor: colors.ivoryWarm },
-                    }}
-                />
-            </NavigationGate>
+            <AtelierSettingsProvider>
+                <NavigationGate>
+                    <Stack
+                        screenOptions={{
+                            headerShown: false,
+                            contentStyle: { backgroundColor: colors.ivoryWarm },
+                        }}
+                    />
+                </NavigationGate>
+            </AtelierSettingsProvider>
         </AuthProvider>
     );
 }

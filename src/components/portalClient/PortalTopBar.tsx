@@ -8,6 +8,7 @@ import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { PortalResponsiveMetrics } from '../../types/portal';
+import { useAtelierSettings } from '../../context/AtelierSettingsContext';
 
 export interface PortalTopBarProps {
     responsive: PortalResponsiveMetrics;
@@ -24,6 +25,9 @@ export const PortalTopBar: React.FC<PortalTopBarProps> = ({
     backLabel,
     onBack,
 }) => {
+    // Proyección pública segura (16 columnas, sin NIT ni datos privados)
+    const { publicSettings } = useAtelierSettings();
+
     return (
         <View
             style={[
@@ -56,7 +60,7 @@ export const PortalTopBar: React.FC<PortalTopBarProps> = ({
                     )}
                     <Text style={styles.brandTitle}>ATELIER DIGITAL</Text>
                     <Text style={styles.brandSubtitle}>
-                        Espacio de Clienta · By Katherine Carroll
+                        Espacio de Clienta · {publicSettings.commercial_name}
                     </Text>
                 </View>
 

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
+import { useAtelierSettings } from '../context/AtelierSettingsContext';
 import { colors } from '../theme/colors';
 import { typography } from '../theme/typography';
 
@@ -22,6 +23,7 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
     const { width } = useWindowDimensions();
     const isDesktop = width >= 960;
     const { session, role, signOut } = useAuth();
+    const { logoUrl } = useAtelierSettings();
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
     const navItems = [
@@ -61,7 +63,7 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
                     activeOpacity={0.85}
                 >
                     <Image
-                        source={require('../../assets/logo_transparent.png')}
+                        source={logoUrl ? { uri: logoUrl } : require('../../assets/logo_transparent.png')}
                         style={styles.logoImage}
                         resizeMode="contain"
                     />

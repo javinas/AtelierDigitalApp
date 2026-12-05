@@ -12,15 +12,29 @@ import { router } from 'expo-router';
 import { colors } from '../theme/colors';
 import { typography } from '../theme/typography';
 import { useLandingLanguage } from '../context/LandingLanguageContext';
+import { useAtelierSettings } from '../context/AtelierSettingsContext';
+import {
+    buildInstagramUrl,
+    formatAtelierPublicLocation,
+    normalizeInstagramHandle,
+} from '../utils/atelierFormatters';
 
 export default function PublicFooter() {
     const { width } = useWindowDimensions();
     const isDesktop = width >= 860;
     const { t } = useLandingLanguage();
+    const { publicSettings, logoUrl } = useAtelierSettings();
     const f = t.footer;
 
+    const instagramHandle = normalizeInstagramHandle(publicSettings.instagram_handle);
+    const instagramUrl = buildInstagramUrl(publicSettings.instagram_handle);
+    const publicLocation = formatAtelierPublicLocation(
+        publicSettings.city,
+        publicSettings.country,
+    );
+
     const openInstagram = () => {
-        Linking.openURL('https://www.instagram.com/carrollkatherine/').catch((err) =>
+        Linking.openURL(instagramUrl).catch((err) =>
             console.warn('Error al abrir Instagram:', err)
         );
     };
@@ -32,7 +46,7 @@ export default function PublicFooter() {
                 <View style={styles.topBanner}>
                     <View style={styles.brandColumn}>
                         <Image
-                            source={require('../../assets/logo_transparent.png')}
+                            source={logoUrl ? { uri: logoUrl } : require('../../assets/logo_transparent.png')}
                             style={styles.logoImage}
                             resizeMode="contain"
                         />
@@ -143,7 +157,7 @@ export default function PublicFooter() {
                                     onPress={openInstagram}
                                     activeOpacity={0.8}
                                 >
-                                    <Text style={styles.instagramButtonText}>@carrollkatherine</Text>
+                                    <Text style={styles.instagramButtonText}>{instagramHandle}</Text>
                                     <Text style={styles.instagramArrow}>↗</Text>
                                 </TouchableOpacity>
                             </View>
@@ -187,7 +201,7 @@ export default function PublicFooter() {
                     </View>
 
                     <Text style={styles.locationText}>
-                        {f.location}
+                        {publicLocation || f.location}
                     </Text>
                 </View>
             </View>

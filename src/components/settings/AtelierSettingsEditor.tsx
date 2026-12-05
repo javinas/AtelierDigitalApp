@@ -1,0 +1,1195 @@
+// ==============================================================================
+// ATELIER DIGITAL — COMPONENTE REUTILIZABLE: EDITOR DE CONFIGURACIÓN INSTITUCIONAL
+// Archivo: src/components/settings/AtelierSettingsEditor.tsx
+// ==============================================================================
+// Usado tanto por Katherine en app/(designer)/settings.tsx como por el
+// administrador en app/(admin)/settings.tsx (Decisión D4).
+// Cubre las 3 secciones institucionales aprobadas:
+//   1. Identidad del Atelier (incl. carga segura de logo D1, dirección privada D2, NIT D3)
+//   2. Preferencias Generales (país, zona horaria, moneda, fecha, separadores)
+//   3. Parámetros Comerciales (anticipo, impuesto sin asumir 19%, validez, entrega,
+//      términos, instrucciones de pago + referencia de métodos existentes D6)
+// ==============================================================================
+
+import React, { useMemo, useRef, useState } from 'react';
+import {
+    ActivityIndicator,
+    Image,
+    Platform,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { colors } from '../../theme/colors';
+import { typography } from '../../theme/typography';
+import { FormButton } from '../FormButton';
+import { FormInput } from '../FormInput';
+import {
+    ALLOWED_SETTING_CURRENCIES,
+    ALLOWED_SETTING_DATE_FORMATS,
+    ALLOWED_SETTING_LANGUAGES,
+    ALLOWED_SETTING_TIMEZONES,
+    AtelierSettings,
+    REFERENCE_PAYMENT_METHODS,
+    SettingCurrency,
+    SettingDateFormat,
+    SettingLanguage,
+    SettingSeparator,
+    SettingTimezone,
+} from '../../types/settings';
+import { validateSettings } from '../../services/settingsService';
+import { uploadBrandLogo, validateBrandLogoFile } from '../../services/brandLogoService';
+import {
+    buildLiveFormatPreview,
+    resolveBrandAssetPublicUrl,
+} from '../../utils/atelierFormatters';
+
+const FALLBACK_LOGO = require('../../../assets/logo_transparent.png');
+
+export type SettingsSectionTab = 'identity' | 'preferences' | 'commercial';
+
+export interface AtelierSettingsEditorProps {
+    settings: AtelierSettings;
+    onChange: (updater: (prev: AtelierSettings) => AtelierSettings) => void;
+    onSave: () => Promise<void>;
+    isSaving: boolean;
+    activeSection?: SettingsSectionTab | 'all';
+    fieldErrors?: Record<string, string>;
+    onClearFieldError?: (field: string) => void;
+    onLogoUploadedMessage?: (message: string | null, isError?: boolean) => void;
+    onOpenCommunications?: () => void;
+}
+
+const TIMEZONE_LABELS: Record<SettingTimezone, string> = {
+    'America/Bogota': 'Colombia (America/Bogota · UTC-5)',
+    'America/New_York': 'Este EE. UU. (America/New_York)',
+    'America/Mexico_City': 'Ciudad de México (America/Mexico_City)',
+    'Europe/Madrid': 'España (Europe/Madrid)',
+    UTC: 'UTC (Estándar)',
+};
+
+const DATE_FORMAT_LABELS: Record<SettingDateFormat, string> = {
+    'DD/MM/YYYY': 'DD/MM/AAAA (04/12/2026)',
+    'YYYY-MM-DD': 'AAAA-MM-DD (2026-12-04)',
+    'MM/DD/YYYY': 'MM/DD/AAAA (12/04/2026)',
+};
+
+export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
+    settings,
+    onChange,
+    onSave,
+    isSaving,
+    activeSection = 'all',
+    fieldErrors = {},
+    onClearFieldError,
+    onLogoUploadedMessage,
+    onOpenCommunications,
+}) => {
+    const [uploadingLogo, setUploadingLogo] = useState(false);
+    const [localLogoFeedback, setLocalLogoFeedback] = useState<{
+        text: string;
+        isError: boolean;
+    } | null>(null);
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+    const preview = useMemo(() => buildLiveFormatPreview(settings), [settings]);
+    const resolvedLogoUrl = useMemo(
+        () => resolveBrandAssetPublicUrl(settings.logo_storage_path),
+        [settings.logo_storage_path],
+    );
+
+    const updateField = <K extends keyof AtelierSettings>(key: K, value: AtelierSettings[K]) => {
+        onChange((prev) => ({ ...prev, [key]: value }));
+        if (fieldErrors[String(key)] && onClearFieldError) {
+            onClearFieldError(String(key));
+        }
+    };
+
+    const handleWebLogoFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+
+        setLocalLogoFeedback(null);
+        const preCheck = validateBrandLogoFile({
+            fileName: file.name,
+            mimeType: file.type,
+            sizeBytes: file.size,
+        });
+
+        if (!preCheck.valid) {
+            const errMsg = preCheck.error || 'Archivo de logotipo no válido.';
+            setLocalLogoFeedback({ text: errMsg, isError: true });
+            onLogoUploadedMessage?.(errMsg, true);
+            return;
+        }
+
+        setUploadingLogo(true);
+        const result = await uploadBrandLogo(
+            {
+                fileName: file.name,
+                mimeType: file.type,
+                sizeBytes: file.size,
+                body: file,
+            },
+            settings.logo_storage_path,
+        );
+        setUploadingLogo(false);
+
+        if (result.error || !result.storagePath) {
+            const errMsg = result.error || 'No se pudo cargar el logotipo.';
+            setLocalLogoFeedback({ text: errMsg, isError: true });
+            onLogoUploadedMessage?.(errMsg, true);
+            return;
+        }
+
+        updateField('logo_storage_path', result.storagePath);
+        const okMsg =
+            'Logotipo cargado en brand-assets. Pulsa "Guardar Configuración" para aplicar el cambio.';
+        setLocalLogoFeedback({ text: okMsg, isError: false });
+        onLogoUploadedMessage?.(okMsg, false);
+    };
+
+    const handleRestoreDefaultLogo = () => {
+        updateField('logo_storage_path', null);
+        const msg =
+            'Se restaurará el logotipo oficial empaquetado al guardar la configuración.';
+        setLocalLogoFeedback({ text: msg, isError: false });
+        onLogoUploadedMessage?.(msg, false);
+    };
+
+    const showIdentity = activeSection === 'all' || activeSection === 'identity';
+    const showPreferences = activeSection === 'all' || activeSection === 'preferences';
+    const showCommercial = activeSection === 'all' || activeSection === 'commercial';
+
+    const validationPreview = useMemo(() => validateSettings(settings), [settings]);
+
+    return (
+        <View style={styles.root}>
+            {/* ============================================================== */}
+            {/* SECCIÓN 1: IDENTIDAD DEL ATELIER                               */}
+            {/* ============================================================== */}
+            {showIdentity && (
+                <View style={styles.sectionCard}>
+                    <View style={styles.sectionHeaderBlock}>
+                        <Text style={styles.sectionEyebrow}>SECCIÓN 1 · IDENTIDAD DE MARCA</Text>
+                        <Text style={styles.sectionTitle}>Identidad del Atelier</Text>
+                        <Text style={styles.sectionDescription}>
+                            Define cómo se presenta tu casa de alta costura en la portada, cotizaciones A4 y encabezados institucionales.
+                        </Text>
+                    </View>
+
+                    {/* Logotipo institucional (Decisión D1) */}
+                    <View style={styles.logoCard}>
+                        <View style={styles.logoPreviewBox}>
+                            <Image
+                                source={resolvedLogoUrl ? { uri: resolvedLogoUrl } : FALLBACK_LOGO}
+                                style={styles.logoPreviewImg}
+                                resizeMode="contain"
+                            />
+                        </View>
+                        <View style={styles.logoMetaCol}>
+                            <View style={styles.fieldBadgeRow}>
+                                <Text style={styles.logoTitle}>Logotipo Institucional</Text>
+                                <View style={styles.publicBadge}>
+                                    <Text style={styles.publicBadgeText}>VISIBLE EN WEB Y PDF</Text>
+                                </View>
+                            </View>
+                            <Text style={styles.helperText}>
+                                Bucket dedicado brand-assets · Formatos PNG, JPG o WEBP (máximo 2 MB · sin SVG).
+                            </Text>
+                            <View style={styles.logoActionsRow}>
+                                {Platform.OS === 'web' ? (
+                                    <>
+                                        <input
+                                            ref={fileInputRef as any}
+                                            type="file"
+                                            accept="image/png,image/jpeg,image/webp"
+                                            style={{ display: 'none' }}
+                                            onChange={handleWebLogoFileChange as any}
+                                        />
+                                        <TouchableOpacity
+                                            style={styles.secondaryBtn}
+                                            onPress={() => fileInputRef.current?.click()}
+                                            disabled={isSaving || uploadingLogo}
+                                            activeOpacity={0.85}
+                                        >
+                                            {uploadingLogo ? (
+                                                <ActivityIndicator size="small" color={colors.atelierBlack} />
+                                            ) : (
+                                                <Text style={styles.secondaryBtnText}>
+                                                    ↑ Subir nuevo logotipo
+                                                </Text>
+                                            )}
+                                        </TouchableOpacity>
+                                    </>
+                                ) : (
+                                    <Text style={styles.helperText}>
+                                        La carga de archivos de logotipo está habilitada desde el navegador web.
+                                    </Text>
+                                )}
+
+                                {settings.logo_storage_path ? (
+                                    <TouchableOpacity
+                                        style={styles.ghostBtn}
+                                        onPress={handleRestoreDefaultLogo}
+                                        disabled={isSaving || uploadingLogo}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text style={styles.ghostBtnText}>Restaurar oficial</Text>
+                                    </TouchableOpacity>
+                                ) : null}
+                            </View>
+                            {localLogoFeedback ? (
+                                <Text
+                                    style={[
+                                        styles.inlineFeedback,
+                                        localLogoFeedback.isError
+                                            ? styles.inlineFeedbackError
+                                            : styles.inlineFeedbackSuccess,
+                                    ]}
+                                >
+                                    {localLogoFeedback.text}
+                                </Text>
+                            ) : null}
+                            {fieldErrors.logo_storage_path ? (
+                                <Text style={styles.fieldErrorText}>
+                                    {fieldErrors.logo_storage_path}
+                                </Text>
+                            ) : null}
+                        </View>
+                    </View>
+
+                    {/* Campos Públicos de Identidad */}
+                    <View style={styles.subGroupHeaderRow}>
+                        <Text style={styles.subGroupTitle}>Datos Públicos de Marca</Text>
+                        <View style={styles.publicBadge}>
+                            <Text style={styles.publicBadgeText}>EXPOSICIÓN PÚBLICA APROBADA</Text>
+                        </View>
+                    </View>
+
+                    <FormInput
+                        label="Nombre comercial del atelier *"
+                        placeholder="Atelier de Autor · By Katherine Carroll"
+                        value={settings.commercial_name}
+                        onChangeText={(text) => updateField('commercial_name', text)}
+                        editable={!isSaving}
+                        error={fieldErrors.commercial_name}
+                    />
+
+                    <View style={styles.twoColRow}>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="Ciudad pública *"
+                                placeholder="Barranquilla"
+                                value={settings.city}
+                                onChangeText={(text) => updateField('city', text)}
+                                editable={!isSaving}
+                                error={fieldErrors.city}
+                            />
+                        </View>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="País *"
+                                placeholder="Colombia"
+                                value={settings.country}
+                                onChangeText={(text) => updateField('country', text)}
+                                editable={!isSaving}
+                                error={fieldErrors.country}
+                            />
+                        </View>
+                    </View>
+                    <Text style={styles.fieldHint}>
+                        En la portada web y vista pública se mostrará únicamente: {preview.locationExample} (Decisión D2).
+                    </Text>
+
+                    <View style={styles.twoColRow}>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="Nombre de firma (Directora Creativa) *"
+                                placeholder="Katherine Carroll"
+                                value={settings.creative_director_name}
+                                onChangeText={(text) => updateField('creative_director_name', text)}
+                                editable={!isSaving}
+                                error={fieldErrors.creative_director_name}
+                            />
+                        </View>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="Cargo editorial"
+                                placeholder="Directora Creativa · Diseñadora"
+                                value={settings.creative_director_title}
+                                onChangeText={(text) =>
+                                    updateField('creative_director_title', text)
+                                }
+                                editable={!isSaving}
+                                error={fieldErrors.creative_director_title}
+                            />
+                        </View>
+                    </View>
+
+                    <View style={styles.twoColRow}>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="Correo institucional de contacto *"
+                                placeholder="info@bykatherinecarroll.com"
+                                value={settings.contact_email}
+                                onChangeText={(text) => updateField('contact_email', text)}
+                                keyboardType="email-address"
+                                autoCapitalize="none"
+                                editable={!isSaving}
+                                error={fieldErrors.contact_email}
+                            />
+                        </View>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="Teléfono de atención *"
+                                placeholder="+57 305 243 0400"
+                                value={settings.contact_phone}
+                                onChangeText={(text) => updateField('contact_phone', text)}
+                                keyboardType="phone-pad"
+                                editable={!isSaving}
+                                error={fieldErrors.contact_phone}
+                            />
+                        </View>
+                    </View>
+
+                    <View style={styles.twoColRow}>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="WhatsApp comercial (opcional)"
+                                placeholder="+57 305 243 0400"
+                                value={settings.whatsapp_number}
+                                onChangeText={(text) => updateField('whatsapp_number', text)}
+                                keyboardType="phone-pad"
+                                editable={!isSaving}
+                                error={fieldErrors.whatsapp_number}
+                            />
+                        </View>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="Instagram oficial"
+                                placeholder="@carrollkatherine"
+                                value={settings.instagram_handle}
+                                onChangeText={(text) => updateField('instagram_handle', text)}
+                                autoCapitalize="none"
+                                editable={!isSaving}
+                                error={fieldErrors.instagram_handle}
+                            />
+                        </View>
+                    </View>
+
+                    {onOpenCommunications ? (
+                        <TouchableOpacity
+                            onPress={onOpenCommunications}
+                            style={styles.inlineLinkButton}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={styles.inlineLinkButtonText}>
+                                ✉️ Configurar cuentas SMTP por propósito e historial (Solo Admin) →
+                            </Text>
+                        </TouchableOpacity>
+                    ) : null}
+
+                    {/* Sub-bloque Privado / Interno (Decisiones D2 y D3) */}
+                    <View style={styles.privateBox}>
+                        <View style={styles.subGroupHeaderRow}>
+                            <Text style={styles.subGroupTitle}>Datos Internos y Tributarios</Text>
+                            <View style={styles.privateBadge}>
+                                <Text style={styles.privateBadgeText}>PRIVADO · NUNCA EN WEB PÚBLICA</Text>
+                            </View>
+                        </View>
+
+                        <FormInput
+                            label="Dirección interna del atelier (privada)"
+                            placeholder="Solo para registro interno (no se expone en el sitio público)"
+                            value={settings.address}
+                            onChangeText={(text) => updateField('address', text)}
+                            editable={!isSaving}
+                            error={fieldErrors.address}
+                        />
+
+                        <FormInput
+                            label="NIT / Identificación tributaria (opcional)"
+                            placeholder="Ej: 901.234.567-8"
+                            value={settings.tax_id}
+                            onChangeText={(text) => updateField('tax_id', text)}
+                            editable={!isSaving}
+                            error={fieldErrors.tax_id}
+                        />
+                        <Text style={styles.fieldHint}>
+                            Decisión D3: cuando el NIT esté diligenciado, aparecerá únicamente en la cabecera del PDF A4 de cotización. Nunca se expone en la web pública ni en el portal de clientas M09.
+                        </Text>
+                    </View>
+                </View>
+            )}
+
+            {/* ============================================================== */}
+            {/* SECCIÓN 2: PREFERENCIAS GENERALES                              */}
+            {/* ============================================================== */}
+            {showPreferences && (
+                <View style={styles.sectionCard}>
+                    <View style={styles.sectionHeaderBlock}>
+                        <Text style={styles.sectionEyebrow}>SECCIÓN 2 · PREFERENCIAS REGIONALES</Text>
+                        <Text style={styles.sectionTitle}>Preferencias Generales</Text>
+                        <Text style={styles.sectionDescription}>
+                            Configura zona horaria, moneda base y formatos de fecha y números. Cambiar estos ajustes nunca altera ni reconvierte documentos históricos.
+                        </Text>
+                    </View>
+
+                    {/* Previsualización en vivo */}
+                    <View style={styles.previewBanner}>
+                        <Text style={styles.previewEyebrow}>VISTA PREVIA DE FORMATOS</Text>
+                        <View style={styles.previewGrid}>
+                            <View style={styles.previewPill}>
+                                <Text style={styles.previewLabel}>Ubicación pública</Text>
+                                <Text style={styles.previewValue}>{preview.locationExample}</Text>
+                            </View>
+                            <View style={styles.previewPill}>
+                                <Text style={styles.previewLabel}>Fecha ejemplo</Text>
+                                <Text style={styles.previewValue}>{preview.dateExample}</Text>
+                            </View>
+                            <View style={styles.previewPill}>
+                                <Text style={styles.previewLabel}>Monto ejemplo</Text>
+                                <Text style={styles.previewValue}>{preview.amountExample}</Text>
+                            </View>
+                        </View>
+                    </View>
+
+                    {/* Zona horaria */}
+                    <View style={styles.selectorGroup}>
+                        <Text style={styles.selectorLabel}>ZONA HORARIA DEL ATELIER</Text>
+                        <View style={styles.optionsWrap}>
+                            {ALLOWED_SETTING_TIMEZONES.map((tz) => {
+                                const selected = settings.timezone === tz;
+                                return (
+                                    <TouchableOpacity
+                                        key={tz}
+                                        style={[
+                                            styles.optionButton,
+                                            selected && styles.optionButtonActive,
+                                        ]}
+                                        onPress={() => updateField('timezone', tz)}
+                                        disabled={isSaving}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.optionButtonText,
+                                                selected && styles.optionButtonTextActive,
+                                            ]}
+                                        >
+                                            {TIMEZONE_LABELS[tz]}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                        {fieldErrors.timezone ? (
+                            <Text style={styles.fieldErrorText}>{fieldErrors.timezone}</Text>
+                        ) : null}
+                    </View>
+
+                    {/* Moneda base */}
+                    <View style={styles.selectorGroup}>
+                        <Text style={styles.selectorLabel}>MONEDA OPERATIVA PRINCIPAL</Text>
+                        <View style={styles.optionsWrap}>
+                            {ALLOWED_SETTING_CURRENCIES.map((curr: SettingCurrency) => {
+                                const selected = settings.currency === curr;
+                                return (
+                                    <TouchableOpacity
+                                        key={curr}
+                                        style={[
+                                            styles.optionButton,
+                                            selected && styles.optionButtonActive,
+                                        ]}
+                                        onPress={() => updateField('currency', curr)}
+                                        disabled={isSaving}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.optionButtonText,
+                                                selected && styles.optionButtonTextActive,
+                                            ]}
+                                        >
+                                            {curr === 'COP'
+                                                ? 'COP — Peso Colombiano'
+                                                : 'USD — Dólar Estadounidense'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                        <Text style={styles.fieldHint}>
+                            Las cotizaciones y pagos ya registrados conservan siempre su moneda original.
+                        </Text>
+                    </View>
+
+                    {/* Formato de fecha */}
+                    <View style={styles.selectorGroup}>
+                        <Text style={styles.selectorLabel}>FORMATO DE FECHAS</Text>
+                        <View style={styles.optionsWrap}>
+                            {ALLOWED_SETTING_DATE_FORMATS.map((fmt: SettingDateFormat) => {
+                                const selected = settings.date_format === fmt;
+                                return (
+                                    <TouchableOpacity
+                                        key={fmt}
+                                        style={[
+                                            styles.optionButton,
+                                            selected && styles.optionButtonActive,
+                                        ]}
+                                        onPress={() => updateField('date_format', fmt)}
+                                        disabled={isSaving}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.optionButtonText,
+                                                selected && styles.optionButtonTextActive,
+                                            ]}
+                                        >
+                                            {DATE_FORMAT_LABELS[fmt]}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                    </View>
+
+                    {/* Separadores numéricos */}
+                    <View style={styles.selectorGroup}>
+                        <Text style={styles.selectorLabel}>SEPARADORES DE MILES Y DECIMALES</Text>
+                        <View style={styles.optionsWrap}>
+                            {(
+                                [
+                                    {
+                                        id: 'colombia',
+                                        label: 'Estilo Colombia (1.850.000,00)',
+                                        dec: ',' as SettingSeparator,
+                                        thou: '.' as SettingSeparator,
+                                    },
+                                    {
+                                        id: 'international',
+                                        label: 'Estilo Internacional (1,850,000.00)',
+                                        dec: '.' as SettingSeparator,
+                                        thou: ',' as SettingSeparator,
+                                    },
+                                ] as const
+                            ).map((preset) => {
+                                const selected =
+                                    settings.decimal_separator === preset.dec &&
+                                    settings.thousands_separator === preset.thou;
+                                return (
+                                    <TouchableOpacity
+                                        key={preset.id}
+                                        style={[
+                                            styles.optionButton,
+                                            selected && styles.optionButtonActive,
+                                        ]}
+                                        onPress={() => {
+                                            onChange((prev) => ({
+                                                ...prev,
+                                                decimal_separator: preset.dec,
+                                                thousands_separator: preset.thou,
+                                            }));
+                                        }}
+                                        disabled={isSaving}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.optionButtonText,
+                                                selected && styles.optionButtonTextActive,
+                                            ]}
+                                        >
+                                            {preset.label}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                        {fieldErrors.thousands_separator ? (
+                            <Text style={styles.fieldErrorText}>
+                                {fieldErrors.thousands_separator}
+                            </Text>
+                        ) : null}
+                    </View>
+
+                    {/* Idioma */}
+                    <View style={styles.selectorGroup}>
+                        <Text style={styles.selectorLabel}>IDIOMA PREFERENTE</Text>
+                        <View style={styles.optionsWrap}>
+                            {ALLOWED_SETTING_LANGUAGES.map((lang: SettingLanguage) => {
+                                const selected = settings.language === lang;
+                                return (
+                                    <TouchableOpacity
+                                        key={lang}
+                                        style={[
+                                            styles.optionButton,
+                                            selected && styles.optionButtonActive,
+                                        ]}
+                                        onPress={() => updateField('language', lang)}
+                                        disabled={isSaving}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.optionButtonText,
+                                                selected && styles.optionButtonTextActive,
+                                            ]}
+                                        >
+                                            {lang === 'es' ? 'Español (ES)' : 'English (EN)'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                        <Text style={styles.fieldHint}>
+                            La portada pública soporta ES/EN; el espacio interno del taller opera actualmente en español.
+                        </Text>
+                    </View>
+                </View>
+            )}
+
+            {/* ============================================================== */}
+            {/* SECCIÓN 3: PARÁMETROS COMERCIALES                              */}
+            {/* ============================================================== */}
+            {showCommercial && (
+                <View style={styles.sectionCard}>
+                    <View style={styles.sectionHeaderBlock}>
+                        <View style={styles.subGroupHeaderRow}>
+                            <Text style={styles.sectionEyebrow}>SECCIÓN 3 · POLÍTICAS COMERCIALES</Text>
+                            <View style={styles.privateBadge}>
+                                <Text style={styles.privateBadgeText}>USO INTERNO DEL ATELIER</Text>
+                            </View>
+                        </View>
+                        <Text style={styles.sectionTitle}>Parámetros Comerciales Predeterminados</Text>
+                        <Text style={styles.sectionDescription}>
+                            Referencia institucional para nuevas cotizaciones. Nunca sobrescriben cotizaciones históricas, snapshots sellados ni pagos registrados.
+                        </Text>
+                    </View>
+
+                    <View style={styles.twoColRow}>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="Anticipo predeterminado (%)"
+                                placeholder="50"
+                                value={String(settings.default_advance_pct)}
+                                onChangeText={(text) => {
+                                    const cleaned = text.replace(/[^0-9.]/g, '');
+                                    const num = cleaned === '' ? 0 : Number(cleaned);
+                                    if (Number.isFinite(num)) {
+                                        updateField('default_advance_pct', num);
+                                    }
+                                }}
+                                keyboardType="numeric"
+                                editable={!isSaving}
+                                error={fieldErrors.default_advance_pct}
+                            />
+                        </View>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="Impuesto / IVA predeterminado (%)"
+                                placeholder="0"
+                                value={String(settings.default_tax_rate_pct)}
+                                onChangeText={(text) => {
+                                    const cleaned = text.replace(/[^0-9.]/g, '');
+                                    const num = cleaned === '' ? 0 : Number(cleaned);
+                                    if (Number.isFinite(num)) {
+                                        updateField('default_tax_rate_pct', num);
+                                    }
+                                }}
+                                keyboardType="numeric"
+                                editable={!isSaving}
+                                error={fieldErrors.default_tax_rate_pct}
+                            />
+                        </View>
+                    </View>
+                    <Text style={styles.fieldHint}>
+                        El valor inicial es 0 % (no se asume 19 % automáticamente). Ajústalo solo si deseas proponer impuesto en futuras operaciones.
+                    </Text>
+
+                    <View style={styles.twoColRow}>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="Validez de cotización (días)"
+                                placeholder="15"
+                                value={String(settings.default_quote_validity_days)}
+                                onChangeText={(text) => {
+                                    const cleaned = text.replace(/[^0-9]/g, '');
+                                    const num = cleaned === '' ? 0 : parseInt(cleaned, 10);
+                                    if (Number.isFinite(num)) {
+                                        updateField('default_quote_validity_days', num);
+                                    }
+                                }}
+                                keyboardType="numeric"
+                                editable={!isSaving}
+                                error={fieldErrors.default_quote_validity_days}
+                            />
+                        </View>
+                        <View style={styles.halfCol}>
+                            <FormInput
+                                label="Plazo estimado de entrega (días)"
+                                placeholder="30"
+                                value={String(settings.default_delivery_days)}
+                                onChangeText={(text) => {
+                                    const cleaned = text.replace(/[^0-9]/g, '');
+                                    const num = cleaned === '' ? 0 : parseInt(cleaned, 10);
+                                    if (Number.isFinite(num)) {
+                                        updateField('default_delivery_days', num);
+                                    }
+                                }}
+                                keyboardType="numeric"
+                                editable={!isSaving}
+                                error={fieldErrors.default_delivery_days}
+                            />
+                        </View>
+                    </View>
+
+                    {/* Términos y condiciones */}
+                    <View style={styles.multilineGroup}>
+                        <Text style={styles.multilineLabel}>
+                            Términos y condiciones comerciales base
+                        </Text>
+                        <TextInput
+                            style={styles.multilineInput}
+                            value={settings.default_quote_terms}
+                            onChangeText={(text) => updateField('default_quote_terms', text)}
+                            multiline
+                            numberOfLines={5}
+                            textAlignVertical="top"
+                            editable={!isSaving}
+                            placeholder="Condiciones generales de confección, pruebas y entrega..."
+                            placeholderTextColor={colors.textMuted}
+                        />
+                        {fieldErrors.default_quote_terms ? (
+                            <Text style={styles.fieldErrorText}>
+                                {fieldErrors.default_quote_terms}
+                            </Text>
+                        ) : null}
+                    </View>
+
+                    {/* Instrucciones de pago */}
+                    <View style={styles.multilineGroup}>
+                        <View style={styles.subGroupHeaderRow}>
+                            <Text style={styles.multilineLabel}>Instrucciones de pago (privado)</Text>
+                            <View style={styles.privateBadge}>
+                                <Text style={styles.privateBadgeText}>NUNCA EN WEB PÚBLICA</Text>
+                            </View>
+                        </View>
+                        <TextInput
+                            style={[styles.multilineInput, { minHeight: 88 }]}
+                            value={settings.default_payment_instructions}
+                            onChangeText={(text) =>
+                                updateField('default_payment_instructions', text)
+                            }
+                            multiline
+                            numberOfLines={4}
+                            textAlignVertical="top"
+                            editable={!isSaving}
+                            placeholder="Ej: Transferencia a cuenta de ahorros autorizada o enlace de pago..."
+                            placeholderTextColor={colors.textMuted}
+                        />
+                        {fieldErrors.default_payment_instructions ? (
+                            <Text style={styles.fieldErrorText}>
+                                {fieldErrors.default_payment_instructions}
+                            </Text>
+                        ) : null}
+                    </View>
+
+                    {/* Referencia de solo lectura de métodos de pago existentes (Decisión D6) */}
+                    <View style={styles.referenceBox}>
+                        <Text style={styles.referenceEyebrow}>
+                            REFERENCIA ACTUAL (SOLO LECTURA · DECISIÓN D6)
+                        </Text>
+                        <Text style={styles.referenceTitle}>Métodos de pago soportados en M07</Text>
+                        <View style={styles.methodsGrid}>
+                            {REFERENCE_PAYMENT_METHODS.map((m) => (
+                                <View key={m.code} style={styles.methodChip}>
+                                    <Text style={styles.methodChipLabel}>{m.label}</Text>
+                                    <Text style={styles.methodChipDesc}>{m.description}</Text>
+                                </View>
+                            ))}
+                        </View>
+                        <Text style={styles.fieldHint}>
+                            Los prefijos personalizados de numeración y el checklist de entrega editable están planificados para la Etapa 2, preservando los flujos actuales de M03 y M06.
+                        </Text>
+                    </View>
+                </View>
+            )}
+
+            {/* Botón de guardado */}
+            <View style={styles.saveActionBar}>
+                <FormButton
+                    title={isSaving ? 'Guardando configuración...' : 'Guardar Configuración del Atelier'}
+                    onPress={onSave}
+                    loading={isSaving}
+                    disabled={isSaving || uploadingLogo}
+                />
+                {!validationPreview.isValid ? (
+                    <Text style={styles.validationSummaryNote}>
+                        Revisa los campos marcados antes de guardar.
+                    </Text>
+                ) : null}
+            </View>
+        </View>
+    );
+};
+
+const styles = StyleSheet.create({
+    root: {
+        gap: 20,
+    },
+    sectionCard: {
+        backgroundColor: colors.surface,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        padding: 24,
+        gap: 14,
+    },
+    sectionHeaderBlock: {
+        borderBottomWidth: 1,
+        borderBottomColor: colors.sand,
+        paddingBottom: 14,
+        marginBottom: 4,
+    },
+    sectionEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.4,
+        color: colors.champagneGold,
+        marginBottom: 4,
+    },
+    sectionTitle: {
+        fontFamily: typography.serif,
+        fontSize: 22,
+        color: colors.atelierBlack,
+        marginBottom: 4,
+    },
+    sectionDescription: {
+        fontSize: 13,
+        lineHeight: 19,
+        color: colors.textSecondary,
+    },
+    logoCard: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 16,
+        alignItems: 'center',
+        backgroundColor: colors.ivoryWarm,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 6,
+        padding: 16,
+    },
+    logoPreviewBox: {
+        width: 112,
+        height: 82,
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 4,
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 10,
+    },
+    logoPreviewImg: {
+        width: 92,
+        height: 62,
+    },
+    logoMetaCol: {
+        flex: 1,
+        minWidth: 220,
+        gap: 6,
+    },
+    fieldBadgeRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    logoTitle: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    logoActionsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginTop: 4,
+    },
+    secondaryBtn: {
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.atelierBlack,
+        borderRadius: 4,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+    },
+    secondaryBtnText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    ghostBtn: {
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 4,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        backgroundColor: colors.surfaceSubtle,
+    },
+    ghostBtnText: {
+        fontSize: 12,
+        color: colors.textSecondary,
+        fontWeight: '600',
+    },
+    subGroupHeaderRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+        marginTop: 4,
+    },
+    subGroupTitle: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+        letterSpacing: 0.3,
+    },
+    publicBadge: {
+        backgroundColor: colors.successBg,
+        borderWidth: 1,
+        borderColor: colors.successBorder,
+        borderRadius: 999,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+    },
+    publicBadgeText: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 0.6,
+        color: colors.success,
+    },
+    privateBadge: {
+        backgroundColor: '#F6EFE6',
+        borderWidth: 1,
+        borderColor: '#D8C2A2',
+        borderRadius: 999,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+    },
+    privateBadgeText: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 0.6,
+        color: colors.bronze,
+    },
+    twoColRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 14,
+    },
+    halfCol: {
+        flex: 1,
+        minWidth: 220,
+    },
+    helperText: {
+        fontSize: 12,
+        lineHeight: 17,
+        color: colors.textSecondary,
+    },
+    fieldHint: {
+        fontSize: 11,
+        lineHeight: 16,
+        color: colors.textSecondary,
+        marginTop: -6,
+    },
+    inlineFeedback: {
+        fontSize: 12,
+        lineHeight: 17,
+        marginTop: 4,
+    },
+    inlineFeedbackError: {
+        color: colors.error,
+    },
+    inlineFeedbackSuccess: {
+        color: colors.success,
+    },
+    fieldErrorText: {
+        fontSize: 11,
+        color: colors.error,
+        marginTop: 4,
+    },
+    inlineLinkButton: {
+        alignSelf: 'flex-start',
+        borderWidth: 1,
+        borderColor: colors.sand,
+        backgroundColor: colors.ivoryWarm,
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+        borderRadius: 4,
+    },
+    inlineLinkButtonText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    privateBox: {
+        backgroundColor: '#FBF8F3',
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 6,
+        padding: 16,
+        gap: 12,
+        marginTop: 6,
+    },
+    previewBanner: {
+        backgroundColor: colors.ivoryWarm,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 6,
+        padding: 14,
+        gap: 10,
+    },
+    previewEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.2,
+        color: colors.bronze,
+    },
+    previewGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    previewPill: {
+        flex: 1,
+        minWidth: 150,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 4,
+        padding: 10,
+    },
+    previewLabel: {
+        fontSize: 10,
+        color: colors.textMuted,
+        textTransform: 'uppercase',
+        letterSpacing: 0.6,
+        marginBottom: 3,
+    },
+    previewValue: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    selectorGroup: {
+        gap: 8,
+    },
+    selectorLabel: {
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 0.8,
+        color: colors.atelierBlack,
+    },
+    optionsWrap: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    optionButton: {
+        borderWidth: 1,
+        borderColor: colors.sand,
+        backgroundColor: colors.ivoryWarm,
+        borderRadius: 4,
+        paddingHorizontal: 12,
+        paddingVertical: 9,
+    },
+    optionButtonActive: {
+        borderColor: colors.champagneGold,
+        backgroundColor: colors.atelierBlack,
+    },
+    optionButtonText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    optionButtonTextActive: {
+        color: colors.ivoryWarm,
+    },
+    multilineGroup: {
+        gap: 6,
+    },
+    multilineLabel: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    multilineInput: {
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 4,
+        padding: 12,
+        minHeight: 112,
+        fontSize: 13,
+        lineHeight: 20,
+        color: colors.atelierBlack,
+    },
+    referenceBox: {
+        backgroundColor: colors.ivoryWarm,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 6,
+        padding: 16,
+        gap: 10,
+    },
+    referenceEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.1,
+        color: colors.bronze,
+    },
+    referenceTitle: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    methodsGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    methodChip: {
+        flexBasis: '31%',
+        minWidth: 155,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 4,
+        padding: 10,
+    },
+    methodChipLabel: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+        marginBottom: 2,
+    },
+    methodChipDesc: {
+        fontSize: 11,
+        color: colors.textSecondary,
+    },
+    saveActionBar: {
+        gap: 8,
+    },
+    validationSummaryNote: {
+        fontSize: 12,
+        color: colors.error,
+        textAlign: 'center',
+    },
+});

@@ -1,56 +1,277 @@
 // ==============================================================================
-// ATELIER DIGITAL — SERVICIO DE CONFIGURACIÓN GLOBAL
+// ATELIER DIGITAL — SERVICIO DE CONFIGURACIÓN GLOBAL (ETAPA 1B)
 // Archivo: src/services/settingsService.ts
 // ==============================================================================
-// Gestiona la lectura, validación y persistencia de la configuración del Atelier
-// en la tabla public.atelier_settings mediante RLS para el rol 'admin'.
+// Gestiona:
+// 1. Lectura pública segura vía public.v_atelier_public_settings (lista positiva
+//    de 16 columnas, sin SELECT *, sin NIT ni dirección privada).
+// 2. Lectura, validación y persistencia completa en public.atelier_settings
+//    para roles 'admin' y 'designer' (protegida por RLS is_admin_or_designer()).
+// Nota de aislamiento M09: este módulo no invoca la API de Storage de Supabase
+// (el manejo de archivos de marca vive aislado en src/services/brandLogoService.ts).
 // ==============================================================================
 
 import { supabase } from '../supabase';
 import {
+    ALL_ATELIER_SETTINGS_COLUMNS,
+    ALLOWED_SETTING_CURRENCIES,
+    ALLOWED_SETTING_DATE_FORMATS,
+    ALLOWED_SETTING_LANGUAGES,
+    ALLOWED_SETTING_SEPARATORS,
+    ALLOWED_SETTING_TIMEZONES,
     AtelierSettings,
+    LEGACY_ATELIER_SETTINGS_COLUMNS,
+    PublicAtelierSettings,
+    PUBLIC_ATELIER_SETTINGS_COLUMNS,
+    PUBLIC_ATELIER_SETTINGS_SELECT,
     SettingCurrency,
     SettingDateFormat,
     SettingLanguage,
+    SettingSeparator,
+    SettingTimezone,
 } from '../types/settings';
+import { isSafeBrandStoragePath } from '../utils/atelierFormatters';
 
 export type {
     AtelierSettings,
+    PublicAtelierSettings,
     SettingCurrency,
     SettingDateFormat,
     SettingLanguage,
+    SettingSeparator,
+    SettingTimezone,
+};
+
+export const DEFAULT_QUOTE_TERMS_TEXT =
+    '1. El inicio de patronaje y corte requiere la cancelación del anticipo acordado.\n' +
+    '2. Incluye dos (2) sesiones de fitting y prueba de glasilla sobre clienta.\n' +
+    '3. Saldo restante pagadero contra entrega final de la prenda terminada.\n' +
+    '4. Propiedad intelectual y autoría del diseño exclusivo de Katherine Carroll.';
+
+export const DEFAULT_PUBLIC_ATELIER_SETTINGS: PublicAtelierSettings = {
+    commercial_name: 'Atelier de Autor · By Katherine Carroll',
+    logo_storage_path: null,
+    city: 'Barranquilla',
+    country: 'Colombia',
+    contact_email: 'info@bykatherinecarroll.com',
+    contact_phone: '+573052430400',
+    whatsapp_number: '',
+    instagram_handle: '@carrollkatherine',
+    creative_director_name: 'Katherine Carroll',
+    creative_director_title: 'Directora Creativa · Diseñadora',
+    language: 'es',
+    currency: 'COP',
+    date_format: 'DD/MM/YYYY',
+    timezone: 'America/Bogota',
+    decimal_separator: ',',
+    thousands_separator: '.',
 };
 
 export const DEFAULT_ATELIER_SETTINGS: AtelierSettings = {
     id: 1,
-    commercial_name: 'Atelier de Autor · By Katherine Carroll',
-    contact_email: '',
-    contact_phone: '',
-    language: 'es',
-    currency: 'COP',
-    date_format: 'DD/MM/YYYY',
+    ...DEFAULT_PUBLIC_ATELIER_SETTINGS,
+    address: '',
+    tax_id: '',
+    default_advance_pct: 50,
+    default_tax_rate_pct: 0,
+    default_quote_validity_days: 15,
+    default_delivery_days: 30,
+    default_quote_terms: DEFAULT_QUOTE_TERMS_TEXT,
+    default_payment_instructions: '',
 };
 
+export interface SettingsServiceOptions {
+    dbClient?: any;
+}
+
+const SINGLE_LINE_CONTROL_REGEX = /[\r\n]/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function toNumberOrDefault(value: unknown, fallback: number): number {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+        const parsed = Number(value);
+        if (Number.isFinite(parsed)) return parsed;
+    }
+    return fallback;
+}
+
 /**
- * Consulta la configuración global de la plataforma desde Supabase.
- * Si la tabla aún no contiene datos o no ha sido creada, devuelve los valores por defecto.
+ * Sanitiza un registro recibido para devolver EXCLUSIVAMENTE las 16 columnas
+ * aprobadas de PublicAtelierSettings (descarta tax_id, address, datos bancarios,
+ * porcentajes comerciales o metadatos de auditoría si vinieran en un origen).
  */
-export async function fetchAtelierSettings(): Promise<{
-    data: AtelierSettings;
+export function sanitizePublicAtelierSettings(
+    raw: Record<string, unknown> | null | undefined,
+): PublicAtelierSettings {
+    if (!raw || typeof raw !== 'object') {
+        return { ...DEFAULT_PUBLIC_ATELIER_SETTINGS };
+    }
+
+    const language = ALLOWED_SETTING_LANGUAGES.includes(raw.language as SettingLanguage)
+        ? (raw.language as SettingLanguage)
+        : DEFAULT_PUBLIC_ATELIER_SETTINGS.language;
+    const currency = ALLOWED_SETTING_CURRENCIES.includes(raw.currency as SettingCurrency)
+        ? (raw.currency as SettingCurrency)
+        : DEFAULT_PUBLIC_ATELIER_SETTINGS.currency;
+    const dateFormat = ALLOWED_SETTING_DATE_FORMATS.includes(raw.date_format as SettingDateFormat)
+        ? (raw.date_format as SettingDateFormat)
+        : DEFAULT_PUBLIC_ATELIER_SETTINGS.date_format;
+    const timezone = ALLOWED_SETTING_TIMEZONES.includes(raw.timezone as SettingTimezone)
+        ? (raw.timezone as SettingTimezone)
+        : DEFAULT_PUBLIC_ATELIER_SETTINGS.timezone;
+
+    const rawDecSep = ALLOWED_SETTING_SEPARATORS.includes(raw.decimal_separator as SettingSeparator)
+        ? (raw.decimal_separator as SettingSeparator)
+        : DEFAULT_PUBLIC_ATELIER_SETTINGS.decimal_separator;
+    const rawThouSep = ALLOWED_SETTING_SEPARATORS.includes(raw.thousands_separator as SettingSeparator)
+        ? (raw.thousands_separator as SettingSeparator)
+        : DEFAULT_PUBLIC_ATELIER_SETTINGS.thousands_separator;
+    const decimalSeparator = rawDecSep;
+    const thousandsSeparator: SettingSeparator =
+        rawThouSep !== decimalSeparator ? rawThouSep : decimalSeparator === ',' ? '.' : ',';
+
+    const rawLogo =
+        typeof raw.logo_storage_path === 'string' && isSafeBrandStoragePath(raw.logo_storage_path)
+            ? raw.logo_storage_path.trim()
+            : null;
+
+    return {
+        commercial_name:
+            typeof raw.commercial_name === 'string' && raw.commercial_name.trim().length > 0
+                ? raw.commercial_name.trim()
+                : DEFAULT_PUBLIC_ATELIER_SETTINGS.commercial_name,
+        logo_storage_path: rawLogo,
+        city:
+            typeof raw.city === 'string' && raw.city.trim().length > 0
+                ? raw.city.trim()
+                : DEFAULT_PUBLIC_ATELIER_SETTINGS.city,
+        country:
+            typeof raw.country === 'string' && raw.country.trim().length > 0
+                ? raw.country.trim()
+                : DEFAULT_PUBLIC_ATELIER_SETTINGS.country,
+        contact_email:
+            typeof raw.contact_email === 'string'
+                ? raw.contact_email.trim()
+                : DEFAULT_PUBLIC_ATELIER_SETTINGS.contact_email,
+        contact_phone:
+            typeof raw.contact_phone === 'string'
+                ? raw.contact_phone.trim()
+                : DEFAULT_PUBLIC_ATELIER_SETTINGS.contact_phone,
+        whatsapp_number:
+            typeof raw.whatsapp_number === 'string'
+                ? raw.whatsapp_number.trim()
+                : DEFAULT_PUBLIC_ATELIER_SETTINGS.whatsapp_number,
+        instagram_handle:
+            typeof raw.instagram_handle === 'string' && raw.instagram_handle.trim().length > 0
+                ? raw.instagram_handle.trim()
+                : DEFAULT_PUBLIC_ATELIER_SETTINGS.instagram_handle,
+        creative_director_name:
+            typeof raw.creative_director_name === 'string' &&
+            raw.creative_director_name.trim().length > 0
+                ? raw.creative_director_name.trim()
+                : DEFAULT_PUBLIC_ATELIER_SETTINGS.creative_director_name,
+        creative_director_title:
+            typeof raw.creative_director_title === 'string'
+                ? raw.creative_director_title.trim()
+                : DEFAULT_PUBLIC_ATELIER_SETTINGS.creative_director_title,
+        language,
+        currency,
+        date_format: dateFormat,
+        timezone,
+        decimal_separator: decimalSeparator,
+        thousands_separator: thousandsSeparator,
+    };
+}
+
+/**
+ * Fusiona un registro parcial (incluso el esquema legado de 9 columnas previo a
+ * aplicar la migración Etapa 1B) con los valores por defecto sin sobrescribir
+ * ningún dato ya persistido.
+ */
+export function mergeAtelierSettingsWithDefaults(
+    raw: Record<string, unknown> | null | undefined,
+): AtelierSettings {
+    if (!raw || typeof raw !== 'object') {
+        return { ...DEFAULT_ATELIER_SETTINGS };
+    }
+    const pub = sanitizePublicAtelierSettings(raw);
+    return {
+        id: 1,
+        ...pub,
+        address: typeof raw.address === 'string' ? raw.address : DEFAULT_ATELIER_SETTINGS.address,
+        tax_id: typeof raw.tax_id === 'string' ? raw.tax_id : DEFAULT_ATELIER_SETTINGS.tax_id,
+        default_advance_pct: toNumberOrDefault(
+            raw.default_advance_pct,
+            DEFAULT_ATELIER_SETTINGS.default_advance_pct,
+        ),
+        default_tax_rate_pct: toNumberOrDefault(
+            raw.default_tax_rate_pct,
+            DEFAULT_ATELIER_SETTINGS.default_tax_rate_pct,
+        ),
+        default_quote_validity_days: Math.round(
+            toNumberOrDefault(
+                raw.default_quote_validity_days,
+                DEFAULT_ATELIER_SETTINGS.default_quote_validity_days,
+            ),
+        ),
+        default_delivery_days: Math.round(
+            toNumberOrDefault(
+                raw.default_delivery_days,
+                DEFAULT_ATELIER_SETTINGS.default_delivery_days,
+            ),
+        ),
+        default_quote_terms:
+            typeof raw.default_quote_terms === 'string'
+                ? raw.default_quote_terms
+                : DEFAULT_ATELIER_SETTINGS.default_quote_terms,
+        default_payment_instructions:
+            typeof raw.default_payment_instructions === 'string'
+                ? raw.default_payment_instructions
+                : DEFAULT_ATELIER_SETTINGS.default_payment_instructions,
+        updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
+        updated_by:
+            typeof raw.updated_by === 'string' || raw.updated_by === null
+                ? (raw.updated_by as string | null)
+                : undefined,
+    };
+}
+
+/**
+ * Extrae estrictamente la proyección pública (16 columnas) desde un objeto
+ * completo de AtelierSettings.
+ */
+export function projectPublicAtelierSettings(settings: AtelierSettings): PublicAtelierSettings {
+    const projected: Record<string, unknown> = {};
+    for (const key of PUBLIC_ATELIER_SETTINGS_COLUMNS) {
+        projected[key] = settings[key];
+    }
+    return sanitizePublicAtelierSettings(projected);
+}
+
+/**
+ * Consulta la vista pública segura public.v_atelier_public_settings usando una
+ * lista positiva explícita de 16 columnas (sin SELECT *).
+ * Accesible para anon (landing) y client (portal M09).
+ */
+export async function fetchPublicAtelierSettings(
+    options?: SettingsServiceOptions,
+): Promise<{
+    data: PublicAtelierSettings;
     error: string | null;
     isDefault: boolean;
 }> {
+    const client = options?.dbClient || supabase;
     try {
-        const { data, error } = await supabase
-            .from('atelier_settings')
-            .select('*')
-            .eq('id', 1)
+        const { data, error } = await client
+            .from('v_atelier_public_settings')
+            .select(PUBLIC_ATELIER_SETTINGS_SELECT)
+            .limit(1)
             .maybeSingle();
 
         if (error) {
-            console.warn('[SettingsService] No se pudo leer atelier_settings:', error.message);
             return {
-                data: DEFAULT_ATELIER_SETTINGS,
+                data: { ...DEFAULT_PUBLIC_ATELIER_SETTINGS },
                 error: error.message,
                 isDefault: true,
             };
@@ -58,21 +279,102 @@ export async function fetchAtelierSettings(): Promise<{
 
         if (!data) {
             return {
-                data: DEFAULT_ATELIER_SETTINGS,
+                data: { ...DEFAULT_PUBLIC_ATELIER_SETTINGS },
                 error: null,
                 isDefault: true,
             };
         }
 
         return {
-            data: data as AtelierSettings,
+            data: sanitizePublicAtelierSettings(data as Record<string, unknown>),
             error: null,
             isDefault: false,
         };
     } catch (err: any) {
+        return {
+            data: { ...DEFAULT_PUBLIC_ATELIER_SETTINGS },
+            error: err?.message || 'Error consultando la identidad pública del atelier.',
+            isDefault: true,
+        };
+    }
+}
+
+/**
+ * Consulta la configuración completa del atelier desde public.atelier_settings
+ * (protegida por RLS public.is_admin_or_designer()).
+ * Incluye fallback seguro a las 9 columnas legadas si la migración aditiva de
+ * Etapa 1B aún no ha sido aplicada en la base de datos remota.
+ */
+export async function fetchAtelierSettings(
+    options?: SettingsServiceOptions,
+): Promise<{
+    data: AtelierSettings;
+    error: string | null;
+    isDefault: boolean;
+    schemaPendingMigration?: boolean;
+}> {
+    const client = options?.dbClient || supabase;
+    try {
+        const fullSelect = ALL_ATELIER_SETTINGS_COLUMNS.join(', ');
+        const { data, error } = await client
+            .from('atelier_settings')
+            .select(fullSelect)
+            .eq('id', 1)
+            .maybeSingle();
+
+        if (error) {
+            // Si alguna columna nueva aún no existe en BD (42703 / PGRST204), degradar
+            // limpiamente leyendo las 9 columnas legadas sin perder los datos existentes.
+            const isMissingColumn =
+                error.code === '42703' ||
+                error.code === 'PGRST204' ||
+                /column .* does not exist/i.test(error.message || '');
+
+            if (isMissingColumn) {
+                const legacyRes = await client
+                    .from('atelier_settings')
+                    .select(LEGACY_ATELIER_SETTINGS_COLUMNS.join(', '))
+                    .eq('id', 1)
+                    .maybeSingle();
+
+                if (!legacyRes.error && legacyRes.data) {
+                    return {
+                        data: mergeAtelierSettingsWithDefaults(
+                            legacyRes.data as Record<string, unknown>,
+                        ),
+                        error: null,
+                        isDefault: false,
+                        schemaPendingMigration: true,
+                    };
+                }
+            }
+
+            console.warn('[SettingsService] No se pudo leer atelier_settings:', error.message);
+            return {
+                data: { ...DEFAULT_ATELIER_SETTINGS },
+                error: error.message,
+                isDefault: true,
+            };
+        }
+
+        if (!data) {
+            return {
+                data: { ...DEFAULT_ATELIER_SETTINGS },
+                error: null,
+                isDefault: true,
+            };
+        }
+
+        return {
+            data: mergeAtelierSettingsWithDefaults(data as Record<string, unknown>),
+            error: null,
+            isDefault: false,
+            schemaPendingMigration: false,
+        };
+    } catch (err: any) {
         console.error('[SettingsService] Error inesperado en fetchAtelierSettings:', err);
         return {
-            data: DEFAULT_ATELIER_SETTINGS,
+            data: { ...DEFAULT_ATELIER_SETTINGS },
             error: err?.message || 'Error de conexión consultando la configuración.',
             isDefault: true,
         };
@@ -85,49 +387,160 @@ export interface SettingsValidationResult {
 }
 
 /**
- * Valida de forma estricta los campos del formulario antes de enviar a Supabase.
+ * Valida estrictamente todos los campos del Centro de Configuración antes de
+ * enviar una escritura a Supabase.
  */
 export function validateSettings(settings: Partial<AtelierSettings>): SettingsValidationResult {
     const errors: Record<string, string> = {};
 
-    // Nombre comercial
-    if (!settings.commercial_name || settings.commercial_name.trim().length === 0) {
+    // Sección 1: Identidad
+    const commercialName = (settings.commercial_name || '').trim();
+    if (!commercialName) {
         errors.commercial_name = 'El nombre comercial es obligatorio.';
-    } else if (settings.commercial_name.trim().length < 3) {
+    } else if (commercialName.length < 3) {
         errors.commercial_name = 'El nombre comercial debe tener al menos 3 caracteres.';
+    } else if (SINGLE_LINE_CONTROL_REGEX.test(commercialName)) {
+        errors.commercial_name = 'El nombre comercial no puede contener saltos de línea.';
     }
 
-    // Correo de contacto
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!settings.contact_email || settings.contact_email.trim().length === 0) {
+    const contactEmail = (settings.contact_email || '').trim();
+    if (!contactEmail) {
         errors.contact_email = 'El correo de contacto es obligatorio.';
-    } else if (!emailRegex.test(settings.contact_email.trim())) {
+    } else if (!EMAIL_REGEX.test(contactEmail)) {
         errors.contact_email = 'Ingrese un correo electrónico válido.';
     }
 
-    // Teléfono de contacto
-    if (!settings.contact_phone || settings.contact_phone.trim().length === 0) {
+    const contactPhone = (settings.contact_phone || '').trim();
+    if (!contactPhone) {
         errors.contact_phone = 'El teléfono de contacto es obligatorio.';
-    } else if (settings.contact_phone.trim().length < 7) {
+    } else if (contactPhone.length < 7) {
         errors.contact_phone = 'Ingrese un número de teléfono válido (mínimo 7 caracteres).';
     }
 
-    // Idioma
-    const allowedLanguages: SettingLanguage[] = ['es', 'en'];
-    if (settings.language && !allowedLanguages.includes(settings.language)) {
+    const city = (settings.city ?? DEFAULT_ATELIER_SETTINGS.city).trim();
+    if (city.length < 2 || city.length > 100 || SINGLE_LINE_CONTROL_REGEX.test(city)) {
+        errors.city = 'Ingresa una ciudad válida (2 a 100 caracteres).';
+    }
+
+    const country = (settings.country ?? DEFAULT_ATELIER_SETTINGS.country).trim();
+    if (country.length < 2 || country.length > 100 || SINGLE_LINE_CONTROL_REGEX.test(country)) {
+        errors.country = 'Ingresa un país válido (2 a 100 caracteres).';
+    }
+
+    const address = (settings.address ?? '').trim();
+    if (address.length > 300) {
+        errors.address = 'La dirección interna no puede superar los 300 caracteres.';
+    }
+
+    const taxId = (settings.tax_id ?? '').trim();
+    if (taxId.length > 60 || SINGLE_LINE_CONTROL_REGEX.test(taxId)) {
+        errors.tax_id = 'El NIT no puede superar 60 caracteres ni contener saltos de línea.';
+    }
+
+    const whatsapp = (settings.whatsapp_number ?? '').trim();
+    if (whatsapp && (whatsapp.length < 7 || whatsapp.length > 30 || SINGLE_LINE_CONTROL_REGEX.test(whatsapp))) {
+        errors.whatsapp_number = 'Ingresa un número de WhatsApp válido (7 a 30 caracteres).';
+    }
+
+    const instagram = (settings.instagram_handle ?? '').trim();
+    if (instagram.length > 80 || SINGLE_LINE_CONTROL_REGEX.test(instagram)) {
+        errors.instagram_handle = 'Ingresa un usuario de Instagram válido.';
+    }
+
+    const directorName = (
+        settings.creative_director_name ?? DEFAULT_ATELIER_SETTINGS.creative_director_name
+    ).trim();
+    if (directorName.length < 2 || directorName.length > 120 || SINGLE_LINE_CONTROL_REGEX.test(directorName)) {
+        errors.creative_director_name = 'Ingresa el nombre de la directora creativa (2 a 120 caracteres).';
+    }
+
+    const directorTitle = (
+        settings.creative_director_title ?? DEFAULT_ATELIER_SETTINGS.creative_director_title
+    ).trim();
+    if (directorTitle.length > 120 || SINGLE_LINE_CONTROL_REGEX.test(directorTitle)) {
+        errors.creative_director_title = 'El cargo editorial no puede superar 120 caracteres.';
+    }
+
+    if (
+        settings.logo_storage_path !== undefined &&
+        settings.logo_storage_path !== null &&
+        settings.logo_storage_path.trim() !== '' &&
+        !isSafeBrandStoragePath(settings.logo_storage_path)
+    ) {
+        errors.logo_storage_path =
+            'Ruta de logotipo no válida. Solo se permiten recursos PNG, JPG o WEBP en brand-assets.';
+    }
+
+    // Sección 2: Preferencias generales
+    if (settings.language && !ALLOWED_SETTING_LANGUAGES.includes(settings.language)) {
         errors.language = 'Idioma no válido. Debe ser español o inglés.';
     }
-
-    // Moneda
-    const allowedCurrencies: SettingCurrency[] = ['COP', 'USD'];
-    if (settings.currency && !allowedCurrencies.includes(settings.currency)) {
+    if (settings.currency && !ALLOWED_SETTING_CURRENCIES.includes(settings.currency)) {
         errors.currency = 'Moneda no válida. Debe ser COP o USD.';
     }
-
-    // Formato de fecha
-    const allowedDateFormats: SettingDateFormat[] = ['DD/MM/YYYY', 'YYYY-MM-DD', 'MM/DD/YYYY'];
-    if (settings.date_format && !allowedDateFormats.includes(settings.date_format)) {
+    if (settings.date_format && !ALLOWED_SETTING_DATE_FORMATS.includes(settings.date_format)) {
         errors.date_format = 'Formato de fecha no válido.';
+    }
+    if (settings.timezone && !ALLOWED_SETTING_TIMEZONES.includes(settings.timezone)) {
+        errors.timezone = 'Zona horaria no soportada.';
+    }
+
+    const decSep = settings.decimal_separator ?? DEFAULT_ATELIER_SETTINGS.decimal_separator;
+    const thouSep = settings.thousands_separator ?? DEFAULT_ATELIER_SETTINGS.thousands_separator;
+    if (!ALLOWED_SETTING_SEPARATORS.includes(decSep)) {
+        errors.decimal_separator = 'El separador decimal debe ser coma (,) o punto (.).';
+    }
+    if (!ALLOWED_SETTING_SEPARATORS.includes(thouSep)) {
+        errors.thousands_separator = 'El separador de miles debe ser punto (.) o coma (,).';
+    }
+    if (decSep === thouSep) {
+        errors.thousands_separator =
+            'El separador de miles y el separador decimal deben ser distintos.';
+    }
+
+    // Sección 3: Parámetros comerciales
+    const advPct = toNumberOrDefault(
+        settings.default_advance_pct,
+        DEFAULT_ATELIER_SETTINGS.default_advance_pct,
+    );
+    if (!Number.isFinite(advPct) || advPct < 0 || advPct > 100) {
+        errors.default_advance_pct = 'El porcentaje de anticipo debe estar entre 0 y 100.';
+    }
+
+    const taxPct = toNumberOrDefault(
+        settings.default_tax_rate_pct,
+        DEFAULT_ATELIER_SETTINGS.default_tax_rate_pct,
+    );
+    if (!Number.isFinite(taxPct) || taxPct < 0 || taxPct > 100) {
+        errors.default_tax_rate_pct = 'El porcentaje de impuesto debe estar entre 0 y 100.';
+    }
+
+    const validityDays = toNumberOrDefault(
+        settings.default_quote_validity_days,
+        DEFAULT_ATELIER_SETTINGS.default_quote_validity_days,
+    );
+    if (!Number.isInteger(validityDays) || validityDays < 1 || validityDays > 365) {
+        errors.default_quote_validity_days =
+            'Los días de validez deben ser un número entero entre 1 y 365.';
+    }
+
+    const deliveryDays = toNumberOrDefault(
+        settings.default_delivery_days,
+        DEFAULT_ATELIER_SETTINGS.default_delivery_days,
+    );
+    if (!Number.isInteger(deliveryDays) || deliveryDays < 1 || deliveryDays > 365) {
+        errors.default_delivery_days =
+            'El plazo de entrega debe ser un número entero entre 1 y 365 días.';
+    }
+
+    if ((settings.default_quote_terms ?? '').length > 4000) {
+        errors.default_quote_terms =
+            'Los términos y condiciones no pueden superar los 4000 caracteres.';
+    }
+
+    if ((settings.default_payment_instructions ?? '').length > 2000) {
+        errors.default_payment_instructions =
+            'Las instrucciones de pago no pueden superar los 2000 caracteres.';
     }
 
     return {
@@ -137,12 +550,14 @@ export function validateSettings(settings: Partial<AtelierSettings>): SettingsVa
 }
 
 /**
- * Guarda los cambios de configuración en la tabla public.atelier_settings.
- * La autorización está protegida por Row Level Security (public.is_admin()).
+ * Guarda los cambios de configuración en public.atelier_settings (fila singleton id=1).
+ * Verifica sesión activa + rol autorizado ('admin' o 'designer') antes de invocar
+ * Supabase, donde RLS (public.is_admin_or_designer()) refuerza la autorización.
  */
 export async function saveAtelierSettings(
     newSettings: AtelierSettings,
-    adminUserId?: string,
+    _callerUserId?: string,
+    options?: SettingsServiceOptions,
 ): Promise<{ success: boolean; data?: AtelierSettings; error: string | null }> {
     const validation = validateSettings(newSettings);
     if (!validation.isValid) {
@@ -150,34 +565,70 @@ export async function saveAtelierSettings(
         return { success: false, error: firstError };
     }
 
+    const client = options?.dbClient || supabase;
+
     try {
-        // Obtener el ID del administrador autenticado desde la sesión activa de Supabase
-        const { data: authData, error: authError } = await supabase.auth.getUser();
+        const { data: authData, error: authError } = await client.auth.getUser();
         if (authError || !authData?.user) {
             return {
                 success: false,
-                error: 'Sesión no válida o expirada. Por favor vuelva a iniciar sesión.',
+                error: 'Sesión no válida o expirada. Por favor vuelve a iniciar sesión.',
             };
         }
 
         const authenticatedUserId = authData.user.id;
 
+        // Verificación defensiva de rol en perfil (complementa la política RLS is_admin_or_designer())
+        const { data: profileRow, error: profileErr } = await client
+            .from('profiles')
+            .select('role')
+            .eq('id', authenticatedUserId)
+            .maybeSingle();
+
+        if (profileErr || !profileRow || !['admin', 'designer'].includes(profileRow.role)) {
+            return {
+                success: false,
+                error: 'Acceso denegado: solo administración o la diseñadora pueden modificar la configuración del atelier.',
+            };
+        }
+
         const payload = {
             id: 1,
             commercial_name: newSettings.commercial_name.trim(),
+            logo_storage_path:
+                newSettings.logo_storage_path && newSettings.logo_storage_path.trim()
+                    ? newSettings.logo_storage_path.trim()
+                    : null,
+            address: (newSettings.address || '').trim(),
+            city: newSettings.city.trim(),
+            country: newSettings.country.trim(),
+            tax_id: (newSettings.tax_id || '').trim(),
             contact_email: newSettings.contact_email.trim().toLowerCase(),
             contact_phone: newSettings.contact_phone.trim(),
+            whatsapp_number: (newSettings.whatsapp_number || '').trim(),
+            instagram_handle: (newSettings.instagram_handle || '').trim(),
+            creative_director_name: newSettings.creative_director_name.trim(),
+            creative_director_title: (newSettings.creative_director_title || '').trim(),
             language: newSettings.language,
             currency: newSettings.currency,
             date_format: newSettings.date_format,
+            timezone: newSettings.timezone,
+            decimal_separator: newSettings.decimal_separator,
+            thousands_separator: newSettings.thousands_separator,
+            default_advance_pct: Number(newSettings.default_advance_pct),
+            default_tax_rate_pct: Number(newSettings.default_tax_rate_pct),
+            default_quote_validity_days: Math.round(Number(newSettings.default_quote_validity_days)),
+            default_delivery_days: Math.round(Number(newSettings.default_delivery_days)),
+            default_quote_terms: newSettings.default_quote_terms || '',
+            default_payment_instructions: (newSettings.default_payment_instructions || '').trim(),
             updated_at: new Date().toISOString(),
             updated_by: authenticatedUserId,
         };
 
-        const { data, error } = await supabase
+        const { data, error } = await client
             .from('atelier_settings')
-            .upsert(payload)
-            .select()
+            .upsert(payload, { onConflict: 'id' })
+            .select(ALL_ATELIER_SETTINGS_COLUMNS.join(', '))
             .single();
 
         if (error) {
@@ -190,7 +641,7 @@ export async function saveAtelierSettings(
 
         return {
             success: true,
-            data: data as AtelierSettings,
+            data: mergeAtelierSettingsWithDefaults(data as Record<string, unknown>),
             error: null,
         };
     } catch (err: any) {

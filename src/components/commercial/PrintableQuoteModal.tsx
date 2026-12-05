@@ -5,6 +5,7 @@
 
 import React from 'react';
 import {
+    Image,
     Modal,
     Platform,
     ScrollView,
@@ -14,6 +15,13 @@ import {
     View,
 } from 'react-native';
 import { CommercialQuote } from '../../types/commercial';
+import { useAtelierSettings } from '../../context/AtelierSettingsContext';
+import {
+    formatAtelierCurrency,
+    formatAtelierDate,
+    formatAtelierPublicLocation,
+    formatQuoteHeaderTaxId,
+} from '../../utils/atelierFormatters';
 
 export interface PrintableQuoteModalProps {
     visible: boolean;
@@ -26,24 +34,28 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
     quote,
     onClose,
 }) => {
+    const { settings, publicSettings, logoUrl } = useAtelierSettings();
+
     if (!quote) return null;
 
+    // Preservar estrictamente el snapshot histórico inmutable de la cotización
     const calc = quote.calculation;
     const currency = quote.currency || 'COP';
+    const locationLabel = formatAtelierPublicLocation(
+        publicSettings.city,
+        publicSettings.country,
+    );
+    const brandMetaLine = locationLabel
+        ? `Alta Costura · Sastrería Bespoke · ${locationLabel}`
+        : 'Alta Costura · Sastrería Bespoke · Barranquilla, Colombia';
+    // D3: Incluir NIT condicionalmente en la cabecera A4 solo cuando esté configurado
+    const taxIdLine = formatQuoteHeaderTaxId(settings?.tax_id);
 
-    const formatMoney = (amount: number) => {
-        if (currency === 'USD') {
-            return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
-        }
-        return `$${Math.round(amount).toLocaleString('es-CO')} COP`;
-    };
+    const formatMoney = (amount: number) =>
+        formatAtelierCurrency(amount, currency, publicSettings, { includeCode: true });
 
-    const formatAmountOnly = (amount: number) => {
-        if (currency === 'USD') {
-            return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-        }
-        return `$${Math.round(amount).toLocaleString('es-CO')}`;
-    };
+    const formatAmountOnly = (amount: number) =>
+        formatAtelierCurrency(amount, currency, publicSettings, { includeCode: false });
 
     const handlePrint = () => {
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -79,20 +91,30 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
                             {/* Cabecera de la Marca */}
                             <View style={printStyles.header}>
                                 <View style={{ flex: 1 }}>
+                                    {logoUrl ? (
+                                        <Image
+                                            source={{ uri: logoUrl }}
+                                            style={printStyles.brandLogo}
+                                            resizeMode="contain"
+                                        />
+                                    ) : null}
                                     <Text style={printStyles.brandTitle}>ATELIER DE AUTOR</Text>
-                                    <Text style={printStyles.brandSubTitle}>BY KATHERINE CARROLL</Text>
-                                    <Text style={printStyles.brandMeta}>
-                                        Alta Costura · Sastrería Bespoke · Barranquilla, Colombia
+                                    <Text style={printStyles.brandSubTitle}>
+                                        {publicSettings.commercial_name.toUpperCase()}
                                     </Text>
+                                    <Text style={printStyles.brandMeta}>{brandMetaLine}</Text>
+                                    {taxIdLine ? (
+                                        <Text style={printStyles.brandNit}>{taxIdLine}</Text>
+                                    ) : null}
                                 </View>
                                 <View style={printStyles.quoteCodeBox}>
                                     <Text style={printStyles.quoteCodeLabel}>COTIZACIÓN FORMAL</Text>
                                     <Text style={printStyles.quoteCodeValue}>{quote.quote_number}</Text>
                                     <Text style={printStyles.quoteDateText}>
-                                        Fecha: {new Date(quote.created_at).toLocaleDateString('es-CO')}
+                                        Fecha: {formatAtelierDate(quote.created_at, publicSettings)}
                                     </Text>
                                     <Text style={printStyles.quoteDateText}>
-                                        Válida hasta: {new Date(quote.valid_until).toLocaleDateString('es-CO')}
+                                        Válida hasta: {formatAtelierDate(quote.valid_until, publicSettings)}
                                     </Text>
                                 </View>
                             </View>
@@ -238,8 +260,12 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
                             <View style={printStyles.signaturesRow}>
                                 <View style={printStyles.signatureCol}>
                                     <View style={printStyles.signatureLine} />
-                                    <Text style={printStyles.signatureName}>Katherine Carroll</Text>
-                                    <Text style={printStyles.signatureRole}>Directora Creativa · Diseñadora</Text>
+                                    <Text style={printStyles.signatureName}>
+                                        {publicSettings.creative_director_name || 'Katherine Carroll'}
+                                    </Text>
+                                    <Text style={printStyles.signatureRole}>
+                                        {publicSettings.creative_director_title || 'Directora Creativa · Diseñadora'}
+                                    </Text>
                                 </View>
 
                                 <View style={printStyles.signatureCol}>
@@ -252,7 +278,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
                             {/* Pie de Página A4 */}
                             <View style={printStyles.footer}>
                                 <Text style={printStyles.footerText}>
-                                    Atelier By Katherine Carroll · Documento confidencial generado mediante Atelier Digital App
+                                    {publicSettings.commercial_name} · Documento confidencial generado mediante Atelier Digital App
                                 </Text>
                             </View>
                         </View>
@@ -354,10 +380,21 @@ const printStyles = StyleSheet.create({
         letterSpacing: 2,
         marginTop: 2,
     },
+    brandLogo: {
+        width: 140,
+        height: 36,
+        marginBottom: 8,
+    },
     brandMeta: {
         fontSize: 10,
         color: '#8A7E72',
         marginTop: 4,
+    },
+    brandNit: {
+        fontSize: 10,
+        fontWeight: '600',
+        color: '#5C5248',
+        marginTop: 3,
     },
     quoteCodeBox: {
         alignItems: 'flex-end',

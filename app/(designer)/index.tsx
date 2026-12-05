@@ -12,6 +12,7 @@ import {
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useAuth } from '../../src/context/AuthContext';
+import { useAtelierSettings } from '../../src/context/AtelierSettingsContext';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 
@@ -28,6 +29,7 @@ const CARD_FITTING = require('../../assets/cards/card_fitting.jpg');
 
 export default function DesignerHomeScreen() {
     const { user, profile, signOut } = useAuth();
+    const { publicSettings } = useAtelierSettings();
     const { width } = useWindowDimensions();
 
     const handleSignOut = async () => {
@@ -87,7 +89,9 @@ export default function DesignerHomeScreen() {
                     <View style={styles.brandBox}>
                         <View style={styles.monogramRow}>
                             <Text style={styles.goldStar}>✦</Text>
-                            <Text style={styles.brandEyebrow}>BY KATHERINE CARROLL</Text>
+                            <Text style={styles.brandEyebrow}>
+                                {publicSettings.commercial_name.toUpperCase()}
+                            </Text>
                         </View>
                         <Text style={styles.brandTitle}>ATELIER DIGITAL</Text>
                         <Text style={styles.brandSubtitle}>Atelier de Autor · Alta Costura & Sastrería</Text>
@@ -111,14 +115,25 @@ export default function DesignerHomeScreen() {
                             </View>
                         </View>
 
-                        <TouchableOpacity
-                            style={styles.signOutButton}
-                            onPress={handleSignOut}
-                            activeOpacity={0.8}
-                            accessibilityLabel="Cerrar sesión"
-                        >
-                            <Text style={styles.signOutButtonText}>Cerrar Sesión</Text>
-                        </TouchableOpacity>
+                        <View style={styles.headerActions}>
+                            <TouchableOpacity
+                                style={styles.settingsButton}
+                                onPress={() => router.push('/(designer)/settings')}
+                                activeOpacity={0.8}
+                                accessibilityLabel="Abrir configuración del atelier"
+                            >
+                                <Text style={styles.settingsButtonText}>⚙ Configuración</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.signOutButton}
+                                onPress={handleSignOut}
+                                activeOpacity={0.8}
+                                accessibilityLabel="Cerrar sesión"
+                            >
+                                <Text style={styles.signOutButtonText}>Cerrar Sesión</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
                 </View>
             </View>
@@ -875,6 +890,25 @@ const styles = StyleSheet.create({
         color: colors.textSecondary,
         fontSize: 11,
         maxWidth: 180,
+    },
+    headerActions: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    settingsButton: {
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 4,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        backgroundColor: '#FCFAF7',
+    },
+    settingsButtonText: {
+        color: colors.atelierBlack,
+        fontSize: 12,
+        fontWeight: '600',
     },
     signOutButton: {
         borderWidth: 1,
