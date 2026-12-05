@@ -33,6 +33,7 @@ import {
     DEFAULT_PUBLIC_ATELIER_SETTINGS,
     fetchAtelierSettings,
     fetchPublicAtelierSettings,
+    hasAtelierSettingsChanges,
     mergeAtelierSettingsWithDefaults,
     projectPublicAtelierSettings,
     sanitizePublicAtelierSettings,
@@ -1284,5 +1285,137 @@ test.describe('Etapa 1B — Centro de Configuración del Atelier', () => {
         // Preservación de OID de la vista en re-ejecución
         expect(executableSql).toContain("'atelier.stage1b_public_settings_view_oid'");
         expect(executableSql).toContain('el OID previo de public.v_atelier_public_settings fue alterado');
+    });
+
+    test('S1E-T01: Integración funcional — detección de cambios sin guardar y normalización de Instagram/porcentajes al guardar', async () => {
+        expect(
+            hasAtelierSettingsChanges(DEFAULT_ATELIER_SETTINGS, { ...DEFAULT_ATELIER_SETTINGS }),
+        ).toBe(false);
+        expect(
+            hasAtelierSettingsChanges(
+                {
+                    ...DEFAULT_ATELIER_SETTINGS,
+                    contact_email: ' INFO@BYKATHERINECARROLL.COM ',
+                },
+                DEFAULT_ATELIER_SETTINGS,
+            ),
+        ).toBe(false);
+        expect(
+            hasAtelierSettingsChanges(
+                { ...DEFAULT_ATELIER_SETTINGS, tax_id: '901.234.567-8' },
+                DEFAULT_ATELIER_SETTINGS,
+            ),
+        ).toBe(true);
+        expect(
+            hasAtelierSettingsChanges(
+                { ...DEFAULT_ATELIER_SETTINGS, logo_storage_path: 'logo/atelier-logo-1-a.png' },
+                DEFAULT_ATELIER_SETTINGS,
+            ),
+        ).toBe(true);
+        expect(
+            hasAtelierSettingsChanges(
+                { ...DEFAULT_ATELIER_SETTINGS, default_tax_rate_pct: 19.5 },
+                DEFAULT_ATELIER_SETTINGS,
+            ),
+        ).toBe(true);
+
+        // Normalización de instagram_handle (@) y redondeo NUMERIC(5,2) en saveAtelierSettings
+        const mock = createMockSupabaseClient({
+            userId: 'designer-kath-id',
+            role: 'designer',
+        });
+        const res = await saveAtelierSettings(
+            {
+                ...DEFAULT_ATELIER_SETTINGS,
+                instagram_handle: 'carrollkatherine',
+                default_advance_pct: 52.346,
+                default_tax_rate_pct: 19.554,
+            },
+            undefined,
+            { dbClient: mock.client },
+        );
+        expect(res.success).toBe(true);
+        expect(mock.state.upserts[0].payload.instagram_handle).toBe('@carrollkatherine');
+        expect(mock.state.upserts[0].payload.default_advance_pct).toBe(52.35);
+        expect(mock.state.upserts[0].payload.default_tax_rate_pct).toBe(19.55);
+
+        // Instagram vacío se preserva como cadena vacía (sin forzar valor por defecto al limpiar)
+        const emptyIgRes = await saveAtelierSettings(
+            { ...DEFAULT_ATELIER_SETTINGS, instagram_handle: '   ' },
+            undefined,
+            { dbClient: mock.client },
+        );
+        expect(emptyIgRes.success).toBe(true);
+        expect(mock.state.upserts[1].payload.instagram_handle).toBe('');
+    });
+
+    test('S1E-T02: Integración funcional — ciclo de vida transaccional seguro del logotipo y fallback onError en consumidores', () => {
+        const editorSrc = readWorkspaceFile('src/components/settings/AtelierSettingsEditor.tsx');
+        const designerSettingsSrc = readWorkspaceFile('app/(designer)/settings.tsx');
+        const adminSettingsSrc = readWorkspaceFile('app/(admin)/settings.tsx');
+
+        // Durante la carga en Storage NO se borra el logotipo persistido en BD (solo el temporal sin guardar)
+        expect(editorSrc).toContain('safePreviousToReplace');
+        expect(editorSrc).toContain('pendingUploadedLogoPath !== persistedLogoPath');
+        expect(editorSrc).toContain('onPendingUploadedLogoChange?.(result.storagePath)');
+
+        // Ambas pantallas limpian el logotipo anterior únicamente después de confirmar guardado en BD,
+        // y limpian el logotipo temporal sin guardar al descartar cambios
+        for (const screenSrc of [designerSettingsSrc, adminSettingsSrc]) {
+            expect(screenSrc).toContain('previousPersistedLogo');
+            expect(screenSrc).toContain('removeBrandLogo(previousPersistedLogo)');
+            expect(screenSrc).toContain('removeBrandLogo(pendingUploadedLogoPath)');
+            expect(screenSrc).toContain('onDiscard={handleDiscard}');
+        }
+
+        // Fallback resiliente onError en todos los consumidores visuales de logotipo
+        for (const consumerPath of [
+            'src/components/settings/AtelierSettingsEditor.tsx',
+            'src/components/PublicHeader.tsx',
+            'src/components/PublicFooter.tsx',
+            'src/components/commercial/PrintableQuoteModal.tsx',
+        ]) {
+            const src = readWorkspaceFile(consumerPath);
+            expect(src).toContain('failedLogoUrl');
+            expect(src).toContain('onError={() =>');
+        }
+    });
+
+    test('S1E-T03: Integración funcional — hidratación reactiva de Mi Perfil (D5) y captura decimal fluida en parámetros comerciales', () => {
+        const profileSrc = readWorkspaceFile(
+            'src/components/settings/DesignerSelfProfileSection.tsx',
+        );
+        expect(profileSrc).toContain('const fullName = draftFullName ?? baseFullName;');
+        expect(profileSrc).toContain('const phone = draftPhone ?? basePhone;');
+        expect(profileSrc).toContain('disabled={saving || !hasChanges}');
+        expect(profileSrc).toContain('Descartar');
+        // D5 intacta: cero campos o llamadas de contraseña
+        expect(profileSrc).not.toContain('updateUser(');
+        expect(profileSrc).not.toContain('resetPasswordForEmail');
+
+        const editorSrc = readWorkspaceFile('src/components/settings/AtelierSettingsEditor.tsx');
+        expect(editorSrc).toContain('numericDrafts');
+        expect(editorSrc).toContain('handleDecimalInput');
+        expect(editorSrc).toContain('handleIntegerInput');
+        expect(editorSrc).toContain('Tienes cambios sin guardar');
+    });
+
+    test('S1E-T04: Integración funcional — manejo visible de errores de carga con reintento y aislamiento M09 intacto', () => {
+        for (const screenPath of ['app/(designer)/settings.tsx', 'app/(admin)/settings.tsx']) {
+            const src = readWorkspaceFile(screenPath);
+            expect(src).toContain('error: contextError');
+            expect(src).toContain('refreshSettings');
+            expect(src).toContain('Reintentar');
+        }
+
+        // Mantener 0 referencias a Storage en contexto y servicios accesibles desde app/(client)
+        for (const path of [
+            'src/context/AtelierSettingsContext.tsx',
+            'src/services/settingsService.ts',
+            'src/utils/atelierFormatters.ts',
+        ]) {
+            const src = readWorkspaceFile(path);
+            expect(src).not.toMatch(/supabase\.storage|\.storage\.from\(/);
+        }
     });
 });

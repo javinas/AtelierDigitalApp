@@ -30,7 +30,7 @@ import {
     SettingSeparator,
     SettingTimezone,
 } from '../types/settings';
-import { isSafeBrandStoragePath } from '../utils/atelierFormatters';
+import { isSafeBrandStoragePath, normalizeInstagramHandle } from '../utils/atelierFormatters';
 
 export type {
     AtelierSettings,
@@ -550,6 +550,48 @@ export function validateSettings(settings: Partial<AtelierSettings>): SettingsVa
 }
 
 /**
+ * Compara dos estados de configuración sobre los 24 campos editables para
+ * detectar cambios sin guardar de forma determinista (excluye id/updated_at/updated_by).
+ */
+export function hasAtelierSettingsChanges(
+    draft: AtelierSettings,
+    baseline: AtelierSettings,
+): boolean {
+    const normStr = (v?: string | null) => (v ?? '').trim();
+    const normNum = (v: unknown) => Math.round(Number(v || 0) * 100) / 100;
+
+    return (
+        normStr(draft.commercial_name) !== normStr(baseline.commercial_name) ||
+        (draft.logo_storage_path || null) !== (baseline.logo_storage_path || null) ||
+        normStr(draft.address) !== normStr(baseline.address) ||
+        normStr(draft.city) !== normStr(baseline.city) ||
+        normStr(draft.country) !== normStr(baseline.country) ||
+        normStr(draft.tax_id) !== normStr(baseline.tax_id) ||
+        normStr(draft.contact_email).toLowerCase() !== normStr(baseline.contact_email).toLowerCase() ||
+        normStr(draft.contact_phone) !== normStr(baseline.contact_phone) ||
+        normStr(draft.whatsapp_number) !== normStr(baseline.whatsapp_number) ||
+        normStr(draft.instagram_handle) !== normStr(baseline.instagram_handle) ||
+        normStr(draft.creative_director_name) !== normStr(baseline.creative_director_name) ||
+        normStr(draft.creative_director_title) !== normStr(baseline.creative_director_title) ||
+        draft.language !== baseline.language ||
+        draft.currency !== baseline.currency ||
+        draft.date_format !== baseline.date_format ||
+        draft.timezone !== baseline.timezone ||
+        draft.decimal_separator !== baseline.decimal_separator ||
+        draft.thousands_separator !== baseline.thousands_separator ||
+        normNum(draft.default_advance_pct) !== normNum(baseline.default_advance_pct) ||
+        normNum(draft.default_tax_rate_pct) !== normNum(baseline.default_tax_rate_pct) ||
+        Math.round(Number(draft.default_quote_validity_days || 0)) !==
+            Math.round(Number(baseline.default_quote_validity_days || 0)) ||
+        Math.round(Number(draft.default_delivery_days || 0)) !==
+            Math.round(Number(baseline.default_delivery_days || 0)) ||
+        (draft.default_quote_terms ?? '') !== (baseline.default_quote_terms ?? '') ||
+        normStr(draft.default_payment_instructions) !==
+            normStr(baseline.default_payment_instructions)
+    );
+}
+
+/**
  * Guarda los cambios de configuración en public.atelier_settings (fila singleton id=1).
  * Verifica sesión activa + rol autorizado ('admin' o 'designer') antes de invocar
  * Supabase, donde RLS (public.is_admin_or_designer()) refuerza la autorización.
@@ -606,7 +648,9 @@ export async function saveAtelierSettings(
             contact_email: newSettings.contact_email.trim().toLowerCase(),
             contact_phone: newSettings.contact_phone.trim(),
             whatsapp_number: (newSettings.whatsapp_number || '').trim(),
-            instagram_handle: (newSettings.instagram_handle || '').trim(),
+            instagram_handle: (newSettings.instagram_handle || '').trim()
+                ? normalizeInstagramHandle(newSettings.instagram_handle)
+                : '',
             creative_director_name: newSettings.creative_director_name.trim(),
             creative_director_title: (newSettings.creative_director_title || '').trim(),
             language: newSettings.language,
@@ -615,8 +659,8 @@ export async function saveAtelierSettings(
             timezone: newSettings.timezone,
             decimal_separator: newSettings.decimal_separator,
             thousands_separator: newSettings.thousands_separator,
-            default_advance_pct: Number(newSettings.default_advance_pct),
-            default_tax_rate_pct: Number(newSettings.default_tax_rate_pct),
+            default_advance_pct: Math.round(Number(newSettings.default_advance_pct) * 100) / 100,
+            default_tax_rate_pct: Math.round(Number(newSettings.default_tax_rate_pct) * 100) / 100,
             default_quote_validity_days: Math.round(Number(newSettings.default_quote_validity_days)),
             default_delivery_days: Math.round(Number(newSettings.default_delivery_days)),
             default_quote_terms: newSettings.default_quote_terms || '',

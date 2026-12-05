@@ -3,7 +3,7 @@
 // Archivo: src/components/commercial/PrintableQuoteModal.tsx
 // ==============================================================================
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
     Image,
     Modal,
@@ -35,6 +35,8 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
     onClose,
 }) => {
     const { settings, publicSettings, logoUrl } = useAtelierSettings();
+    const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+    const effectiveLogoUrl = logoUrl && logoUrl !== failedLogoUrl ? logoUrl : null;
 
     if (!quote) return null;
 
@@ -91,9 +93,12 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
                             {/* Cabecera de la Marca */}
                             <View style={printStyles.header}>
                                 <View style={{ flex: 1 }}>
-                                    {logoUrl ? (
+                                    {effectiveLogoUrl ? (
                                         <Image
-                                            source={{ uri: logoUrl }}
+                                            source={{ uri: effectiveLogoUrl }}
+                                            onError={() => {
+                                                if (logoUrl) setFailedLogoUrl(logoUrl);
+                                            }}
                                             style={printStyles.brandLogo}
                                             resizeMode="contain"
                                         />

@@ -24,7 +24,9 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
     const isDesktop = width >= 960;
     const { session, role, signOut } = useAuth();
     const { logoUrl } = useAtelierSettings();
+    const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const effectiveLogoUrl = logoUrl && logoUrl !== failedLogoUrl ? logoUrl : null;
 
     const navItems = [
         { key: 'inicio', label: 'Inicio', route: '/' },
@@ -63,7 +65,14 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
                     activeOpacity={0.85}
                 >
                     <Image
-                        source={logoUrl ? { uri: logoUrl } : require('../../assets/logo_transparent.png')}
+                        source={
+                            effectiveLogoUrl
+                                ? { uri: effectiveLogoUrl }
+                                : require('../../assets/logo_transparent.png')
+                        }
+                        onError={() => {
+                            if (logoUrl) setFailedLogoUrl(logoUrl);
+                        }}
                         style={styles.logoImage}
                         resizeMode="contain"
                     />

@@ -10,7 +10,7 @@
 // ==============================================================================
 
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
@@ -24,13 +24,28 @@ import {
 export const DesignerSelfProfileSection: React.FC = () => {
     const { user, profile, role, refreshProfile } = useAuth();
 
-    const [fullName, setFullName] = useState<string>(
-        profile?.full_name || user?.user_metadata?.full_name || '',
-    );
-    const [phone, setPhone] = useState<string>(profile?.phone || '');
+    // Derivación reactiva del perfil autenticado: evita quedarse vacío si profile
+    // hidrata de forma asíncrona después del primer render.
+    const baseFullName = profile?.full_name || user?.user_metadata?.full_name || '';
+    const basePhone = profile?.phone || '';
+
+    const [draftFullName, setDraftFullName] = useState<string | null>(null);
+    const [draftPhone, setDraftPhone] = useState<string | null>(null);
     const [saving, setSaving] = useState<boolean>(false);
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
     const [feedback, setFeedback] = useState<{ text: string; isError: boolean } | null>(null);
+
+    const fullName = draftFullName ?? baseFullName;
+    const phone = draftPhone ?? basePhone;
+    const hasChanges =
+        fullName.trim() !== baseFullName.trim() || phone.trim() !== basePhone.trim();
+
+    const handleDiscard = () => {
+        setDraftFullName(null);
+        setDraftPhone(null);
+        setFieldErrors({});
+        setFeedback(null);
+    };
 
     const handleSaveProfile = async () => {
         setFeedback(null);
@@ -58,6 +73,8 @@ export const DesignerSelfProfileSection: React.FC = () => {
         }
 
         await refreshProfile();
+        setDraftFullName(null);
+        setDraftPhone(null);
         setFeedback({
             text: 'Tu perfil personal fue actualizado exitosamente.',
             isError: false,
@@ -115,7 +132,7 @@ export const DesignerSelfProfileSection: React.FC = () => {
                     placeholder="Katherine Carroll"
                     value={fullName}
                     onChangeText={(text) => {
-                        setFullName(text);
+                        setDraftFullName(text);
                         if (fieldErrors.full_name) {
                             setFieldErrors((prev) => ({ ...prev, full_name: '' }));
                         }
@@ -129,7 +146,7 @@ export const DesignerSelfProfileSection: React.FC = () => {
                     placeholder="+57 305 243 0400"
                     value={phone}
                     onChangeText={(text) => {
-                        setPhone(text);
+                        setDraftPhone(text);
                         if (fieldErrors.phone) {
                             setFieldErrors((prev) => ({ ...prev, phone: '' }));
                         }
@@ -139,12 +156,26 @@ export const DesignerSelfProfileSection: React.FC = () => {
                     error={fieldErrors.phone}
                 />
 
-                <FormButton
-                    title={saving ? 'Guardando perfil...' : 'Guardar Mi Perfil'}
-                    onPress={handleSaveProfile}
-                    loading={saving}
-                    disabled={saving}
-                />
+                <View style={styles.actionsRow}>
+                    <View style={styles.primaryActionWrap}>
+                        <FormButton
+                            title={saving ? 'Guardando perfil...' : 'Guardar Mi Perfil'}
+                            onPress={handleSaveProfile}
+                            loading={saving}
+                            disabled={saving || !hasChanges}
+                        />
+                    </View>
+                    {hasChanges ? (
+                        <TouchableOpacity
+                            style={styles.discardBtn}
+                            onPress={handleDiscard}
+                            disabled={saving}
+                            activeOpacity={0.8}
+                        >
+                            <Text style={styles.discardBtnText}>Descartar</Text>
+                        </TouchableOpacity>
+                    ) : null}
+                </View>
             </View>
 
             {/* Aviso explícito Decisión D5: sin cambio de contraseña en esta etapa */}
@@ -277,6 +308,29 @@ const styles = StyleSheet.create({
     noticeText: {
         fontSize: 12,
         lineHeight: 18,
+        color: colors.textSecondary,
+    },
+    actionsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 10,
+    },
+    primaryActionWrap: {
+        flex: 1,
+        minWidth: 200,
+    },
+    discardBtn: {
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 4,
+        backgroundColor: colors.surfaceSubtle,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+    },
+    discardBtnText: {
+        fontSize: 12,
+        fontWeight: '600',
         color: colors.textSecondary,
     },
 });

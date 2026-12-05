@@ -26,8 +26,10 @@ import { useAtelierSettings } from '../../src/context/AtelierSettingsContext';
 import {
     AtelierSettings,
     DEFAULT_ATELIER_SETTINGS,
+    hasAtelierSettingsChanges,
     validateSettings,
 } from '../../src/services/settingsService';
+import { removeBrandLogo } from '../../src/services/brandLogoService';
 import {
     AtelierSettingsEditor,
     DesignerSelfProfileSection,
@@ -72,6 +74,8 @@ export default function DesignerSettingsScreen() {
         isLoading,
         isDefault,
         schemaPendingMigration,
+        error: contextError,
+        refreshSettings,
         saveSettings,
     } = useAtelierSettings();
     const { width } = useWindowDimensions();
@@ -79,20 +83,36 @@ export default function DesignerSettingsScreen() {
 
     const [activeTab, setActiveTab] = useState<DesignerCenterTab>('identity');
     const [localDraft, setLocalDraft] = useState<AtelierSettings | null>(null);
+    const [pendingUploadedLogoPath, setPendingUploadedLogoPath] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState<boolean>(false);
     const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
     const [banner, setBanner] = useState<{ text: string; isError: boolean } | null>(null);
 
-    const draft = localDraft ?? contextSettings ?? DEFAULT_ATELIER_SETTINGS;
+    const baseline = contextSettings ?? DEFAULT_ATELIER_SETTINGS;
+    const draft = localDraft ?? baseline;
+    const hasUnsavedChanges = hasAtelierSettingsChanges(draft, baseline);
 
     const handleDraftChange = (updater: (prev: AtelierSettings) => AtelierSettings) => {
-        setLocalDraft((prev) => updater(prev ?? contextSettings ?? DEFAULT_ATELIER_SETTINGS));
+        setLocalDraft((prev) => updater(prev ?? baseline));
     };
 
     // Guardia síncrona de rol (complementa NavigationGate y RLS en backend)
     if (role !== 'designer' && role !== 'admin') {
         return null;
     }
+
+    const handleDiscard = () => {
+        if (
+            pendingUploadedLogoPath &&
+            pendingUploadedLogoPath !== (baseline.logo_storage_path || null)
+        ) {
+            removeBrandLogo(pendingUploadedLogoPath).catch(() => {});
+        }
+        setPendingUploadedLogoPath(null);
+        setLocalDraft(null);
+        setFieldErrors({});
+        setBanner(null);
+    };
 
     const handleSave = async () => {
         setBanner(null);
@@ -107,6 +127,7 @@ export default function DesignerSettingsScreen() {
             return;
         }
 
+        const previousPersistedLogo = baseline.logo_storage_path || null;
         setFieldErrors({});
         setIsSaving(true);
         const result = await saveSettings(draft);
@@ -120,6 +141,20 @@ export default function DesignerSettingsScreen() {
             return;
         }
 
+        const savedLogoPath = result.data?.logo_storage_path || null;
+        // Limpieza diferida segura: eliminar el logotipo anterior solo después de confirmar en BD
+        if (previousPersistedLogo && previousPersistedLogo !== savedLogoPath) {
+            removeBrandLogo(previousPersistedLogo).catch(() => {});
+        }
+        if (
+            pendingUploadedLogoPath &&
+            pendingUploadedLogoPath !== savedLogoPath &&
+            pendingUploadedLogoPath !== previousPersistedLogo
+        ) {
+            removeBrandLogo(pendingUploadedLogoPath).catch(() => {});
+        }
+
+        setPendingUploadedLogoPath(null);
         if (result.data) {
             setLocalDraft(null);
         }
@@ -163,10 +198,27 @@ export default function DesignerSettingsScreen() {
             </View>
 
             {/* Avisos informativos honestos */}
+            {!isLoading && contextError && !banner ? (
+                <View style={[styles.feedbackBanner, styles.errorBanner]}>
+                    <Text style={[styles.feedbackText, styles.errorText]}>
+                        ⚠ {contextError}
+                    </Text>
+                    <TouchableOpacity
+                        onPress={() => refreshSettings()}
+                        style={styles.dismissBtn}
+                    >
+                        <Text style={styles.errorText}>Reintentar</Text>
+                    </TouchableOpacity>
+                </View>
+            ) : null}
+
             {(isDefault || schemaPendingMigration) && !isLoading ? (
                 <View style={styles.infoBanner}>
                     <Text style={styles.infoText}>
-                        ℹ Estás visualizando valores predeterminados complementarios. Para persistir los campos ampliados en el servidor, aplica la migración aditiva de Etapa 1B cuando sea autorizada.
+                        ℹ{' '}
+                        {schemaPendingMigration
+                            ? 'Algunos campos ampliados aún no están disponibles en la base de datos activa; se muestran sus valores por defecto.'
+                            : 'Mostrando valores base del atelier. Al guardar se sincronizarán con el registro oficial.'}
                     </Text>
                 </View>
             ) : null}
@@ -268,6 +320,11 @@ export default function DesignerSettingsScreen() {
                                 onLogoUploadedMessage={(msg, isErr) => {
                                     if (msg) setBanner({ text: msg, isError: Boolean(isErr) });
                                 }}
+                                persistedLogoPath={baseline.logo_storage_path || null}
+                                pendingUploadedLogoPath={pendingUploadedLogoPath}
+                                onPendingUploadedLogoChange={setPendingUploadedLogoPath}
+                                hasUnsavedChanges={hasUnsavedChanges}
+                                onDiscard={handleDiscard}
                             />
                         )}
                     </View>

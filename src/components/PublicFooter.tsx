@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
     Image,
     Linking,
@@ -24,7 +24,9 @@ export default function PublicFooter() {
     const isDesktop = width >= 860;
     const { t } = useLandingLanguage();
     const { publicSettings, logoUrl } = useAtelierSettings();
+    const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
     const f = t.footer;
+    const effectiveLogoUrl = logoUrl && logoUrl !== failedLogoUrl ? logoUrl : null;
 
     const instagramHandle = normalizeInstagramHandle(publicSettings.instagram_handle);
     const instagramUrl = buildInstagramUrl(publicSettings.instagram_handle);
@@ -46,7 +48,14 @@ export default function PublicFooter() {
                 <View style={styles.topBanner}>
                     <View style={styles.brandColumn}>
                         <Image
-                            source={logoUrl ? { uri: logoUrl } : require('../../assets/logo_transparent.png')}
+                            source={
+                                effectiveLogoUrl
+                                    ? { uri: effectiveLogoUrl }
+                                    : require('../../assets/logo_transparent.png')
+                            }
+                            onError={() => {
+                                if (logoUrl) setFailedLogoUrl(logoUrl);
+                            }}
                             style={styles.logoImage}
                             resizeMode="contain"
                         />

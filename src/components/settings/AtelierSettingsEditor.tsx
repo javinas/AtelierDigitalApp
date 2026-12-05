@@ -60,6 +60,13 @@ export interface AtelierSettingsEditorProps {
     onClearFieldError?: (field: string) => void;
     onLogoUploadedMessage?: (message: string | null, isError?: boolean) => void;
     onOpenCommunications?: () => void;
+    /** Ruta actualmente persistida en BD (nunca se elimina antes de confirmar el guardado). */
+    persistedLogoPath?: string | null;
+    /** Ruta temporal recién subida en esta sesión aún sin confirmar en BD. */
+    pendingUploadedLogoPath?: string | null;
+    onPendingUploadedLogoChange?: (path: string | null) => void;
+    hasUnsavedChanges?: boolean;
+    onDiscard?: () => void;
 }
 
 const TIMEZONE_LABELS: Record<SettingTimezone, string> = {
@@ -86,8 +93,25 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
     onClearFieldError,
     onLogoUploadedMessage,
     onOpenCommunications,
+    persistedLogoPath = null,
+    pendingUploadedLogoPath = null,
+    onPendingUploadedLogoChange,
+    hasUnsavedChanges = false,
+    onDiscard,
 }) => {
     const [uploadingLogo, setUploadingLogo] = useState(false);
+    const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+    const [numericDrafts, setNumericDrafts] = useState<
+        Partial<
+            Record<
+                | 'default_advance_pct'
+                | 'default_tax_rate_pct'
+                | 'default_quote_validity_days'
+                | 'default_delivery_days',
+                string
+            >
+        >
+    >({});
     const [localLogoFeedback, setLocalLogoFeedback] = useState<{
         text: string;
         isError: boolean;
@@ -99,11 +123,48 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
         () => resolveBrandAssetPublicUrl(settings.logo_storage_path),
         [settings.logo_storage_path],
     );
+    const effectiveLogoUrl =
+        resolvedLogoUrl && resolvedLogoUrl !== failedLogoUrl ? resolvedLogoUrl : null;
 
     const updateField = <K extends keyof AtelierSettings>(key: K, value: AtelierSettings[K]) => {
         onChange((prev) => ({ ...prev, [key]: value }));
         if (fieldErrors[String(key)] && onClearFieldError) {
             onClearFieldError(String(key));
+        }
+    };
+
+    const handleDecimalInput = (
+        field: 'default_advance_pct' | 'default_tax_rate_pct',
+        raw: string,
+    ) => {
+        const normalized = raw.replace(',', '.').replace(/[^0-9.]/g, '');
+        const parts = normalized.split('.');
+        const sanitized =
+            parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : normalized;
+        setNumericDrafts((prev) => ({ ...prev, [field]: sanitized }));
+        if (sanitized === '' || sanitized === '.') {
+            updateField(field, 0);
+            return;
+        }
+        const parsed = Number(sanitized);
+        if (Number.isFinite(parsed)) {
+            updateField(field, parsed);
+        }
+    };
+
+    const handleIntegerInput = (
+        field: 'default_quote_validity_days' | 'default_delivery_days',
+        raw: string,
+    ) => {
+        const cleaned = raw.replace(/[^0-9]/g, '');
+        setNumericDrafts((prev) => ({ ...prev, [field]: cleaned }));
+        if (cleaned === '') {
+            updateField(field, 0);
+            return;
+        }
+        const parsed = parseInt(cleaned, 10);
+        if (Number.isFinite(parsed)) {
+            updateField(field, parsed);
         }
     };
 
@@ -126,6 +187,13 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
             return;
         }
 
+        // Seguridad transaccional: solo sustituir en Storage una carga temporal previa sin guardar;
+        // NUNCA borrar el logotipo persistido en BD antes de confirmar "Guardar Configuración".
+        const safePreviousToReplace =
+            pendingUploadedLogoPath && pendingUploadedLogoPath !== persistedLogoPath
+                ? pendingUploadedLogoPath
+                : null;
+
         setUploadingLogo(true);
         const result = await uploadBrandLogo(
             {
@@ -134,7 +202,7 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                 sizeBytes: file.size,
                 body: file,
             },
-            settings.logo_storage_path,
+            safePreviousToReplace,
         );
         setUploadingLogo(false);
 
@@ -145,6 +213,8 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
             return;
         }
 
+        setFailedLogoUrl(null);
+        onPendingUploadedLogoChange?.(result.storagePath);
         updateField('logo_storage_path', result.storagePath);
         const okMsg =
             'Logotipo cargado en brand-assets. Pulsa "Guardar Configuración" para aplicar el cambio.';
@@ -153,11 +223,24 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
     };
 
     const handleRestoreDefaultLogo = () => {
+        setFailedLogoUrl(null);
         updateField('logo_storage_path', null);
         const msg =
             'Se restaurará el logotipo oficial empaquetado al guardar la configuración.';
         setLocalLogoFeedback({ text: msg, isError: false });
         onLogoUploadedMessage?.(msg, false);
+    };
+
+    const handleSaveClick = async () => {
+        setNumericDrafts({});
+        await onSave();
+    };
+
+    const handleDiscardClick = () => {
+        setNumericDrafts({});
+        setLocalLogoFeedback(null);
+        setFailedLogoUrl(null);
+        onDiscard?.();
     };
 
     const showIdentity = activeSection === 'all' || activeSection === 'identity';
@@ -185,7 +268,10 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                     <View style={styles.logoCard}>
                         <View style={styles.logoPreviewBox}>
                             <Image
-                                source={resolvedLogoUrl ? { uri: resolvedLogoUrl } : FALLBACK_LOGO}
+                                source={effectiveLogoUrl ? { uri: effectiveLogoUrl } : FALLBACK_LOGO}
+                                onError={() => {
+                                    if (resolvedLogoUrl) setFailedLogoUrl(resolvedLogoUrl);
+                                }}
                                 style={styles.logoPreviewImg}
                                 resizeMode="contain"
                             />
@@ -677,14 +763,13 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                             <FormInput
                                 label="Anticipo predeterminado (%)"
                                 placeholder="50"
-                                value={String(settings.default_advance_pct)}
-                                onChangeText={(text) => {
-                                    const cleaned = text.replace(/[^0-9.]/g, '');
-                                    const num = cleaned === '' ? 0 : Number(cleaned);
-                                    if (Number.isFinite(num)) {
-                                        updateField('default_advance_pct', num);
-                                    }
-                                }}
+                                value={
+                                    numericDrafts.default_advance_pct ??
+                                    String(settings.default_advance_pct)
+                                }
+                                onChangeText={(text) =>
+                                    handleDecimalInput('default_advance_pct', text)
+                                }
                                 keyboardType="numeric"
                                 editable={!isSaving}
                                 error={fieldErrors.default_advance_pct}
@@ -694,14 +779,13 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                             <FormInput
                                 label="Impuesto / IVA predeterminado (%)"
                                 placeholder="0"
-                                value={String(settings.default_tax_rate_pct)}
-                                onChangeText={(text) => {
-                                    const cleaned = text.replace(/[^0-9.]/g, '');
-                                    const num = cleaned === '' ? 0 : Number(cleaned);
-                                    if (Number.isFinite(num)) {
-                                        updateField('default_tax_rate_pct', num);
-                                    }
-                                }}
+                                value={
+                                    numericDrafts.default_tax_rate_pct ??
+                                    String(settings.default_tax_rate_pct)
+                                }
+                                onChangeText={(text) =>
+                                    handleDecimalInput('default_tax_rate_pct', text)
+                                }
                                 keyboardType="numeric"
                                 editable={!isSaving}
                                 error={fieldErrors.default_tax_rate_pct}
@@ -717,14 +801,13 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                             <FormInput
                                 label="Validez de cotización (días)"
                                 placeholder="15"
-                                value={String(settings.default_quote_validity_days)}
-                                onChangeText={(text) => {
-                                    const cleaned = text.replace(/[^0-9]/g, '');
-                                    const num = cleaned === '' ? 0 : parseInt(cleaned, 10);
-                                    if (Number.isFinite(num)) {
-                                        updateField('default_quote_validity_days', num);
-                                    }
-                                }}
+                                value={
+                                    numericDrafts.default_quote_validity_days ??
+                                    String(settings.default_quote_validity_days)
+                                }
+                                onChangeText={(text) =>
+                                    handleIntegerInput('default_quote_validity_days', text)
+                                }
                                 keyboardType="numeric"
                                 editable={!isSaving}
                                 error={fieldErrors.default_quote_validity_days}
@@ -734,14 +817,13 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                             <FormInput
                                 label="Plazo estimado de entrega (días)"
                                 placeholder="30"
-                                value={String(settings.default_delivery_days)}
-                                onChangeText={(text) => {
-                                    const cleaned = text.replace(/[^0-9]/g, '');
-                                    const num = cleaned === '' ? 0 : parseInt(cleaned, 10);
-                                    if (Number.isFinite(num)) {
-                                        updateField('default_delivery_days', num);
-                                    }
-                                }}
+                                value={
+                                    numericDrafts.default_delivery_days ??
+                                    String(settings.default_delivery_days)
+                                }
+                                onChangeText={(text) =>
+                                    handleIntegerInput('default_delivery_days', text)
+                                }
                                 keyboardType="numeric"
                                 editable={!isSaving}
                                 error={fieldErrors.default_delivery_days}
@@ -823,9 +905,24 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
 
             {/* Botón de guardado */}
             <View style={styles.saveActionBar}>
+                {hasUnsavedChanges ? (
+                    <View style={styles.unsavedRow}>
+                        <Text style={styles.unsavedPillText}>● Tienes cambios sin guardar</Text>
+                        {onDiscard ? (
+                            <TouchableOpacity
+                                style={styles.discardBtn}
+                                onPress={handleDiscardClick}
+                                disabled={isSaving || uploadingLogo}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={styles.discardBtnText}>Descartar cambios</Text>
+                            </TouchableOpacity>
+                        ) : null}
+                    </View>
+                ) : null}
                 <FormButton
                     title={isSaving ? 'Guardando configuración...' : 'Guardar Configuración del Atelier'}
-                    onPress={onSave}
+                    onPress={handleSaveClick}
                     loading={isSaving}
                     disabled={isSaving || uploadingLogo}
                 />
@@ -1185,7 +1282,38 @@ const styles = StyleSheet.create({
         color: colors.textSecondary,
     },
     saveActionBar: {
-        gap: 8,
+        gap: 10,
+    },
+    unsavedRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 10,
+        backgroundColor: '#F6EFE6',
+        borderWidth: 1,
+        borderColor: '#D8C2A2',
+        borderRadius: 4,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+    },
+    unsavedPillText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.bronze,
+    },
+    discardBtn: {
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 4,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        backgroundColor: colors.surface,
+    },
+    discardBtnText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: colors.textSecondary,
     },
     validationSummaryNote: {
         fontSize: 12,
