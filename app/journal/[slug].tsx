@@ -197,23 +197,25 @@ function ArticleDetailContent() {
                             }}
                             activeOpacity={0.92}
                         >
-                            <Image
-                                source={coverSrc}
-                                style={[
-                                    styles.coverImage,
-                                    {
-                                        aspectRatio: getEditorialImageAspectRatio(
-                                            post.cover_image_path,
-                                        ),
-                                    },
-                                ]}
-                                resizeMode="contain"
-                                accessibilityLabel={pickLocalizedText(
-                                    language,
-                                    post.cover_image_alt_es,
-                                    post.cover_image_alt_en,
-                                )}
-                            />
+                            <View
+                                style={{
+                                    width: '100%',
+                                    aspectRatio: getEditorialImageAspectRatio(
+                                        post.cover_image_path,
+                                    ),
+                                }}
+                            >
+                                <Image
+                                    source={coverSrc}
+                                    style={StyleSheet.absoluteFill}
+                                    resizeMode="contain"
+                                    accessibilityLabel={pickLocalizedText(
+                                        language,
+                                        post.cover_image_alt_es,
+                                        post.cover_image_alt_en,
+                                    )}
+                                />
+                            </View>
                         </TouchableOpacity>
                     ) : null}
 
@@ -270,19 +272,21 @@ function ArticleDetailContent() {
                                             }}
                                             activeOpacity={0.9}
                                         >
-                                            <View style={styles.galleryFrame}>
+                                            <View
+                                                style={[
+                                                    styles.galleryFrame,
+                                                    {
+                                                        aspectRatio:
+                                                            getEditorialImageAspectRatio(
+                                                                item.image_path,
+                                                                item.aspect_ratio,
+                                                            ),
+                                                    },
+                                                ]}
+                                            >
                                                 <Image
                                                     source={src}
-                                                    style={[
-                                                        styles.galleryImg,
-                                                        {
-                                                            aspectRatio:
-                                                                getEditorialImageAspectRatio(
-                                                                    item.image_path,
-                                                                    item.aspect_ratio,
-                                                                ),
-                                                        },
-                                                    ]}
+                                                    style={StyleSheet.absoluteFill}
                                                     resizeMode="contain"
                                                     accessibilityLabel={pickLocalizedText(
                                                         language,

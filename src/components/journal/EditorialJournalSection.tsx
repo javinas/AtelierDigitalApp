@@ -169,11 +169,11 @@ export function EditorialJournalSection({
                                 featuredEvent.hero_image_alt_en,
                             )}
                         >
-                            <View style={styles.heroFrame}>
+                            <View style={[styles.heroFrame, { aspectRatio: heroRatio }]}>
                                 {heroImgSource ? (
                                     <Image
                                         source={heroImgSource}
-                                        style={[styles.heroImage, { aspectRatio: heroRatio }]}
+                                        style={StyleSheet.absoluteFill}
                                         resizeMode="contain"
                                         accessibilityLabel={pickLocalizedText(
                                             lang,
@@ -373,14 +373,11 @@ export function EditorialJournalSection({
                                         activeOpacity={0.9}
                                         accessibilityLabel={alt}
                                     >
-                                        <View style={styles.galleryImageStage}>
+                                        <View style={[styles.galleryImageStage, { aspectRatio: ratio }]}>
                                             {src ? (
                                                 <Image
                                                     source={src}
-                                                    style={[
-                                                        styles.galleryImage,
-                                                        { aspectRatio: ratio },
-                                                    ]}
+                                                    style={StyleSheet.absoluteFill}
                                                     resizeMode="contain"
                                                     accessibilityLabel={alt}
                                                 />
