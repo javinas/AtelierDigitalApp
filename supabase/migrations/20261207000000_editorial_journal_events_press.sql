@@ -172,7 +172,7 @@ CREATE TABLE IF NOT EXISTS public.editorial_events (
     ),
     CONSTRAINT chk_editorial_events_external_url CHECK (
         external_url IS NULL
-        OR (external_url ~ '^https://[^\s]{4,1000}$')
+        OR (external_url ~ '^https://[^\s]+$' AND pg_catalog.char_length(external_url) BETWEEN 12 AND 1008)
     ),
     CONSTRAINT chk_editorial_events_gallery CHECK (
         public.is_valid_editorial_gallery(gallery)
@@ -280,7 +280,7 @@ CREATE TABLE IF NOT EXISTS public.editorial_posts (
     ),
     CONSTRAINT chk_editorial_posts_source_url CHECK (
         external_source_url IS NULL
-        OR (external_source_url ~ '^https://[^\s]{4,1000}$')
+        OR (external_source_url ~ '^https://[^\s]+$' AND pg_catalog.char_length(external_source_url) BETWEEN 12 AND 1008)
     ),
     CONSTRAINT chk_editorial_posts_gallery CHECK (
         public.is_valid_editorial_gallery(gallery)
@@ -349,7 +349,7 @@ CREATE TABLE IF NOT EXISTS public.editorial_sources (
     created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now(),
     CONSTRAINT chk_editorial_sources_name CHECK (pg_catalog.char_length(pg_catalog.btrim(name)) BETWEEN 2 AND 120),
-    CONSTRAINT chk_editorial_sources_url CHECK (source_url ~ '^https://[^\s]{4,1000}$'),
+    CONSTRAINT chk_editorial_sources_url CHECK (source_url ~ '^https://[^\s]+$' AND pg_catalog.char_length(source_url) BETWEEN 12 AND 1008),
     CONSTRAINT chk_editorial_sources_type CHECK (source_type IN ('rss', 'atom', 'wp_json'))
 );
 

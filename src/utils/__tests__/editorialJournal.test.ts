@@ -38,6 +38,7 @@ import {
     slugifyEditorialText,
     validateEditorialEventDraft,
     validateEditorialPostDraft,
+    validateEditorialSourceDraft,
 } from '../editorialHelpers';
 import { validateEditorialMediaFile } from '../../services/editorialMediaService';
 import {
@@ -475,5 +476,78 @@ test.describe('The Journal / El Journal — Eventos, Noticias y Prensa (Runway 7
             expect(metrics.allPreserveRatio).toBe(true);
             expect(metrics.overflowX).toBe(false);
         }
+    });
+
+    test('JRN-T06: Restricciones SQL de URLs compatibles con PostgreSQL 17 (<=255) y casos límite (válidas, inválidas, vacías, cortas y >1008)', () => {
+        const sql = readWorkspaceText(MIGRATION_PATH);
+
+        // Ningún cuantificador {m,n} en regex SQL puede exceder RE_DUP_MAX (255) en PostgreSQL 17
+        expect(sql).not.toContain('{4,1000}');
+        const quantifierMatches = sql.match(/~\s*'[^']*\{(\d+),(\d+)\}[^']*'/g) || [];
+        for (const q of quantifierMatches) {
+            const bounds = q.match(/\{(\d+),(\d+)\}/);
+            if (bounds) {
+                expect(Number(bounds[1])).toBeLessThanOrEqual(255);
+                expect(Number(bounds[2])).toBeLessThanOrEqual(255);
+            }
+        }
+
+        // Exactitud en las tres restricciones de columna
+        expect(sql).toContain(
+            "external_url ~ '^https://[^\\s]+$' AND pg_catalog.char_length(external_url) BETWEEN 12 AND 1008",
+        );
+        expect(sql).toContain(
+            "external_source_url ~ '^https://[^\\s]+$' AND pg_catalog.char_length(external_source_url) BETWEEN 12 AND 1008",
+        );
+        expect(sql).toContain(
+            "source_url ~ '^https://[^\\s]+$' AND pg_catalog.char_length(source_url) BETWEEN 12 AND 1008",
+        );
+
+        // Evaluador equivalente al CHECK de PostgreSQL 17
+        const matchesPgUrlCheck = (url: string): boolean =>
+            /^https:\/\/[^\s]+$/.test(url) && url.length >= 12 && url.length <= 1008;
+
+        const validRunwayUrl = 'https://runway7fashion.com/katherine-carroll/';
+        const minValidUrl = 'https://a.co'; // 12 chars exactos
+        const tooShortUrl = 'https://a.c'; // 11 chars (< 12)
+        const maxValidUrl = `https://example.com/${'a'.repeat(1008 - 'https://example.com/'.length)}`; // 1008 chars
+        const tooLongUrl = `${maxValidUrl}x`; // 1009 chars (> 1008)
+
+        expect(minValidUrl.length).toBe(12);
+        expect(tooShortUrl.length).toBe(11);
+        expect(maxValidUrl.length).toBe(1008);
+        expect(tooLongUrl.length).toBe(1009);
+
+        // Casos válidos
+        expect(matchesPgUrlCheck(validRunwayUrl)).toBe(true);
+        expect(matchesPgUrlCheck(minValidUrl)).toBe(true);
+        expect(matchesPgUrlCheck(maxValidUrl)).toBe(true);
+        expect(isSafeHttpsUrl(validRunwayUrl)).toBe(true);
+
+        // Casos inválidos, vacíos, cortos y superiores al límite
+        expect(matchesPgUrlCheck('')).toBe(false);
+        expect(matchesPgUrlCheck('   ')).toBe(false);
+        expect(matchesPgUrlCheck('http://runway7fashion.com/katherine-carroll/')).toBe(false);
+        expect(matchesPgUrlCheck('https://runway7fashion.com/con espacio')).toBe(false);
+        expect(matchesPgUrlCheck('javascript:alert(1)')).toBe(false);
+        expect(matchesPgUrlCheck(tooShortUrl)).toBe(false);
+        expect(matchesPgUrlCheck(tooLongUrl)).toBe(false);
+
+        expect(isSafeHttpsUrl('')).toBe(false);
+        expect(isSafeHttpsUrl('http://runway7fashion.com')).toBe(false);
+        expect(
+            validateEditorialSourceDraft({
+                name: 'Runway 7',
+                source_url: '',
+                source_type: 'rss',
+            }).isValid,
+        ).toBe(false);
+        expect(
+            validateEditorialSourceDraft({
+                name: 'Runway 7',
+                source_url: 'http://runway7fashion.com/feed/',
+                source_type: 'rss',
+            }).isValid,
+        ).toBe(false);
     });
 });
