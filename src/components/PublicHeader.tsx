@@ -14,7 +14,7 @@ import { colors } from '../theme/colors';
 import { typography } from '../theme/typography';
 
 interface PublicHeaderProps {
-    currentRoute?: 'inicio' | 'diseno' | 'creacion' | 'exclusividad' | 'servicios' | 'contacto';
+    currentRoute?: 'inicio' | 'diseno' | 'creacion' | 'exclusividad' | 'servicios' | 'journal' | 'contacto';
 }
 
 export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderProps) {
@@ -32,6 +32,7 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
         { key: 'creacion', label: 'Creación', route: '/creacion' },
         { key: 'exclusividad', label: 'Exclusividad', route: '/exclusividad' },
         { key: 'servicios', label: 'Servicios', route: '/servicios' },
+        { key: 'journal', label: 'Journal', route: '/journal' },
         { key: 'contacto', label: 'Contacto', route: '/contacto' },
     ];
 
