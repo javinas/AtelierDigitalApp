@@ -171,23 +171,25 @@ function EventDetailContent() {
                             activeOpacity={0.92}
                         >
                             {resolveEditorialImageSource(event.hero_image_path) ? (
-                                <Image
-                                    source={resolveEditorialImageSource(event.hero_image_path)!}
-                                    style={[
-                                        styles.heroPosterImg,
-                                        {
-                                            aspectRatio: getEditorialImageAspectRatio(
-                                                event.hero_image_path,
-                                            ),
-                                        },
-                                    ]}
-                                    resizeMode="contain"
-                                    accessibilityLabel={pickLocalizedText(
-                                        language,
-                                        event.hero_image_alt_es,
-                                        event.hero_image_alt_en,
-                                    )}
-                                />
+                                <View
+                                    style={{
+                                        width: '100%',
+                                        aspectRatio: getEditorialImageAspectRatio(
+                                            event.hero_image_path,
+                                        ),
+                                    }}
+                                >
+                                    <Image
+                                        source={resolveEditorialImageSource(event.hero_image_path)!}
+                                        style={StyleSheet.absoluteFill}
+                                        resizeMode="contain"
+                                        accessibilityLabel={pickLocalizedText(
+                                            language,
+                                            event.hero_image_alt_es,
+                                            event.hero_image_alt_en,
+                                        )}
+                                    />
+                                </View>
                             ) : null}
                         </TouchableOpacity>
 
@@ -312,14 +314,11 @@ function EventDetailContent() {
                                             }}
                                             activeOpacity={0.9}
                                         >
-                                            <View style={styles.galleryFrame}>
+                                            <View style={[styles.galleryFrame, { aspectRatio: ratio }]}>
                                                 {src ? (
                                                     <Image
                                                         source={src}
-                                                        style={[
-                                                            styles.galleryImg,
-                                                            { aspectRatio: ratio },
-                                                        ]}
+                                                        style={StyleSheet.absoluteFill}
                                                         resizeMode="contain"
                                                         accessibilityLabel={pickLocalizedText(
                                                             language,

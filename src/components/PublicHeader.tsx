@@ -19,7 +19,8 @@ interface PublicHeaderProps {
 
 export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderProps) {
     const { width } = useWindowDimensions();
-    const isDesktop = width >= 960;
+    const isDesktop = width >= 1100;
+    const isCompactDesktop = width >= 1100 && width < 1280;
     const { session, role, signOut } = useAuth();
     const { logoUrl } = useAtelierSettings();
     const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
@@ -69,7 +70,7 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
 
     return (
         <View style={styles.headerWrapper}>
-            <View style={styles.container}>
+            <View style={[styles.container, isCompactDesktop && styles.containerCompact]}>
                 {/* Brand / Logo */}
                 <TouchableOpacity
                     style={styles.brandContainer}
@@ -85,7 +86,7 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
                         onError={() => {
                             if (logoUrl) setFailedLogoUrl(logoUrl);
                         }}
-                        style={styles.logoImage}
+                        style={[styles.logoImage, isCompactDesktop && styles.logoImageCompact]}
                         resizeMode="contain"
                     />
                     <Text style={styles.brandSubtitle}>ATELIER DE AUTOR</Text>
@@ -93,8 +94,8 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
 
                 {/* Desktop Navigation Links */}
                 {isDesktop ? (
-                    <View style={styles.desktopNav}>
-                        <View style={styles.linksRow}>
+                    <View style={[styles.desktopNav, isCompactDesktop && styles.desktopNavCompact]}>
+                        <View style={[styles.linksRow, isCompactDesktop && styles.linksRowCompact]}>
                             {navItems.map((item) => {
                                 const isActive = currentRoute === item.key;
                                 return (
@@ -105,8 +106,10 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
                                         activeOpacity={0.7}
                                     >
                                         <Text
+                                            numberOfLines={1}
                                             style={[
                                                 styles.navLinkText,
+                                                isCompactDesktop && styles.navLinkTextCompact,
                                                 isActive && styles.navLinkTextActive,
                                             ]}
                                         >
@@ -119,15 +122,18 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
                         </View>
 
                         {/* Auth actions in Header */}
-                        <View style={styles.desktopAuthActions}>
+                        <View style={[styles.desktopAuthActions, isCompactDesktop && styles.desktopAuthActionsCompact]}>
                             {session ? (
                                 <>
                                     <TouchableOpacity
-                                        style={styles.atelierButton}
+                                        style={[styles.atelierButton, isCompactDesktop && styles.atelierButtonCompact]}
                                         onPress={handleAuthAction}
                                         activeOpacity={0.85}
                                     >
-                                        <Text style={styles.atelierButtonText}>
+                                        <Text
+                                            numberOfLines={1}
+                                            style={[styles.atelierButtonText, isCompactDesktop && styles.atelierButtonTextCompact]}
+                                        >
                                             {role === 'admin'
                                                 ? 'PANEL ADMIN'
                                                 : role === 'designer'
@@ -142,7 +148,7 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
                                             activeOpacity={0.85}
                                             accessibilityLabel="Abrir configuración del atelier"
                                         >
-                                            <Text style={styles.settingsShortcutBtnText}>⚙ Config</Text>
+                                            <Text numberOfLines={1} style={styles.settingsShortcutBtnText}>⚙ Config</Text>
                                         </TouchableOpacity>
                                     )}
                                     <TouchableOpacity
@@ -150,24 +156,34 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
                                         onPress={() => signOut()}
                                         activeOpacity={0.7}
                                     >
-                                        <Text style={styles.logoutButtonText}>Salir</Text>
+                                        <Text numberOfLines={1} style={styles.logoutButtonText}>Salir</Text>
                                     </TouchableOpacity>
                                 </>
                             ) : (
                                 <>
                                     <TouchableOpacity
-                                        style={styles.registerTextBtn}
+                                        style={[styles.registerTextBtn, isCompactDesktop && styles.registerTextBtnCompact]}
                                         onPress={() => handleNavigate('/(auth)/register')}
                                         activeOpacity={0.8}
                                     >
-                                        <Text style={styles.registerTextBtnLabel}>CREAR CUENTA</Text>
+                                        <Text
+                                            numberOfLines={1}
+                                            style={[styles.registerTextBtnLabel, isCompactDesktop && styles.registerTextBtnLabelCompact]}
+                                        >
+                                            CREAR CUENTA
+                                        </Text>
                                     </TouchableOpacity>
                                     <TouchableOpacity
-                                        style={styles.atelierButton}
+                                        style={[styles.atelierButton, isCompactDesktop && styles.atelierButtonCompact]}
                                         onPress={() => handleNavigate('/(auth)/login')}
                                         activeOpacity={0.85}
                                     >
-                                        <Text style={styles.atelierButtonText}>ACCESO AL ATELIER</Text>
+                                        <Text
+                                            numberOfLines={1}
+                                            style={[styles.atelierButtonText, isCompactDesktop && styles.atelierButtonTextCompact]}
+                                        >
+                                            ACCESO AL ATELIER
+                                        </Text>
                                     </TouchableOpacity>
                                 </>
                             )}
@@ -300,13 +316,23 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         paddingHorizontal: 24,
         paddingVertical: 14,
+        gap: 16,
+    },
+    containerCompact: {
+        paddingHorizontal: 16,
+        gap: 10,
     },
     brandContainer: {
         alignItems: 'flex-start',
+        flexShrink: 0,
     },
     logoImage: {
-        width: 155,
-        height: 38,
+        width: 150,
+        height: 36,
+    },
+    logoImageCompact: {
+        width: 130,
+        height: 32,
     },
     brandSubtitle: {
         color: colors.champagneGold,
@@ -320,12 +346,19 @@ const styles = StyleSheet.create({
     desktopNav: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 32,
+        gap: 20,
+        flexShrink: 1,
+    },
+    desktopNavCompact: {
+        gap: 12,
     },
     linksRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 24,
+        gap: 18,
+    },
+    linksRowCompact: {
+        gap: 11,
     },
     navLink: {
         paddingVertical: 8,
@@ -335,10 +368,14 @@ const styles = StyleSheet.create({
     navLinkActive: {},
     navLinkText: {
         color: '#D4C8B8',
-        fontSize: 13.5,
-        letterSpacing: 0.8,
+        fontSize: 13,
+        letterSpacing: 0.6,
         fontWeight: '500',
         fontFamily: typography.sans,
+    },
+    navLinkTextCompact: {
+        fontSize: 12.2,
+        letterSpacing: 0.3,
     },
     navLinkTextActive: {
         color: '#FFFFFF',
@@ -356,35 +393,55 @@ const styles = StyleSheet.create({
     desktopAuthActions: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 16,
-        marginLeft: 12,
+        gap: 12,
+        marginLeft: 6,
         borderLeftWidth: 1,
         borderLeftColor: 'rgba(167, 131, 80, 0.3)',
-        paddingLeft: 20,
+        paddingLeft: 16,
+        flexShrink: 0,
+    },
+    desktopAuthActionsCompact: {
+        gap: 8,
+        marginLeft: 2,
+        paddingLeft: 12,
     },
     registerTextBtn: {
         paddingVertical: 8,
-        paddingHorizontal: 12,
+        paddingHorizontal: 10,
+    },
+    registerTextBtnCompact: {
+        paddingHorizontal: 6,
     },
     registerTextBtnLabel: {
         color: '#D4C8B8',
-        fontSize: 11.5,
-        letterSpacing: 1.5,
+        fontSize: 11,
+        letterSpacing: 1.3,
         fontWeight: '600',
         fontFamily: typography.sans,
+    },
+    registerTextBtnLabelCompact: {
+        fontSize: 10.5,
+        letterSpacing: 0.8,
     },
     atelierButton: {
         backgroundColor: colors.champagneGold,
         paddingVertical: 8,
-        paddingHorizontal: 16,
+        paddingHorizontal: 14,
         borderRadius: 4,
+    },
+    atelierButtonCompact: {
+        paddingHorizontal: 11,
     },
     atelierButtonText: {
         color: '#171411',
         fontSize: 11,
-        letterSpacing: 1.5,
+        letterSpacing: 1.3,
         fontWeight: '700',
         fontFamily: typography.sans,
+    },
+    atelierButtonTextCompact: {
+        fontSize: 10.5,
+        letterSpacing: 0.9,
     },
     settingsShortcutBtn: {
         borderWidth: 1,
