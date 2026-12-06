@@ -17,12 +17,16 @@ export interface LandingTranslations {
         design: string;
         creation: string;
         exclusivity: string;
+        journal: string;
         services: string;
         contact: string;
     };
     hero: {
         headline: string;
         description: string;
+        journalKicker: string;
+        journalTitle: string;
+        journalCta: string;
         specialty1: string;
         specialty2: string;
         specialty3: string;
@@ -148,12 +152,16 @@ export const LANDING_TRANSLATIONS: Record<SupportedLandingLanguage, LandingTrans
             design: 'Diseño',
             creation: 'Creación',
             exclusivity: 'Exclusividad',
+            journal: 'Journal',
             services: 'Servicios',
             contact: 'Contacto',
         },
         hero: {
             headline: 'La creatividad\ndetrás de cada creación.',
             description: 'Un espacio digital para diseñar, crear y acompañar cada prenda con la esencia y el sello de By Katherine Carroll.',
+            journalKicker: 'EL JOURNAL · RUNWAY 7 NYFW FEB 2027',
+            journalTitle: 'Barranquilla llega a Nueva York — Crónica, pasarela y prensa',
+            journalCta: 'EXPLORAR →',
             specialty1: 'Alta Costura y\nVestidos de Ocasión',
             specialty2: 'Diseño Exclusivo\nMujer y Niña',
             specialty3: 'Detalles de Autor &\nTextiles Finos',
@@ -277,12 +285,16 @@ export const LANDING_TRANSLATIONS: Record<SupportedLandingLanguage, LandingTrans
             design: 'Design',
             creation: 'Creation',
             exclusivity: 'Exclusivity',
+            journal: 'Journal',
             services: 'Services',
             contact: 'Contact',
         },
         hero: {
             headline: 'The creativity\nbehind each creation.',
             description: 'A curated digital space to design, craft, and celebrate every garment with the essence and signature of By Katherine Carroll.',
+            journalKicker: 'THE JOURNAL · RUNWAY 7 NYFW FEB 2027',
+            journalTitle: 'Barranquilla Arrives in New York — Runway, Editorial & Press',
+            journalCta: 'EXPLORE →',
             specialty1: 'Haute Couture &\nOccasion Gowns',
             specialty2: 'Bespoke Design for\nWomen & Girls',
             specialty3: 'Signature Craft &\nFine Textiles',
