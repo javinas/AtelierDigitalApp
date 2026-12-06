@@ -177,11 +177,13 @@ function EventDetailContent() {
                                         aspectRatio: getEditorialImageAspectRatio(
                                             event.hero_image_path,
                                         ),
+                                        position: 'relative',
+                                        overflow: 'hidden',
                                     }}
                                 >
                                     <Image
                                         source={resolveEditorialImageSource(event.hero_image_path)!}
-                                        style={StyleSheet.absoluteFill}
+                                        style={{ width: '100%', height: '100%' }}
                                         resizeMode="contain"
                                         accessibilityLabel={pickLocalizedText(
                                             language,
@@ -297,10 +299,6 @@ function EventDetailContent() {
                             <View style={styles.galleryGrid}>
                                 {event.gallery.map((item, idx) => {
                                     const src = resolveEditorialImageSource(item.image_path);
-                                    const ratio = getEditorialImageAspectRatio(
-                                        item.image_path,
-                                        item.aspect_ratio,
-                                    );
                                     return (
                                         <TouchableOpacity
                                             key={item.id}
@@ -314,11 +312,21 @@ function EventDetailContent() {
                                             }}
                                             activeOpacity={0.9}
                                         >
-                                            <View style={[styles.galleryFrame, { aspectRatio: ratio }]}>
+                                            <View
+                                                style={[
+                                                    styles.galleryFrame,
+                                                    {
+                                                        width: '100%',
+                                                        height: 380,
+                                                        position: 'relative',
+                                                        overflow: 'hidden',
+                                                    },
+                                                ]}
+                                            >
                                                 {src ? (
                                                     <Image
                                                         source={src}
-                                                        style={StyleSheet.absoluteFill}
+                                                        style={{ width: '100%', height: '100%' }}
                                                         resizeMode="contain"
                                                         accessibilityLabel={pickLocalizedText(
                                                             language,
