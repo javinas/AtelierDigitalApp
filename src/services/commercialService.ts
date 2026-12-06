@@ -7,6 +7,7 @@
 // ==============================================================================
 
 import { supabase } from '../supabase';
+import { generateNextDocumentNumber } from './documentNumberService';
 import {
     computeQuoteCalculation,
     parseOptionalQuotePositiveInt,
@@ -1350,9 +1351,14 @@ export async function createQuote(
     const client = options?.dbClient || supabase;
 
     try {
-        const year = new Date().getFullYear();
-        const randCode = Math.floor(1000 + Math.random() * 9000);
-        const quoteNumber = `COT-${year}-${randCode}`;
+        const numberResult = await generateNextDocumentNumber('quote', { dbClient: client });
+        if (numberResult.error || !numberResult.documentNumber) {
+            return {
+                data: null,
+                error: numberResult.error || 'No se pudo generar el número de cotización.',
+            };
+        }
+        const quoteNumber = numberResult.documentNumber;
 
         const validProposalId = isValidUuid(dto.proposal_id) ? dto.proposal_id! : null;
         const validClientIdSnapshot = isValidUuid(dto.client_id_snapshot) ? dto.client_id_snapshot! : null;
@@ -1653,7 +1659,8 @@ export async function fetchProjectByCreation(
 
 export async function createDirectProject(
     creationId: string,
-    dto?: Partial<CreateProjectDTO>
+    dto?: Partial<CreateProjectDTO>,
+    options?: { dbClient?: any }
 ): Promise<{ data: CommercialProject | null; error: string | null }> {
     if (!isValidUuid(creationId)) {
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
@@ -1662,8 +1669,10 @@ export async function createDirectProject(
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
     }
 
+    const client = options?.dbClient || supabase;
+
     try {
-        const { data: existing } = await supabase
+        const { data: existing } = await client
             .from('atelier_projects')
             .select('id')
             .eq('creation_id', creationId)
@@ -1673,11 +1682,16 @@ export async function createDirectProject(
             return { data: null, error: 'Esta Creación ya tiene un Proyecto de Confección en curso.' };
         }
 
-        const year = new Date().getFullYear();
-        const randCode = Math.floor(1000 + Math.random() * 9000);
-        const projectCode = `PRJ-${year}-${randCode}`;
+        const numberResult = await generateNextDocumentNumber('project', { dbClient: client });
+        if (numberResult.error || !numberResult.documentNumber) {
+            return {
+                data: null,
+                error: numberResult.error || 'No se pudo generar el número de proyecto.',
+            };
+        }
+        const projectCode = numberResult.documentNumber;
 
-        let { data, error } = await supabase
+        let { data, error } = await client
             .from('atelier_projects')
             .insert({
                 creation_id: creationId,
@@ -1694,7 +1708,7 @@ export async function createDirectProject(
 
         if (error) {
             if (error.code === 'PGRST205') {
-                const fallback = await supabase
+                const fallback = await client
                     .from('commercial_projects')
                     .insert({
                         creation_id: creationId,
@@ -1728,14 +1742,17 @@ export async function createDirectProject(
 export async function createProjectFromQuote(
     creationId: string,
     quoteId: string,
-    dto?: Partial<CreateProjectDTO>
+    dto?: Partial<CreateProjectDTO>,
+    options?: { dbClient?: any }
 ): Promise<{ data: CommercialProject | null; error: string | null }> {
     if (!isValidUuid(creationId) || !isValidUuid(quoteId)) {
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
     }
 
+    const client = options?.dbClient || supabase;
+
     try {
-        const { data: existing } = await supabase
+        const { data: existing } = await client
             .from('atelier_projects')
             .select('id')
             .eq('quote_id', quoteId)
@@ -1745,11 +1762,16 @@ export async function createProjectFromQuote(
             return { data: null, error: 'Esta cotización ya fue convertida previamente en Proyecto de Confección.' };
         }
 
-        const year = new Date().getFullYear();
-        const randCode = Math.floor(1000 + Math.random() * 9000);
-        const projectCode = `PRJ-${year}-${randCode}`;
+        const numberResult = await generateNextDocumentNumber('project', { dbClient: client });
+        if (numberResult.error || !numberResult.documentNumber) {
+            return {
+                data: null,
+                error: numberResult.error || 'No se pudo generar el número de proyecto.',
+            };
+        }
+        const projectCode = numberResult.documentNumber;
 
-        let { data, error } = await supabase
+        let { data, error } = await client
             .from('atelier_projects')
             .insert({
                 creation_id: creationId,
@@ -1766,7 +1788,7 @@ export async function createProjectFromQuote(
 
         if (error) {
             if (error.code === 'PGRST205') {
-                const fallbackRes = await supabase
+                const fallbackRes = await client
                     .from('commercial_projects')
                     .insert({
                         creation_id: creationId,
@@ -1792,7 +1814,7 @@ export async function createProjectFromQuote(
         }
 
         // Actualizar cotización a 'accepted'
-        await supabase
+        await client
             .from('commercial_quotes')
             .update({ status: 'accepted' })
             .eq('id', quoteId);

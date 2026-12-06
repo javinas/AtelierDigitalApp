@@ -6,7 +6,7 @@
 // fecha efectiva local, soporte de acta firmada y sellado inmutable en M03/M06.
 // ==============================================================================
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Modal,
@@ -27,6 +27,11 @@ import {
     generateFittingIdempotencyKey,
     getLocalIsoDate,
 } from '../../services/fittingService';
+import { useAtelierSettings } from '../../context/AtelierSettingsContext';
+import {
+    buildInitialDeliveryChecklistState,
+    getActiveDeliveryChecklistItems,
+} from '../../utils/stage2bConfig';
 import { fittingStyles as styles } from './fittingStyles';
 
 export interface DeliveryCeremonyModalProps {
@@ -54,27 +59,40 @@ export const DeliveryCeremonyModal: React.FC<DeliveryCeremonyModalProps> = ({
     onClose,
     onDelivered,
 }) => {
+    const { settings } = useAtelierSettings();
+    const activeChecklistItems = useMemo(
+        () => getActiveDeliveryChecklistItems(settings?.delivery_checklist_template),
+        [settings?.delivery_checklist_template],
+    );
+
     const [localDate, setLocalDate] = useState(getLocalIsoDate());
     const [deliveryNotes, setDeliveryNotes] = useState('');
     const [actaFileUri, setActaFileUri] = useState<string | null>(null);
     const [actaFileName, setActaFileName] = useState<string | null>(null);
 
-    // Checklist interactivo ceremonial
-    const [checklist, setChecklist] = useState<FittingDeliveryChecklist>({
-        calce_general: true,
-        ruedo_bastilla: true,
-        cremallera_botones: true,
-        limpieza_planchado: true,
-        empaque_perchas: true,
-        accesorios_entregados: true,
-        client_satisfaction_confirmed: true,
-    });
+    // Checklist interactivo ceremonial (plantilla activa desde Configuración + compuerta fija obligatoria)
+    const checklistTemplateSignature = visible
+        ? `${session.id}|${activeChecklistItems.map((item) => item.key).join(',')}`
+        : 'closed';
+    const [lastChecklistSignature, setLastChecklistSignature] = useState<string>(
+        checklistTemplateSignature,
+    );
+    const [checklist, setChecklist] = useState<FittingDeliveryChecklist>(() =>
+        buildInitialDeliveryChecklistState(activeChecklistItems),
+    );
+
+    if (visible && lastChecklistSignature !== checklistTemplateSignature) {
+        setLastChecklistSignature(checklistTemplateSignature);
+        setChecklist(buildInitialDeliveryChecklistState(activeChecklistItems));
+    } else if (!visible && lastChecklistSignature !== 'closed') {
+        setLastChecklistSignature('closed');
+    }
 
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [isConcurrencyConflict, setIsConcurrencyConflict] = useState(false);
 
-    const toggleChecklistItem = (key: keyof FittingDeliveryChecklist) => {
+    const toggleChecklistItem = (key: string) => {
         setChecklist((prev) => ({
             ...prev,
             [key]: !prev[key],
@@ -120,12 +138,19 @@ export const DeliveryCeremonyModal: React.FC<DeliveryCeremonyModalProps> = ({
         setIsConcurrencyConflict(false);
 
         try {
+            const deliveryChecklistPayload: FittingDeliveryChecklist = {
+                client_satisfaction_confirmed: Boolean(checklist.client_satisfaction_confirmed),
+            };
+            for (const item of activeChecklistItems) {
+                deliveryChecklistPayload[item.key] = Boolean(checklist[item.key]);
+            }
+
             const res = await confirmCreationDelivery({
                 sessionId: session.id,
                 expectedRowVersion: session.row_version,
                 idempotencyKey: generateFittingIdempotencyKey('delivery'),
                 deliveryNotes: deliveryNotes.trim() || null,
-                deliveryChecklist: checklist,
+                deliveryChecklist: deliveryChecklistPayload,
                 localDate: localDate.trim() || getLocalIsoDate(),
                 creationId: session.creation_id,
                 actaFileUri,
@@ -238,83 +263,29 @@ export const DeliveryCeremonyModal: React.FC<DeliveryCeremonyModalProps> = ({
                         <View style={styles.formGroup}>
                             <Text style={styles.formLabel}>Lista de Verificación de Entrega:</Text>
 
-                            <TouchableOpacity
-                                style={styles.checklistRow}
-                                onPress={() => toggleChecklistItem('calce_general')}
-                                activeOpacity={0.8}
-                            >
-                                <View style={[styles.checkbox, checklist.calce_general && styles.checkboxChecked]}>
-                                    {checklist.calce_general && <Text style={styles.checkboxCheckText}>✓</Text>}
-                                </View>
-                                <Text style={styles.checklistLabel}>
-                                    Calce & postura anatómica impecable comprobada en prueba final.
-                                </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={styles.checklistRow}
-                                onPress={() => toggleChecklistItem('ruedo_bastilla')}
-                                activeOpacity={0.8}
-                            >
-                                <View style={[styles.checkbox, checklist.ruedo_bastilla && styles.checkboxChecked]}>
-                                    {checklist.ruedo_bastilla && <Text style={styles.checkboxCheckText}>✓</Text>}
-                                </View>
-                                <Text style={styles.checklistLabel}>
-                                    Bastilla y largo de ruedo nivelados con el calzado de ocasión.
-                                </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={styles.checklistRow}
-                                onPress={() => toggleChecklistItem('cremallera_botones')}
-                                activeOpacity={0.8}
-                            >
-                                <View style={[styles.checkbox, checklist.cremallera_botones && styles.checkboxChecked]}>
-                                    {checklist.cremallera_botones && <Text style={styles.checkboxCheckText}>✓</Text>}
-                                </View>
-                                <Text style={styles.checklistLabel}>
-                                    Cierres, corchetes, botonadura y ojales verificados en postura.
-                                </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={styles.checklistRow}
-                                onPress={() => toggleChecklistItem('limpieza_planchado')}
-                                activeOpacity={0.8}
-                            >
-                                <View style={[styles.checkbox, checklist.limpieza_planchado && styles.checkboxChecked]}>
-                                    {checklist.limpieza_planchado && <Text style={styles.checkboxCheckText}>✓</Text>}
-                                </View>
-                                <Text style={styles.checklistLabel}>
-                                    Planchado sastre de alta costura y limpieza textil completada.
-                                </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={styles.checklistRow}
-                                onPress={() => toggleChecklistItem('empaque_perchas')}
-                                activeOpacity={0.8}
-                            >
-                                <View style={[styles.checkbox, checklist.empaque_perchas && styles.checkboxChecked]}>
-                                    {checklist.empaque_perchas && <Text style={styles.checkboxCheckText}>✓</Text>}
-                                </View>
-                                <Text style={styles.checklistLabel}>
-                                    Empaque de autor, percha de madera y porta-trajes de protección.
-                                </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={styles.checklistRow}
-                                onPress={() => toggleChecklistItem('accesorios_entregados')}
-                                activeOpacity={0.8}
-                            >
-                                <View style={[styles.checkbox, checklist.accesorios_entregados && styles.checkboxChecked]}>
-                                    {checklist.accesorios_entregados && <Text style={styles.checkboxCheckText}>✓</Text>}
-                                </View>
-                                <Text style={styles.checklistLabel}>
-                                    Accesorios de autor incluidos (velo, cinturón, estuche o lazo).
-                                </Text>
-                            </TouchableOpacity>
+                            {activeChecklistItems.map((item) => {
+                                const isChecked = Boolean(checklist[item.key]);
+                                return (
+                                    <TouchableOpacity
+                                        key={item.key}
+                                        style={styles.checklistRow}
+                                        onPress={() => toggleChecklistItem(item.key)}
+                                        activeOpacity={0.8}
+                                    >
+                                        <View
+                                            style={[
+                                                styles.checkbox,
+                                                isChecked && styles.checkboxChecked,
+                                            ]}
+                                        >
+                                            {isChecked && (
+                                                <Text style={styles.checkboxCheckText}>✓</Text>
+                                            )}
+                                        </View>
+                                        <Text style={styles.checklistLabel}>{item.label}</Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
 
                             <TouchableOpacity
                                 style={[styles.checklistRow, { borderBottomWidth: 0, marginTop: 4 }]}

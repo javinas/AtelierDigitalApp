@@ -146,6 +146,74 @@ export const NEW_STAGE1_ATELIER_SETTINGS_COLUMNS = [
     'default_payment_instructions',
 ] as const;
 
+// Etapa 2B (C2 + C3): prefijos de numeración y plantilla editable del checklist M06
+export const DOCUMENT_PREFIX_REGEX = /^[A-Z0-9]{2,10}$/;
+export const DEFAULT_QUOTE_NUMBER_PREFIX = 'COT';
+export const DEFAULT_PROJECT_NUMBER_PREFIX = 'PRJ';
+export const DELIVERY_CHECKLIST_MAX_ITEMS = 15;
+export const DELIVERY_CHECKLIST_KEY_REGEX = /^[a-z][a-z0-9_]{1,49}$/;
+export const RESERVED_DELIVERY_CHECKLIST_KEYS = [
+    'client_satisfaction_confirmed',
+    'notes',
+] as const;
+
+export interface DeliveryChecklistTemplateItem {
+    key: string;
+    label: string;
+    active: boolean;
+    sort_order: number;
+}
+
+export const DEFAULT_DELIVERY_CHECKLIST_TEMPLATE: readonly DeliveryChecklistTemplateItem[] = [
+    {
+        key: 'calce_general',
+        label: 'Calce & postura anatómica impecable comprobada en prueba final.',
+        active: true,
+        sort_order: 1,
+    },
+    {
+        key: 'ruedo_bastilla',
+        label: 'Bastilla y largo de ruedo nivelados con el calzado de ocasión.',
+        active: true,
+        sort_order: 2,
+    },
+    {
+        key: 'cremallera_botones',
+        label: 'Cierres, corchetes, botonadura y ojales verificados en postura.',
+        active: true,
+        sort_order: 3,
+    },
+    {
+        key: 'limpieza_planchado',
+        label: 'Planchado sastre de alta costura y limpieza textil completada.',
+        active: true,
+        sort_order: 4,
+    },
+    {
+        key: 'empaque_perchas',
+        label: 'Empaque de autor, percha de madera y porta-trajes de protección.',
+        active: true,
+        sort_order: 5,
+    },
+    {
+        key: 'accesorios_entregados',
+        label: 'Accesorios de autor incluidos (velo, cinturón, estuche o lazo).',
+        active: true,
+        sort_order: 6,
+    },
+];
+
+export const NEW_STAGE2B_ATELIER_SETTINGS_COLUMNS = [
+    'quote_number_prefix',
+    'project_number_prefix',
+    'delivery_checklist_template',
+] as const;
+
+export const STAGE2_ALL_ATELIER_SETTINGS_COLUMNS = [
+    ...ALL_ATELIER_SETTINGS_COLUMNS,
+    ...NEW_STAGE2B_ATELIER_SETTINGS_COLUMNS,
+] as const;
+
 /**
  * Proyección pública segura (16 columnas) accesible a landing (anon) y portal (client).
  * Decisión D2: expone exclusivamente city y country (nunca address).
@@ -171,7 +239,8 @@ export interface PublicAtelierSettings {
 }
 
 /**
- * Configuración completa del Atelier (27 columnas) accesible únicamente a admin y designer.
+ * Configuración completa del Atelier (27 columnas Etapa 1 + 3 privadas Etapa 2B = 30)
+ * accesible únicamente a admin y designer.
  */
 export interface AtelierSettings extends PublicAtelierSettings {
     id: number;
@@ -183,6 +252,9 @@ export interface AtelierSettings extends PublicAtelierSettings {
     default_delivery_days: number;
     default_quote_terms: string;
     default_payment_instructions: string;
+    quote_number_prefix: string;
+    project_number_prefix: string;
+    delivery_checklist_template: DeliveryChecklistTemplateItem[];
     updated_at?: string;
     updated_by?: string | null;
 }
