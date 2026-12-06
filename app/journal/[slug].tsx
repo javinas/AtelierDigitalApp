@@ -203,11 +203,13 @@ function ArticleDetailContent() {
                                     aspectRatio: getEditorialImageAspectRatio(
                                         post.cover_image_path,
                                     ),
+                                    position: 'relative',
+                                    overflow: 'hidden',
                                 }}
                             >
                                 <Image
                                     source={coverSrc}
-                                    style={StyleSheet.absoluteFill}
+                                    style={{ width: '100%', height: '100%' }}
                                     resizeMode="contain"
                                     accessibilityLabel={pickLocalizedText(
                                         language,
@@ -276,17 +278,16 @@ function ArticleDetailContent() {
                                                 style={[
                                                     styles.galleryFrame,
                                                     {
-                                                        aspectRatio:
-                                                            getEditorialImageAspectRatio(
-                                                                item.image_path,
-                                                                item.aspect_ratio,
-                                                            ),
+                                                        width: '100%',
+                                                        height: 360,
+                                                        position: 'relative',
+                                                        overflow: 'hidden',
                                                     },
                                                 ]}
                                             >
                                                 <Image
                                                     source={src}
-                                                    style={StyleSheet.absoluteFill}
+                                                    style={{ width: '100%', height: '100%' }}
                                                     resizeMode="contain"
                                                     accessibilityLabel={pickLocalizedText(
                                                         language,

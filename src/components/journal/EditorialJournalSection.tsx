@@ -173,7 +173,7 @@ export function EditorialJournalSection({
                                 {heroImgSource ? (
                                     <Image
                                         source={heroImgSource}
-                                        style={StyleSheet.absoluteFill}
+                                        style={styles.heroImage}
                                         resizeMode="contain"
                                         accessibilityLabel={pickLocalizedText(
                                             lang,
@@ -346,10 +346,6 @@ export function EditorialJournalSection({
                         <View style={[styles.galleryGrid, isDesktop && styles.galleryGridDesktop]}>
                             {featuredEvent.gallery.map((item, idx) => {
                                 const src = resolveEditorialImageSource(item.image_path);
-                                const ratio = getEditorialImageAspectRatio(
-                                    item.image_path,
-                                    item.aspect_ratio,
-                                );
                                 const isLead = idx === 0;
                                 const caption = pickLocalizedText(
                                     lang,
@@ -373,11 +369,11 @@ export function EditorialJournalSection({
                                         activeOpacity={0.9}
                                         accessibilityLabel={alt}
                                     >
-                                        <View style={[styles.galleryImageStage, { aspectRatio: ratio }]}>
+                                        <View style={styles.galleryImageStage}>
                                             {src ? (
                                                 <Image
                                                     source={src}
-                                                    style={StyleSheet.absoluteFill}
+                                                    style={styles.galleryImage}
                                                     resizeMode="contain"
                                                     accessibilityLabel={alt}
                                                 />
@@ -710,6 +706,7 @@ const styles = StyleSheet.create({
     heroFrame: {
         width: '100%',
         maxWidth: 340,
+        position: 'relative',
         borderRadius: 4,
         overflow: 'hidden',
         borderWidth: 1,
@@ -718,6 +715,7 @@ const styles = StyleSheet.create({
     },
     heroImage: {
         width: '100%',
+        height: '100%',
     },
     zoomHintPill: {
         paddingHorizontal: 12,
@@ -943,20 +941,24 @@ const styles = StyleSheet.create({
         width: '48%',
     },
     galleryCardLeadDesktop: {
-        width: '30%',
+        width: '23.4%',
     },
     galleryCardRegularDesktop: {
-        width: '21.5%',
+        width: '23.4%',
     },
     galleryImageStage: {
+        width: '100%',
+        height: 380,
         backgroundColor: '#171411',
         padding: 10,
+        position: 'relative',
+        overflow: 'hidden',
         alignItems: 'center',
         justifyContent: 'center',
     },
     galleryImage: {
         width: '100%',
-        maxHeight: 360,
+        height: '100%',
     },
     galleryCaptionBox: {
         padding: 12,
