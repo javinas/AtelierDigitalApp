@@ -399,7 +399,7 @@ export interface QuoteCalculation {
     tax_percentage: number;           // Configurable: 19% IVA o 0% si aplica exclusión
     tax_amount: number;
     total: number;
-    suggested_advance_percentage: number;  // 50% canónico de alta costura
+    suggested_advance_percentage: number;  // Configurable (0 a 100%; ej. 50% o 0% sin anticipo)
     suggested_advance_amount: number;
 }
 
@@ -416,7 +416,9 @@ export interface CommercialQuote {
     client_id_snapshot?: string | null;
     creation_name_snapshot: string;
     valid_until: string;              // Fecha límite de vigencia
+    estimated_delivery_days?: number | null; // Plazo estimado congelado en la cotización
     terms_and_conditions?: string | null; // Términos de entrega, pruebas y pago
+    payment_instructions?: string | null; // Instrucciones de pago congeladas para A4
     notes?: string | null;
     accepted_at?: string | null;
     rejected_at?: string | null;
@@ -434,14 +436,18 @@ export interface CreateQuoteDTO {
     client_id_snapshot?: string | null;
     creation_name_snapshot: string;
     valid_until: string;
+    estimated_delivery_days?: number | null;
     terms_and_conditions?: string | null;
+    payment_instructions?: string | null;
     notes?: string | null;
 }
 
 export interface UpdateQuoteDTO {
     status?: QuoteStatus;
     valid_until?: string;
+    estimated_delivery_days?: number | null;
     terms_and_conditions?: string | null;
+    payment_instructions?: string | null;
     notes?: string | null;
 }
 

@@ -295,7 +295,11 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
 
                                 <Text style={styles.materialMetaText}>
                                     Emitida: {new Date(quote.created_at).toLocaleDateString('es-CO')} · Vence:{' '}
-                                    {new Date(quote.valid_until).toLocaleDateString('es-CO')} · Destinataria:{' '}
+                                    {new Date(quote.valid_until).toLocaleDateString('es-CO')}
+                                    {quote.estimated_delivery_days
+                                        ? ` · Entrega est.: ${quote.estimated_delivery_days} días`
+                                        : ''}
+                                    {' · Destinataria: '}
                                     {quote.client_name_snapshot}
                                 </Text>
 
@@ -304,7 +308,7 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
                                         Telas: {formatQuotePrice(quote.calculation.materials_subtotal || 0, quote.currency)} · Confección: {formatQuotePrice(quote.calculation.labor_subtotal || 0, quote.currency)}
                                     </Text>
                                     <Text style={{ fontSize: 12, fontWeight: '700', color: '#8A6A4A' }}>
-                                        Anticipo 50%: {formatQuotePrice(quote.calculation.suggested_advance_amount || 0, quote.currency)}
+                                        Anticipo {quote.calculation.suggested_advance_percentage}%: {formatQuotePrice(quote.calculation.suggested_advance_amount || 0, quote.currency)}
                                     </Text>
                                 </View>
 

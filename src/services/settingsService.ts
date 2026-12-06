@@ -20,6 +20,9 @@ import {
     ALLOWED_SETTING_SEPARATORS,
     ALLOWED_SETTING_TIMEZONES,
     AtelierSettings,
+    DEFAULT_PROJECT_NUMBER_PREFIX,
+    DEFAULT_QUOTE_NUMBER_PREFIX,
+    DeliveryChecklistTemplateItem,
     LEGACY_ATELIER_SETTINGS_COLUMNS,
     PublicAtelierSettings,
     PUBLIC_ATELIER_SETTINGS_COLUMNS,
@@ -29,11 +32,21 @@ import {
     SettingLanguage,
     SettingSeparator,
     SettingTimezone,
+    STAGE2_ALL_ATELIER_SETTINGS_COLUMNS,
 } from '../types/settings';
 import { isSafeBrandStoragePath, normalizeInstagramHandle } from '../utils/atelierFormatters';
+import {
+    areChecklistTemplatesEqual,
+    cloneDefaultDeliveryChecklistTemplate,
+    isValidDocumentPrefix,
+    normalizeDeliveryChecklistTemplate,
+    resolveSafeDocumentPrefix,
+    validateDeliveryChecklistTemplate,
+} from '../utils/stage2bConfig';
 
 export type {
     AtelierSettings,
+    DeliveryChecklistTemplateItem,
     PublicAtelierSettings,
     SettingCurrency,
     SettingDateFormat,
@@ -78,6 +91,9 @@ export const DEFAULT_ATELIER_SETTINGS: AtelierSettings = {
     default_delivery_days: 30,
     default_quote_terms: DEFAULT_QUOTE_TERMS_TEXT,
     default_payment_instructions: '',
+    quote_number_prefix: DEFAULT_QUOTE_NUMBER_PREFIX,
+    project_number_prefix: DEFAULT_PROJECT_NUMBER_PREFIX,
+    delivery_checklist_template: cloneDefaultDeliveryChecklistTemplate(),
 };
 
 export interface SettingsServiceOptions {
@@ -193,7 +209,10 @@ export function mergeAtelierSettingsWithDefaults(
     raw: Record<string, unknown> | null | undefined,
 ): AtelierSettings {
     if (!raw || typeof raw !== 'object') {
-        return { ...DEFAULT_ATELIER_SETTINGS };
+        return {
+            ...DEFAULT_ATELIER_SETTINGS,
+            delivery_checklist_template: cloneDefaultDeliveryChecklistTemplate(),
+        };
     }
     const pub = sanitizePublicAtelierSettings(raw);
     return {
@@ -229,6 +248,17 @@ export function mergeAtelierSettingsWithDefaults(
             typeof raw.default_payment_instructions === 'string'
                 ? raw.default_payment_instructions
                 : DEFAULT_ATELIER_SETTINGS.default_payment_instructions,
+        quote_number_prefix: resolveSafeDocumentPrefix(
+            typeof raw.quote_number_prefix === 'string' ? raw.quote_number_prefix : null,
+            DEFAULT_QUOTE_NUMBER_PREFIX,
+        ),
+        project_number_prefix: resolveSafeDocumentPrefix(
+            typeof raw.project_number_prefix === 'string' ? raw.project_number_prefix : null,
+            DEFAULT_PROJECT_NUMBER_PREFIX,
+        ),
+        delivery_checklist_template: normalizeDeliveryChecklistTemplate(
+            raw.delivery_checklist_template,
+        ),
         updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
         updated_by:
             typeof raw.updated_by === 'string' || raw.updated_by === null
@@ -315,22 +345,39 @@ export async function fetchAtelierSettings(
 }> {
     const client = options?.dbClient || supabase;
     try {
-        const fullSelect = ALL_ATELIER_SETTINGS_COLUMNS.join(', ');
+        const fullStage2Select = STAGE2_ALL_ATELIER_SETTINGS_COLUMNS.join(', ');
         const { data, error } = await client
             .from('atelier_settings')
-            .select(fullSelect)
+            .select(fullStage2Select)
             .eq('id', 1)
             .maybeSingle();
 
         if (error) {
-            // Si alguna columna nueva aún no existe en BD (42703 / PGRST204), degradar
-            // limpiamente leyendo las 9 columnas legadas sin perder los datos existentes.
+            // Si alguna columna de Etapa 2B o 1B aún no existe en BD (42703 / PGRST204),
+            // degradar escalonadamente: 30 cols -> 27 cols (Etapa 1B) -> 9 cols (legadas).
             const isMissingColumn =
                 error.code === '42703' ||
                 error.code === 'PGRST204' ||
                 /column .* does not exist/i.test(error.message || '');
 
             if (isMissingColumn) {
+                const stage1Res = await client
+                    .from('atelier_settings')
+                    .select(ALL_ATELIER_SETTINGS_COLUMNS.join(', '))
+                    .eq('id', 1)
+                    .maybeSingle();
+
+                if (!stage1Res.error && stage1Res.data) {
+                    return {
+                        data: mergeAtelierSettingsWithDefaults(
+                            stage1Res.data as Record<string, unknown>,
+                        ),
+                        error: null,
+                        isDefault: false,
+                        schemaPendingMigration: true,
+                    };
+                }
+
                 const legacyRes = await client
                     .from('atelier_settings')
                     .select(LEGACY_ATELIER_SETTINGS_COLUMNS.join(', '))
@@ -351,7 +398,10 @@ export async function fetchAtelierSettings(
 
             console.warn('[SettingsService] No se pudo leer atelier_settings:', error.message);
             return {
-                data: { ...DEFAULT_ATELIER_SETTINGS },
+                data: {
+                    ...DEFAULT_ATELIER_SETTINGS,
+                    delivery_checklist_template: cloneDefaultDeliveryChecklistTemplate(),
+                },
                 error: error.message,
                 isDefault: true,
             };
@@ -359,7 +409,10 @@ export async function fetchAtelierSettings(
 
         if (!data) {
             return {
-                data: { ...DEFAULT_ATELIER_SETTINGS },
+                data: {
+                    ...DEFAULT_ATELIER_SETTINGS,
+                    delivery_checklist_template: cloneDefaultDeliveryChecklistTemplate(),
+                },
                 error: null,
                 isDefault: true,
             };
@@ -374,7 +427,10 @@ export async function fetchAtelierSettings(
     } catch (err: any) {
         console.error('[SettingsService] Error inesperado en fetchAtelierSettings:', err);
         return {
-            data: { ...DEFAULT_ATELIER_SETTINGS },
+            data: {
+                ...DEFAULT_ATELIER_SETTINGS,
+                delivery_checklist_template: cloneDefaultDeliveryChecklistTemplate(),
+            },
             error: err?.message || 'Error de conexión consultando la configuración.',
             isDefault: true,
         };
@@ -543,6 +599,29 @@ export function validateSettings(settings: Partial<AtelierSettings>): SettingsVa
             'Las instrucciones de pago no pueden superar los 2000 caracteres.';
     }
 
+    // Etapa 2B (C2): prefijos de numeración COT / PRJ (2-10 alfanuméricos mayúscula)
+    const quotePrefix = settings.quote_number_prefix ?? DEFAULT_QUOTE_NUMBER_PREFIX;
+    if (!isValidDocumentPrefix(quotePrefix)) {
+        errors.quote_number_prefix =
+            'El prefijo de cotizaciones debe tener entre 2 y 10 letras/números en mayúscula (sin espacios ni símbolos).';
+    }
+
+    const projectPrefix = settings.project_number_prefix ?? DEFAULT_PROJECT_NUMBER_PREFIX;
+    if (!isValidDocumentPrefix(projectPrefix)) {
+        errors.project_number_prefix =
+            'El prefijo de proyectos debe tener entre 2 y 10 letras/números en mayúscula (sin espacios ni símbolos).';
+    }
+
+    // Etapa 2B (C3): plantilla configurable del checklist de entrega M06 (1..15 ítems)
+    if (settings.delivery_checklist_template !== undefined) {
+        const checklistCheck = validateDeliveryChecklistTemplate(
+            settings.delivery_checklist_template,
+        );
+        if (!checklistCheck.isValid && checklistCheck.error) {
+            errors.delivery_checklist_template = checklistCheck.error;
+        }
+    }
+
     return {
         isValid: Object.keys(errors).length === 0,
         errors,
@@ -550,8 +629,8 @@ export function validateSettings(settings: Partial<AtelierSettings>): SettingsVa
 }
 
 /**
- * Compara dos estados de configuración sobre los 24 campos editables para
- * detectar cambios sin guardar de forma determinista (excluye id/updated_at/updated_by).
+ * Compara dos estados de configuración sobre los campos editables (Etapa 1 + 2B)
+ * para detectar cambios sin guardar de forma determinista (excluye id/updated_at/updated_by).
  */
 export function hasAtelierSettingsChanges(
     draft: AtelierSettings,
@@ -587,7 +666,15 @@ export function hasAtelierSettingsChanges(
             Math.round(Number(baseline.default_delivery_days || 0)) ||
         (draft.default_quote_terms ?? '') !== (baseline.default_quote_terms ?? '') ||
         normStr(draft.default_payment_instructions) !==
-            normStr(baseline.default_payment_instructions)
+            normStr(baseline.default_payment_instructions) ||
+        normStr(draft.quote_number_prefix).toUpperCase() !==
+            normStr(baseline.quote_number_prefix).toUpperCase() ||
+        normStr(draft.project_number_prefix).toUpperCase() !==
+            normStr(baseline.project_number_prefix).toUpperCase() ||
+        !areChecklistTemplatesEqual(
+            draft.delivery_checklist_template,
+            baseline.delivery_checklist_template,
+        )
     );
 }
 
@@ -665,6 +752,17 @@ export async function saveAtelierSettings(
             default_delivery_days: Math.round(Number(newSettings.default_delivery_days)),
             default_quote_terms: newSettings.default_quote_terms || '',
             default_payment_instructions: (newSettings.default_payment_instructions || '').trim(),
+            quote_number_prefix: resolveSafeDocumentPrefix(
+                newSettings.quote_number_prefix,
+                DEFAULT_QUOTE_NUMBER_PREFIX,
+            ),
+            project_number_prefix: resolveSafeDocumentPrefix(
+                newSettings.project_number_prefix,
+                DEFAULT_PROJECT_NUMBER_PREFIX,
+            ),
+            delivery_checklist_template: normalizeDeliveryChecklistTemplate(
+                newSettings.delivery_checklist_template,
+            ),
             updated_at: new Date().toISOString(),
             updated_by: authenticatedUserId,
         };
@@ -672,10 +770,22 @@ export async function saveAtelierSettings(
         const { data, error } = await client
             .from('atelier_settings')
             .upsert(payload, { onConflict: 'id' })
-            .select(ALL_ATELIER_SETTINGS_COLUMNS.join(', '))
+            .select(STAGE2_ALL_ATELIER_SETTINGS_COLUMNS.join(', '))
             .single();
 
         if (error) {
+            const isMissingStage2Col =
+                error.code === '42703' ||
+                error.code === 'PGRST204' ||
+                /quote_number_prefix|project_number_prefix|delivery_checklist_template/i.test(
+                    error.message || '',
+                );
+            if (isMissingStage2Col) {
+                return {
+                    success: false,
+                    error: 'La migración SQL de Etapa 2B (prefijos y checklist M06) aún no está aplicada en el servidor.',
+                };
+            }
             console.error('[SettingsService] Error guardando atelier_settings:', error.message);
             return {
                 success: false,

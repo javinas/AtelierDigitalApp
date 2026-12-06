@@ -3,7 +3,7 @@
 // Archivo: src/components/commercial/QuoteEditorModal.tsx
 // ==============================================================================
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
     ActivityIndicator,
     Modal,
@@ -18,9 +18,18 @@ import {
     CommercialCurrency,
     CommercialQuote,
     DesignProposal,
-    QuoteCalculation,
 } from '../../types/commercial';
 import { createQuote } from '../../services/commercialService';
+import { useAtelierSettings } from '../../context/AtelierSettingsContext';
+import {
+    buildQuoteInitialFormState,
+    computeQuoteCalculation,
+    computeValidUntilIsoDate,
+    parseOptionalQuotePositiveInt,
+    parseQuoteNonNegativeAmount,
+    parseQuotePercent,
+    parseQuotePositiveInt,
+} from '../../utils/quoteDefaults';
 import { commercialStyles as styles } from './commercialStyles';
 
 export interface QuoteEditorModalProps {
@@ -38,61 +47,82 @@ export const QuoteEditorModal: React.FC<QuoteEditorModalProps> = ({
     onClose,
     onQuoteCreated,
 }) => {
-    const [currency, setCurrency] = useState<CommercialCurrency>('COP');
-    const [materialsSubtotal, setMaterialsSubtotal] = useState<string>('0');
-    const [laborSubtotal, setLaborSubtotal] = useState<string>('850000');
-    const [discountPercentage, setDiscountPercentage] = useState<string>('0');
-    const [taxPercentage, setTaxPercentage] = useState<string>('0'); // 0% o 19%
-    const [suggestedAdvancePercentage, setSuggestedAdvancePercentage] = useState<string>('50');
-    const [validDays, setValidDays] = useState<string>('15');
-    const [terms, setTerms] = useState<string>(
-        '1. El inicio de patronaje y corte requiere la cancelación del anticipo del 50%.\n2. Incluye dos (2) sesiones de fitting y prueba de glasilla sobre clienta.\n3. Saldo del 50% pagadero contra entrega final de la prenda terminada.\n4. Propiedad intelectual y autoría del diseño exclusivo de Katherine Carroll.'
+    const { settings } = useAtelierSettings();
+    const initialDefaults = buildQuoteInitialFormState(settings, activeProposal);
+
+    const [currency, setCurrency] = useState<CommercialCurrency>(initialDefaults.currency);
+    const [materialsSubtotal, setMaterialsSubtotal] = useState<string>(
+        initialDefaults.materialsSubtotal,
+    );
+    const [laborSubtotal, setLaborSubtotal] = useState<string>(initialDefaults.laborSubtotal);
+    const [discountPercentage, setDiscountPercentage] = useState<string>(
+        initialDefaults.discountPercentage,
+    );
+    const [taxPercentage, setTaxPercentage] = useState<string>(initialDefaults.taxPercentage);
+    const [suggestedAdvancePercentage, setSuggestedAdvancePercentage] = useState<string>(
+        initialDefaults.suggestedAdvancePercentage,
+    );
+    const [validDays, setValidDays] = useState<string>(initialDefaults.validDays);
+    const [estimatedDeliveryDays, setEstimatedDeliveryDays] = useState<string>(
+        initialDefaults.estimatedDeliveryDays,
+    );
+    const [terms, setTerms] = useState<string>(initialDefaults.terms);
+    const [paymentInstructions, setPaymentInstructions] = useState<string>(
+        initialDefaults.paymentInstructions,
     );
     const [notes, setNotes] = useState<string>('');
     const [saving, setSaving] = useState<boolean>(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-    // Inicializar montos desde la propuesta si existe (conservando moneda y valores originales)
-    useEffect(() => {
+    // Reinicializa los valores predeterminados cada vez que se abre el modal para una
+    // nueva cotización, respetando estrictamente activeProposal.currency, materials_cost
+    // y labor_cost, sin sobrescribir ediciones en curso mientras el modal siga abierto.
+    const openSignature = visible
+        ? `${creation.id}|${activeProposal?.id ?? 'none'}|${activeProposal?.version ?? 0}`
+        : 'closed';
+    const [lastOpenSignature, setLastOpenSignature] = useState<string>(openSignature);
+
+    if (openSignature !== lastOpenSignature) {
+        setLastOpenSignature(openSignature);
         if (visible) {
-            if (activeProposal) {
-                const curr = activeProposal.currency || activeProposal.snapshot?.currency || 'COP';
-                setCurrency(curr);
-                if (activeProposal.snapshot) {
-                    setMaterialsSubtotal(String(activeProposal.snapshot.materials_cost ?? 0));
-                    setLaborSubtotal(String(activeProposal.snapshot.labor_cost ?? 0));
-                } else {
-                    setMaterialsSubtotal('0');
-                    setLaborSubtotal('0');
-                }
-            } else {
-                setCurrency('COP');
-                setMaterialsSubtotal('0');
-                setLaborSubtotal('850000');
-            }
+            const nextDefaults = buildQuoteInitialFormState(settings, activeProposal);
+            setCurrency(nextDefaults.currency);
+            setMaterialsSubtotal(nextDefaults.materialsSubtotal);
+            setLaborSubtotal(nextDefaults.laborSubtotal);
+            setDiscountPercentage(nextDefaults.discountPercentage);
+            setTaxPercentage(nextDefaults.taxPercentage);
+            setSuggestedAdvancePercentage(nextDefaults.suggestedAdvancePercentage);
+            setValidDays(nextDefaults.validDays);
+            setEstimatedDeliveryDays(nextDefaults.estimatedDeliveryDays);
+            setTerms(nextDefaults.terms);
+            setPaymentInstructions(nextDefaults.paymentInstructions);
+            setNotes('');
             setErrorMsg(null);
         }
-    }, [visible, activeProposal]);
+    }
 
-    const roundByCurrency = (value: number) =>
-        currency === 'USD' ? Math.round(value * 100) / 100 : Math.round(value);
+    // Cálculos dinámicos (sin coerción de anticipo 0% a 50%)
+    const matVal = parseQuoteNonNegativeAmount(materialsSubtotal);
+    const labVal = parseQuoteNonNegativeAmount(laborSubtotal);
+    const discPct = parseQuotePercent(discountPercentage, 0);
+    const taxPct = parseQuotePercent(taxPercentage, 0);
+    const advPct = parseQuotePercent(suggestedAdvancePercentage, 0);
 
-    // Cálculos dinámicos
-    const matVal = parseFloat(materialsSubtotal) || 0;
-    const labVal = parseFloat(laborSubtotal) || 0;
-    const subtotal = roundByCurrency(matVal + labVal);
-
-    const discPct = Math.min(100, Math.max(0, parseFloat(discountPercentage) || 0));
-    const discountAmount = roundByCurrency((subtotal * discPct) / 100);
-    const subtotalAfterDiscount = roundByCurrency(subtotal - discountAmount);
-
-    const taxPct = Math.min(100, Math.max(0, parseFloat(taxPercentage) || 0));
-    const taxAmount = roundByCurrency((subtotalAfterDiscount * taxPct) / 100);
-
-    const total = roundByCurrency(subtotalAfterDiscount + taxAmount);
-
-    const advPct = Math.min(100, Math.max(0, parseFloat(suggestedAdvancePercentage) || 50));
-    const suggestedAdvanceAmount = roundByCurrency((total * advPct) / 100);
+    const calculation = computeQuoteCalculation({
+        materialsSubtotal: matVal,
+        laborSubtotal: labVal,
+        discountPercentage: discPct,
+        taxPercentage: taxPct,
+        suggestedAdvancePercentage: advPct,
+        currency,
+    });
+    const {
+        subtotal,
+        discount_amount: discountAmount,
+        tax_amount: taxAmount,
+        total,
+        suggested_advance_amount: suggestedAdvanceAmount,
+    } = calculation;
 
     const sourceProposalCurrency =
         activeProposal?.currency || activeProposal?.snapshot?.currency || null;
@@ -114,21 +144,12 @@ export const QuoteEditorModal: React.FC<QuoteEditorModalProps> = ({
             return;
         }
 
-        const validUntilDate = new Date();
-        validUntilDate.setDate(validUntilDate.getDate() + (parseInt(validDays, 10) || 15));
-
-        const calculation: QuoteCalculation = {
-            materials_subtotal: matVal,
-            labor_subtotal: labVal,
-            subtotal,
-            discount_percentage: discPct,
-            discount_amount: discountAmount,
-            tax_percentage: taxPct,
-            tax_amount: taxAmount,
-            total,
-            suggested_advance_percentage: advPct,
-            suggested_advance_amount: suggestedAdvanceAmount,
-        };
+        const resolvedValidDays = parseQuotePositiveInt(
+            validDays,
+            settings?.default_quote_validity_days ?? 15,
+        );
+        const resolvedValidUntil = computeValidUntilIsoDate(resolvedValidDays);
+        const resolvedDeliveryDays = parseOptionalQuotePositiveInt(estimatedDeliveryDays);
 
         setSaving(true);
         const clientName = creation.client?.full_name || 'Clienta de Alta Costura';
@@ -143,8 +164,10 @@ export const QuoteEditorModal: React.FC<QuoteEditorModalProps> = ({
             client_name_snapshot: clientName,
             client_id_snapshot: clientId,
             creation_name_snapshot: creation.name,
-            valid_until: validUntilDate.toISOString().split('T')[0],
+            valid_until: resolvedValidUntil,
+            estimated_delivery_days: resolvedDeliveryDays,
             terms_and_conditions: terms.trim() || null,
+            payment_instructions: paymentInstructions.trim() || null,
             notes: notes.trim() || null,
         });
 
@@ -353,6 +376,16 @@ export const QuoteEditorModal: React.FC<QuoteEditorModalProps> = ({
                                     placeholder="15"
                                 />
                             </View>
+                            <View style={[styles.formGroup, styles.formCol]}>
+                                <Text style={styles.formLabel}>Plazo Estimado de Entrega (Días)</Text>
+                                <TextInput
+                                    style={styles.formInput}
+                                    keyboardType="numeric"
+                                    value={estimatedDeliveryDays}
+                                    onChangeText={setEstimatedDeliveryDays}
+                                    placeholder="30"
+                                />
+                            </View>
                         </View>
 
                         <View style={styles.formGroup}>
@@ -363,6 +396,18 @@ export const QuoteEditorModal: React.FC<QuoteEditorModalProps> = ({
                                 numberOfLines={3}
                                 value={terms}
                                 onChangeText={setTerms}
+                            />
+                        </View>
+
+                        <View style={styles.formGroup}>
+                            <Text style={styles.formLabel}>Instrucciones de Pago (Documento A4)</Text>
+                            <TextInput
+                                style={[styles.formInput, { height: 64, textAlignVertical: 'top' }]}
+                                multiline
+                                numberOfLines={2}
+                                placeholder="Opcional: datos bancarios o instrucciones de transferencia congeladas en esta cotización"
+                                value={paymentInstructions}
+                                onChangeText={setPaymentInstructions}
                             />
                         </View>
 

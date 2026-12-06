@@ -7,6 +7,12 @@
 // ==============================================================================
 
 import { supabase } from '../supabase';
+import { generateNextDocumentNumber } from './documentNumberService';
+import {
+    computeQuoteCalculation,
+    parseOptionalQuotePositiveInt,
+    parseQuotePercent,
+} from '../utils/quoteDefaults';
 import {
     AtelierCurrencyRate,
     AtelierSupplier,
@@ -327,7 +333,7 @@ function normalizeProposalRow(row: Record<string, unknown>): DesignProposal {
     };
 }
 
-function normalizeQuoteRow(row: Record<string, unknown>): CommercialQuote {
+export function normalizeQuoteRow(row: Record<string, unknown>): CommercialQuote {
     const rawSnap = (row.snapshot_data || row.calculation) as Record<string, unknown> | undefined;
     const resolvedCurrency = (row.currency || rawSnap?.currency || 'COP') as CommercialCurrency;
     const fallbackSubtotalGross = Number(row.subtotal_gross ?? 0);
@@ -336,6 +342,14 @@ function normalizeQuoteRow(row: Record<string, unknown>): CommercialQuote {
         fallbackSubtotalGross > 0 && fallbackDiscountAmount > 0
             ? Number(((fallbackDiscountAmount / fallbackSubtotalGross) * 100).toFixed(2))
             : 0;
+    const fallbackTotal = Number(row.total_price ?? 0);
+    const hasExplicitAdvanceAmount =
+        row.advance_suggested_amount !== null && row.advance_suggested_amount !== undefined;
+    const fallbackAdvanceAmount = Number(row.advance_suggested_amount ?? 0);
+    const fallbackAdvancePct =
+        fallbackTotal > 0 && hasExplicitAdvanceAmount
+            ? parseQuotePercent((fallbackAdvanceAmount / fallbackTotal) * 100, 0)
+            : 50;
 
     const calc: QuoteCalculation =
         rawSnap && 'total' in rawSnap
@@ -347,8 +361,11 @@ function normalizeQuoteRow(row: Record<string, unknown>): CommercialQuote {
                   discount_amount: Number(rawSnap.discount_amount ?? fallbackDiscountAmount),
                   tax_percentage: Number(rawSnap.tax_percentage ?? row.tax_rate_pct ?? 0),
                   tax_amount: Number(rawSnap.tax_amount ?? row.tax_amount ?? 0),
-                  total: Number(rawSnap.total ?? row.total_price ?? 0),
-                  suggested_advance_percentage: Number(rawSnap.suggested_advance_percentage ?? 50),
+                  total: Number(rawSnap.total ?? fallbackTotal),
+                  suggested_advance_percentage: parseQuotePercent(
+                      rawSnap.suggested_advance_percentage as number | string | null | undefined,
+                      fallbackAdvancePct,
+                  ),
                   suggested_advance_amount: Number(
                       rawSnap.suggested_advance_amount ?? row.advance_suggested_amount ?? 0
                   ),
@@ -361,15 +378,31 @@ function normalizeQuoteRow(row: Record<string, unknown>): CommercialQuote {
                   discount_amount: fallbackDiscountAmount,
                   tax_percentage: Number(row.tax_rate_pct ?? 0),
                   tax_amount: Number(row.tax_amount ?? 0),
-                  total: Number(row.total_price ?? 0),
-                  suggested_advance_percentage: 50,
-                  suggested_advance_amount: Number(row.advance_suggested_amount ?? 0),
+                  total: fallbackTotal,
+                  suggested_advance_percentage: fallbackAdvancePct,
+                  suggested_advance_amount: fallbackAdvanceAmount,
               };
+
+    const resolvedDeliveryDays = parseOptionalQuotePositiveInt(
+        (row.estimated_delivery_days ?? rawSnap?.estimated_delivery_days ?? null) as
+            | number
+            | string
+            | null
+            | undefined,
+    );
+    const rawPaymentInstructions =
+        row.payment_instructions ?? rawSnap?.payment_instructions ?? null;
+    const resolvedPaymentInstructions =
+        typeof rawPaymentInstructions === 'string' && rawPaymentInstructions.trim().length > 0
+            ? rawPaymentInstructions.trim()
+            : null;
 
     return {
         ...(row as unknown as CommercialQuote),
         currency: resolvedCurrency,
         calculation: calc,
+        estimated_delivery_days: resolvedDeliveryDays,
+        payment_instructions: resolvedPaymentInstructions,
         proposal_snapshot: (row.proposal_snapshot ||
             rawSnap?.proposal_snapshot ||
             null) as ProposalSnapshot | null,
@@ -1293,48 +1326,59 @@ export function calculateQuote(
     materialsSubtotal: number,
     laborSubtotal: number,
     discountPercentage: number = 0,
-    taxPercentage: number = 0
+    taxPercentage: number = 0,
+    suggestedAdvancePercentage: number = 50,
+    currency: CommercialCurrency = 'COP'
 ): QuoteCalculation {
-    const rawSubtotal = materialsSubtotal + laborSubtotal;
-    const discountAmount = Math.round(rawSubtotal * (Math.max(0, Math.min(100, discountPercentage)) / 100));
-    const netSubtotal = rawSubtotal - discountAmount;
-    const taxAmount = Math.round(netSubtotal * (Math.max(0, Math.min(100, taxPercentage)) / 100));
-    const total = netSubtotal + taxAmount;
-    const suggestedAdvance = Math.round(total * 0.5);
-
-    return {
-        materials_subtotal: materialsSubtotal,
-        labor_subtotal: laborSubtotal,
-        subtotal: rawSubtotal,
-        discount_percentage: discountPercentage,
-        discount_amount: discountAmount,
-        tax_percentage: taxPercentage,
-        tax_amount: taxAmount,
-        total: total,
-        suggested_advance_percentage: 50,
-        suggested_advance_amount: suggestedAdvance,
-    };
+    return computeQuoteCalculation({
+        materialsSubtotal,
+        laborSubtotal,
+        discountPercentage,
+        taxPercentage,
+        suggestedAdvancePercentage,
+        currency,
+    });
 }
 
 export async function createQuote(
-    dto: CreateQuoteDTO
+    dto: CreateQuoteDTO,
+    options?: { dbClient?: any }
 ): Promise<{ data: CommercialQuote | null; error: string | null }> {
     if (!isValidUuid(dto.creation_id)) {
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
     }
 
+    const client = options?.dbClient || supabase;
+
     try {
-        const year = new Date().getFullYear();
-        const randCode = Math.floor(1000 + Math.random() * 9000);
-        const quoteNumber = `COT-${year}-${randCode}`;
+        const numberResult = await generateNextDocumentNumber('quote', { dbClient: client });
+        if (numberResult.error || !numberResult.documentNumber) {
+            return {
+                data: null,
+                error: numberResult.error || 'No se pudo generar el número de cotización.',
+            };
+        }
+        const quoteNumber = numberResult.documentNumber;
 
         const validProposalId = isValidUuid(dto.proposal_id) ? dto.proposal_id! : null;
         const validClientIdSnapshot = isValidUuid(dto.client_id_snapshot) ? dto.client_id_snapshot! : null;
         const targetCurrency: CommercialCurrency = dto.currency || 'COP';
+        const estimatedDeliveryDays = parseOptionalQuotePositiveInt(dto.estimated_delivery_days);
+        const paymentInstructions =
+            typeof dto.payment_instructions === 'string' && dto.payment_instructions.trim().length > 0
+                ? dto.payment_instructions.trim()
+                : null;
+        const safeAdvancePct = parseQuotePercent(dto.calculation.suggested_advance_percentage, 0);
+        const normalizedCalc: QuoteCalculation = {
+            ...dto.calculation,
+            suggested_advance_percentage: safeAdvancePct,
+            suggested_advance_amount:
+                safeAdvancePct === 0 ? 0 : dto.calculation.suggested_advance_amount,
+        };
 
         let frozenProposalSnapshot: ProposalSnapshot | null = dto.proposal_snapshot ?? null;
         if (!frozenProposalSnapshot && validProposalId) {
-            const { data: sourceProp } = await supabase
+            const { data: sourceProp } = await client
                 .from('creation_proposals')
                 .select('*')
                 .eq('id', validProposalId)
@@ -1349,12 +1393,14 @@ export async function createQuote(
         const snapshotMatchesProposal =
             Boolean(frozenProposalSnapshot) &&
             frozenProposalSnapshot!.currency === targetCurrency &&
-            Math.abs(frozenProposalSnapshot!.materials_cost - dto.calculation.materials_subtotal) < 0.01 &&
-            Math.abs(frozenProposalSnapshot!.labor_cost - dto.calculation.labor_subtotal) < 0.01;
+            Math.abs(frozenProposalSnapshot!.materials_cost - normalizedCalc.materials_subtotal) < 0.01 &&
+            Math.abs(frozenProposalSnapshot!.labor_cost - normalizedCalc.labor_subtotal) < 0.01;
 
         const snapshotPayload = {
-            ...dto.calculation,
+            ...normalizedCalc,
             currency: targetCurrency,
+            estimated_delivery_days: estimatedDeliveryDays,
+            payment_instructions: paymentInstructions,
             frozen_at: new Date().toISOString(),
             ...(frozenProposalSnapshot
                 ? {
@@ -1364,28 +1410,30 @@ export async function createQuote(
                 : {}),
         };
 
-        const { data, error } = await supabase
+        const { data, error } = await client
             .from('commercial_quotes')
             .insert({
                 creation_id: dto.creation_id,
                 proposal_id: validProposalId,
                 quote_number: quoteNumber,
                 currency: targetCurrency,
-                subtotal_gross: dto.calculation.subtotal,
-                discount_amount: dto.calculation.discount_amount,
-                subtotal_net: dto.calculation.subtotal - dto.calculation.discount_amount,
-                tax_rate_pct: dto.calculation.tax_percentage,
-                tax_amount: dto.calculation.tax_amount,
-                total_price: dto.calculation.total,
-                advance_suggested_amount: dto.calculation.suggested_advance_amount,
+                subtotal_gross: normalizedCalc.subtotal,
+                discount_amount: normalizedCalc.discount_amount,
+                subtotal_net: normalizedCalc.subtotal - normalizedCalc.discount_amount,
+                tax_rate_pct: normalizedCalc.tax_percentage,
+                tax_amount: normalizedCalc.tax_amount,
+                total_price: normalizedCalc.total,
+                advance_suggested_amount: normalizedCalc.suggested_advance_amount,
                 advance_paid_amount: 0,
-                balance_pending_amount: dto.calculation.total,
+                balance_pending_amount: normalizedCalc.total,
                 status: 'draft',
                 client_name_snapshot: dto.client_name_snapshot,
                 client_id_snapshot: validClientIdSnapshot,
                 creation_name_snapshot: dto.creation_name_snapshot,
                 valid_until: dto.valid_until,
+                estimated_delivery_days: estimatedDeliveryDays,
                 terms_and_conditions: dto.terms_and_conditions?.trim() || null,
+                payment_instructions: paymentInstructions,
                 notes: dto.notes?.trim() || null,
                 snapshot_data: snapshotPayload,
             })
@@ -1491,11 +1539,11 @@ export async function createQuote(
         }
 
         if (quoteItemRows.length > 0) {
-            const { error: quoteItemsErr } = await supabase
+            const { error: quoteItemsErr } = await client
                 .from('commercial_quote_items')
                 .insert(quoteItemRows);
             if (quoteItemsErr) {
-                await supabase.from('commercial_quotes').delete().eq('id', data.id);
+                await client.from('commercial_quotes').delete().eq('id', data.id);
                 return { data: null, error: quoteItemsErr.message };
             }
         }
@@ -1520,7 +1568,17 @@ export async function updateQuote(
         const updatePayload: Record<string, unknown> = {
             ...(dto.status !== undefined ? { status: dto.status } : {}),
             ...(dto.valid_until !== undefined ? { valid_until: dto.valid_until } : {}),
+            ...(dto.estimated_delivery_days !== undefined
+                ? {
+                      estimated_delivery_days: parseOptionalQuotePositiveInt(
+                          dto.estimated_delivery_days,
+                      ),
+                  }
+                : {}),
             ...(dto.terms_and_conditions !== undefined ? { terms_and_conditions: dto.terms_and_conditions } : {}),
+            ...(dto.payment_instructions !== undefined
+                ? { payment_instructions: dto.payment_instructions?.trim() || null }
+                : {}),
             ...(dto.notes !== undefined ? { notes: dto.notes?.trim() || null } : {}),
             ...(dto.status === 'accepted' ? { accepted_at: nowIso } : {}),
             ...(dto.status === 'rejected' ? { rejected_at: nowIso } : {}),
@@ -1601,7 +1659,8 @@ export async function fetchProjectByCreation(
 
 export async function createDirectProject(
     creationId: string,
-    dto?: Partial<CreateProjectDTO>
+    dto?: Partial<CreateProjectDTO>,
+    options?: { dbClient?: any }
 ): Promise<{ data: CommercialProject | null; error: string | null }> {
     if (!isValidUuid(creationId)) {
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
@@ -1610,8 +1669,10 @@ export async function createDirectProject(
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
     }
 
+    const client = options?.dbClient || supabase;
+
     try {
-        const { data: existing } = await supabase
+        const { data: existing } = await client
             .from('atelier_projects')
             .select('id')
             .eq('creation_id', creationId)
@@ -1621,11 +1682,16 @@ export async function createDirectProject(
             return { data: null, error: 'Esta Creación ya tiene un Proyecto de Confección en curso.' };
         }
 
-        const year = new Date().getFullYear();
-        const randCode = Math.floor(1000 + Math.random() * 9000);
-        const projectCode = `PRJ-${year}-${randCode}`;
+        const numberResult = await generateNextDocumentNumber('project', { dbClient: client });
+        if (numberResult.error || !numberResult.documentNumber) {
+            return {
+                data: null,
+                error: numberResult.error || 'No se pudo generar el número de proyecto.',
+            };
+        }
+        const projectCode = numberResult.documentNumber;
 
-        let { data, error } = await supabase
+        let { data, error } = await client
             .from('atelier_projects')
             .insert({
                 creation_id: creationId,
@@ -1642,7 +1708,7 @@ export async function createDirectProject(
 
         if (error) {
             if (error.code === 'PGRST205') {
-                const fallback = await supabase
+                const fallback = await client
                     .from('commercial_projects')
                     .insert({
                         creation_id: creationId,
@@ -1676,14 +1742,17 @@ export async function createDirectProject(
 export async function createProjectFromQuote(
     creationId: string,
     quoteId: string,
-    dto?: Partial<CreateProjectDTO>
+    dto?: Partial<CreateProjectDTO>,
+    options?: { dbClient?: any }
 ): Promise<{ data: CommercialProject | null; error: string | null }> {
     if (!isValidUuid(creationId) || !isValidUuid(quoteId)) {
         return { data: null, error: MOCK_UUID_PERSISTENCE_ERROR };
     }
 
+    const client = options?.dbClient || supabase;
+
     try {
-        const { data: existing } = await supabase
+        const { data: existing } = await client
             .from('atelier_projects')
             .select('id')
             .eq('quote_id', quoteId)
@@ -1693,11 +1762,16 @@ export async function createProjectFromQuote(
             return { data: null, error: 'Esta cotización ya fue convertida previamente en Proyecto de Confección.' };
         }
 
-        const year = new Date().getFullYear();
-        const randCode = Math.floor(1000 + Math.random() * 9000);
-        const projectCode = `PRJ-${year}-${randCode}`;
+        const numberResult = await generateNextDocumentNumber('project', { dbClient: client });
+        if (numberResult.error || !numberResult.documentNumber) {
+            return {
+                data: null,
+                error: numberResult.error || 'No se pudo generar el número de proyecto.',
+            };
+        }
+        const projectCode = numberResult.documentNumber;
 
-        let { data, error } = await supabase
+        let { data, error } = await client
             .from('atelier_projects')
             .insert({
                 creation_id: creationId,
@@ -1714,7 +1788,7 @@ export async function createProjectFromQuote(
 
         if (error) {
             if (error.code === 'PGRST205') {
-                const fallbackRes = await supabase
+                const fallbackRes = await client
                     .from('commercial_projects')
                     .insert({
                         creation_id: creationId,
@@ -1740,7 +1814,7 @@ export async function createProjectFromQuote(
         }
 
         // Actualizar cotización a 'accepted'
-        await supabase
+        await client
             .from('commercial_quotes')
             .update({ status: 'accepted' })
             .eq('id', quoteId);

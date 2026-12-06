@@ -218,7 +218,7 @@ export default function SettingsScreen() {
                     <Text style={styles.infoText}>
                         ℹ{' '}
                         {schemaPendingMigration
-                            ? 'La migración SQL de Etapa 1 aún no se ha aplicado en la base de datos activa. Los nuevos campos muestran sus valores por defecto locales.'
+                            ? 'Algunos campos ampliados (Etapa 2B: prefijos y checklist M06) aún no están aplicados en la base de datos activa; se muestran sus valores por defecto locales.'
                             : 'Mostrando valores predeterminados del atelier. Al guardar se sincronizarán con el registro maestro.'}
                     </Text>
                 </View>

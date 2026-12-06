@@ -32,6 +32,9 @@ import {
     ALLOWED_SETTING_LANGUAGES,
     ALLOWED_SETTING_TIMEZONES,
     AtelierSettings,
+    DEFAULT_PROJECT_NUMBER_PREFIX,
+    DEFAULT_QUOTE_NUMBER_PREFIX,
+    DELIVERY_CHECKLIST_MAX_ITEMS,
     REFERENCE_PAYMENT_METHODS,
     SettingCurrency,
     SettingDateFormat,
@@ -45,6 +48,15 @@ import {
     buildLiveFormatPreview,
     resolveBrandAssetPublicUrl,
 } from '../../utils/atelierFormatters';
+import {
+    addChecklistTemplateItem,
+    formatDocumentNumberPreview,
+    moveChecklistTemplateItem,
+    normalizeDocumentPrefixInput,
+    removeChecklistTemplateItem,
+    renameChecklistTemplateItem,
+    toggleChecklistTemplateItemActive,
+} from '../../utils/stage2bConfig';
 
 const FALLBACK_LOGO = require('../../../assets/logo_transparent.png');
 
@@ -116,9 +128,38 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
         text: string;
         isError: boolean;
     } | null>(null);
+    const [newChecklistLabel, setNewChecklistLabel] = useState('');
+    const [checklistActionError, setChecklistActionError] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
 
     const preview = useMemo(() => buildLiveFormatPreview(settings), [settings]);
+    const sortedChecklistItems = useMemo(
+        () =>
+            [...(settings.delivery_checklist_template ?? [])].sort(
+                (a, b) => a.sort_order - b.sort_order,
+            ),
+        [settings.delivery_checklist_template],
+    );
+    const activeChecklistCount = useMemo(
+        () => sortedChecklistItems.filter((item) => item.active).length,
+        [sortedChecklistItems],
+    );
+    const quoteNumberPreview = useMemo(
+        () =>
+            formatDocumentNumberPreview(
+                settings.quote_number_prefix,
+                DEFAULT_QUOTE_NUMBER_PREFIX,
+            ),
+        [settings.quote_number_prefix],
+    );
+    const projectNumberPreview = useMemo(
+        () =>
+            formatDocumentNumberPreview(
+                settings.project_number_prefix,
+                DEFAULT_PROJECT_NUMBER_PREFIX,
+            ),
+        [settings.project_number_prefix],
+    );
     const resolvedLogoUrl = useMemo(
         () => resolveBrandAssetPublicUrl(settings.logo_storage_path),
         [settings.logo_storage_path],
@@ -231,8 +272,63 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
         onLogoUploadedMessage?.(msg, false);
     };
 
+    const handlePrefixChange = (
+        field: 'quote_number_prefix' | 'project_number_prefix',
+        raw: string,
+    ) => {
+        updateField(field, normalizeDocumentPrefixInput(raw));
+    };
+
+    const handleAddChecklistItem = () => {
+        const result = addChecklistTemplateItem(sortedChecklistItems, newChecklistLabel);
+        if (result.error) {
+            setChecklistActionError(result.error);
+            return;
+        }
+        setChecklistActionError(null);
+        setNewChecklistLabel('');
+        updateField('delivery_checklist_template', result.items);
+    };
+
+    const handleRenameChecklistItem = (key: string, nextLabel: string) => {
+        setChecklistActionError(null);
+        updateField(
+            'delivery_checklist_template',
+            renameChecklistTemplateItem(sortedChecklistItems, key, nextLabel),
+        );
+    };
+
+    const handleToggleChecklistItem = (key: string) => {
+        const result = toggleChecklistTemplateItemActive(sortedChecklistItems, key);
+        if (result.error) {
+            setChecklistActionError(result.error);
+            return;
+        }
+        setChecklistActionError(null);
+        updateField('delivery_checklist_template', result.items);
+    };
+
+    const handleMoveChecklistItem = (key: string, direction: 'up' | 'down') => {
+        setChecklistActionError(null);
+        updateField(
+            'delivery_checklist_template',
+            moveChecklistTemplateItem(sortedChecklistItems, key, direction),
+        );
+    };
+
+    const handleRemoveChecklistItem = (key: string) => {
+        const result = removeChecklistTemplateItem(sortedChecklistItems, key);
+        if (result.error) {
+            setChecklistActionError(result.error);
+            return;
+        }
+        setChecklistActionError(null);
+        updateField('delivery_checklist_template', result.items);
+    };
+
     const handleSaveClick = async () => {
         setNumericDrafts({});
+        setChecklistActionError(null);
         await onSave();
     };
 
@@ -240,6 +336,8 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
         setNumericDrafts({});
         setLocalLogoFeedback(null);
         setFailedLogoUrl(null);
+        setNewChecklistLabel('');
+        setChecklistActionError(null);
         onDiscard?.();
     };
 
@@ -882,6 +980,240 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                         ) : null}
                     </View>
 
+                    {/* Bloque C2: Prefijos de numeración documental (Etapa 2B) */}
+                    <View style={styles.stage2bCard}>
+                        <View style={styles.subGroupHeaderRow}>
+                            <Text style={styles.subGroupTitle}>Prefijos de numeración documental</Text>
+                            <View style={styles.privateBadge}>
+                                <Text style={styles.privateBadgeText}>SOLO NUEVOS DOCUMENTOS</Text>
+                            </View>
+                        </View>
+                        <Text style={styles.stage2bDescription}>
+                            Personaliza el prefijo (2 a 10 caracteres alfanuméricos en mayúscula) aplicado a nuevas cotizaciones y proyectos. Los registros históricos conservan intacto su número original.
+                        </Text>
+
+                        <View style={styles.twoColRow}>
+                            <View style={styles.halfCol}>
+                                <FormInput
+                                    label="Prefijo de cotizaciones (M03)"
+                                    value={settings.quote_number_prefix}
+                                    onChangeText={(text) =>
+                                        handlePrefixChange('quote_number_prefix', text)
+                                    }
+                                    autoCapitalize="characters"
+                                    placeholder="COT"
+                                    error={fieldErrors.quote_number_prefix}
+                                    editable={!isSaving}
+                                />
+                                <Text style={styles.prefixPreviewText}>
+                                    Vista previa: {quoteNumberPreview}
+                                </Text>
+                            </View>
+                            <View style={styles.halfCol}>
+                                <FormInput
+                                    label="Prefijo de proyectos de taller"
+                                    value={settings.project_number_prefix}
+                                    onChangeText={(text) =>
+                                        handlePrefixChange('project_number_prefix', text)
+                                    }
+                                    autoCapitalize="characters"
+                                    placeholder="PRJ"
+                                    error={fieldErrors.project_number_prefix}
+                                    editable={!isSaving}
+                                />
+                                <Text style={styles.prefixPreviewText}>
+                                    Vista previa: {projectNumberPreview}
+                                </Text>
+                            </View>
+                        </View>
+                    </View>
+
+                    {/* Bloque C3: Plantilla editable del checklist ceremonial de entrega M06 (Etapa 2B) */}
+                    <View style={styles.stage2bCard}>
+                        <View style={styles.subGroupHeaderRow}>
+                            <Text style={styles.subGroupTitle}>
+                                Checklist ceremonial de entrega (M06)
+                            </Text>
+                            <View style={styles.checklistCounterBadge}>
+                                <Text style={styles.checklistCounterText}>
+                                    {sortedChecklistItems.length} / {DELIVERY_CHECKLIST_MAX_ITEMS} ÍTEMS · {activeChecklistCount} ACTIVOS
+                                </Text>
+                            </View>
+                        </View>
+                        <Text style={styles.stage2bDescription}>
+                            Administra los puntos de verificación disponibles al cerrar la entrega de una prenda en M06 (máximo {DELIVERY_CHECKLIST_MAX_ITEMS} ítems). Las actas ya selladas permanecen inmutables.
+                        </Text>
+
+                        <View style={styles.checklistEditorList}>
+                            {sortedChecklistItems.map((item, idx) => {
+                                const isFirst = idx === 0;
+                                const isLast = idx === sortedChecklistItems.length - 1;
+                                const canRemove = sortedChecklistItems.length > 1 && !isSaving;
+                                return (
+                                    <View
+                                        key={item.key}
+                                        style={[
+                                            styles.checklistEditorCard,
+                                            !item.active && styles.checklistEditorCardInactive,
+                                        ]}
+                                    >
+                                        <View style={styles.checklistEditorTopRow}>
+                                            <View style={styles.checklistOrderPill}>
+                                                <Text style={styles.checklistOrderPillText}>
+                                                    #{idx + 1}
+                                                </Text>
+                                            </View>
+
+                                            <TouchableOpacity
+                                                style={[
+                                                    styles.checklistStatusBtn,
+                                                    item.active
+                                                        ? styles.checklistStatusBtnActive
+                                                        : styles.checklistStatusBtnInactive,
+                                                ]}
+                                                onPress={() => handleToggleChecklistItem(item.key)}
+                                                disabled={isSaving}
+                                                activeOpacity={0.8}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.checklistStatusBtnText,
+                                                        item.active
+                                                            ? styles.checklistStatusBtnTextActive
+                                                            : styles.checklistStatusBtnTextInactive,
+                                                    ]}
+                                                >
+                                                    {item.active ? '● Activo' : '○ Inactivo'}
+                                                </Text>
+                                            </TouchableOpacity>
+
+                                            <View style={styles.checklistActionCluster}>
+                                                <TouchableOpacity
+                                                    style={[
+                                                        styles.checklistMiniBtn,
+                                                        (isFirst || isSaving) &&
+                                                            styles.checklistMiniBtnDisabled,
+                                                    ]}
+                                                    onPress={() =>
+                                                        handleMoveChecklistItem(item.key, 'up')
+                                                    }
+                                                    disabled={isFirst || isSaving}
+                                                    accessibilityLabel={`Subir ítem ${idx + 1}`}
+                                                >
+                                                    <Text style={styles.checklistMiniBtnText}>↑</Text>
+                                                </TouchableOpacity>
+                                                <TouchableOpacity
+                                                    style={[
+                                                        styles.checklistMiniBtn,
+                                                        (isLast || isSaving) &&
+                                                            styles.checklistMiniBtnDisabled,
+                                                    ]}
+                                                    onPress={() =>
+                                                        handleMoveChecklistItem(item.key, 'down')
+                                                    }
+                                                    disabled={isLast || isSaving}
+                                                    accessibilityLabel={`Bajar ítem ${idx + 1}`}
+                                                >
+                                                    <Text style={styles.checklistMiniBtnText}>↓</Text>
+                                                </TouchableOpacity>
+                                                <TouchableOpacity
+                                                    style={[
+                                                        styles.checklistMiniBtn,
+                                                        styles.checklistDeleteBtn,
+                                                        !canRemove &&
+                                                            styles.checklistMiniBtnDisabled,
+                                                    ]}
+                                                    onPress={() =>
+                                                        handleRemoveChecklistItem(item.key)
+                                                    }
+                                                    disabled={!canRemove}
+                                                    accessibilityLabel={`Eliminar ítem ${idx + 1}`}
+                                                >
+                                                    <Text style={styles.checklistDeleteBtnText}>
+                                                        ✕
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            </View>
+                                        </View>
+
+                                        <TextInput
+                                            style={styles.checklistItemInput}
+                                            value={item.label}
+                                            onChangeText={(text) =>
+                                                handleRenameChecklistItem(item.key, text)
+                                            }
+                                            maxLength={180}
+                                            editable={!isSaving}
+                                            placeholder="Descripción del punto de verificación..."
+                                            placeholderTextColor={colors.textMuted}
+                                        />
+                                    </View>
+                                );
+                            })}
+                        </View>
+
+                        {/* Agregar nuevo ítem al checklist */}
+                        <View style={styles.addChecklistRow}>
+                            <TextInput
+                                style={styles.addChecklistInput}
+                                value={newChecklistLabel}
+                                onChangeText={(text) => {
+                                    setNewChecklistLabel(text);
+                                    if (checklistActionError) setChecklistActionError(null);
+                                }}
+                                maxLength={180}
+                                editable={
+                                    !isSaving &&
+                                    sortedChecklistItems.length < DELIVERY_CHECKLIST_MAX_ITEMS
+                                }
+                                placeholder={
+                                    sortedChecklistItems.length >= DELIVERY_CHECKLIST_MAX_ITEMS
+                                        ? `Límite de ${DELIVERY_CHECKLIST_MAX_ITEMS} ítems alcanzado`
+                                        : 'Nuevo punto de verificación (ej: Etiqueta de cuidados adjunta)...'
+                                }
+                                placeholderTextColor={colors.textMuted}
+                            />
+                            <TouchableOpacity
+                                style={[
+                                    styles.addChecklistBtn,
+                                    (isSaving ||
+                                        sortedChecklistItems.length >=
+                                            DELIVERY_CHECKLIST_MAX_ITEMS ||
+                                        newChecklistLabel.trim().length < 3) &&
+                                        styles.addChecklistBtnDisabled,
+                                ]}
+                                onPress={handleAddChecklistItem}
+                                disabled={
+                                    isSaving ||
+                                    sortedChecklistItems.length >= DELIVERY_CHECKLIST_MAX_ITEMS ||
+                                    newChecklistLabel.trim().length < 3
+                                }
+                                activeOpacity={0.85}
+                            >
+                                <Text style={styles.addChecklistBtnText}>+ Agregar ítem</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        {checklistActionError || fieldErrors.delivery_checklist_template ? (
+                            <Text style={styles.fieldErrorText}>
+                                {checklistActionError || fieldErrors.delivery_checklist_template}
+                            </Text>
+                        ) : null}
+
+                        {/* Compuerta obligatoria inmutable del sistema M06 */}
+                        <View style={styles.lockedGateBox}>
+                            <Text style={styles.lockedGateEyebrow}>
+                                COMPUERTA OBLIGATORIA INMUTABLE · M06
+                            </Text>
+                            <Text style={styles.lockedGateTitle}>
+                                Plena satisfacción y conformidad expresa de la clienta
+                            </Text>
+                            <Text style={styles.lockedGateHint}>
+                                Requisito fijo del sistema (client_satisfaction_confirmed): siempre aparece al cierre del ceremonial de entrega y no puede editarse, desactivarse ni eliminarse.
+                            </Text>
+                        </View>
+                    </View>
+
                     {/* Referencia de solo lectura de métodos de pago existentes (Decisión D6) */}
                     <View style={styles.referenceBox}>
                         <Text style={styles.referenceEyebrow}>
@@ -897,7 +1229,7 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                             ))}
                         </View>
                         <Text style={styles.fieldHint}>
-                            Los prefijos personalizados de numeración y el checklist de entrega editable están planificados para la Etapa 2, preservando los flujos actuales de M03 y M06.
+                            Los métodos de pago soportados en M07 permanecen como referencia de solo lectura (Decisión D6). Los prefijos documentales y el checklist M06 se configuran en los bloques superiores.
                         </Text>
                     </View>
                 </View>
@@ -1319,5 +1651,198 @@ const styles = StyleSheet.create({
         fontSize: 12,
         color: colors.error,
         textAlign: 'center',
+    },
+    stage2bCard: {
+        backgroundColor: '#FBF8F3',
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 6,
+        padding: 16,
+        gap: 12,
+    },
+    stage2bDescription: {
+        fontSize: 12,
+        lineHeight: 18,
+        color: colors.textSecondary,
+    },
+    prefixPreviewText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: colors.bronze,
+        marginTop: -6,
+    },
+    checklistCounterBadge: {
+        backgroundColor: '#EFE6DA',
+        borderWidth: 1,
+        borderColor: '#D8C2A2',
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 3,
+    },
+    checklistCounterText: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.5,
+        color: colors.atelierBlack,
+    },
+    checklistEditorList: {
+        gap: 10,
+    },
+    checklistEditorCard: {
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 5,
+        padding: 10,
+        gap: 8,
+    },
+    checklistEditorCardInactive: {
+        backgroundColor: '#F4F0EA',
+        opacity: 0.78,
+    },
+    checklistEditorTopRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    checklistOrderPill: {
+        backgroundColor: '#EFE6DA',
+        borderRadius: 4,
+        paddingHorizontal: 7,
+        paddingVertical: 3,
+    },
+    checklistOrderPillText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    checklistStatusBtn: {
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderWidth: 1,
+    },
+    checklistStatusBtnActive: {
+        backgroundColor: '#EDF6EF',
+        borderColor: '#9CC7A4',
+    },
+    checklistStatusBtnInactive: {
+        backgroundColor: '#F3ECE4',
+        borderColor: '#D4C7B8',
+    },
+    checklistStatusBtnText: {
+        fontSize: 11,
+        fontWeight: '600',
+    },
+    checklistStatusBtnTextActive: {
+        color: '#2B6436',
+    },
+    checklistStatusBtnTextInactive: {
+        color: colors.textSecondary,
+    },
+    checklistActionCluster: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        marginLeft: 'auto',
+    },
+    checklistMiniBtn: {
+        minWidth: 28,
+        height: 28,
+        borderRadius: 4,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        backgroundColor: '#FAF7F2',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 6,
+    },
+    checklistMiniBtnDisabled: {
+        opacity: 0.35,
+    },
+    checklistMiniBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    checklistDeleteBtn: {
+        borderColor: '#E3B9B5',
+        backgroundColor: '#FDF4F3',
+    },
+    checklistDeleteBtnText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: colors.error,
+    },
+    checklistItemInput: {
+        backgroundColor: '#FAF8F4',
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 4,
+        paddingHorizontal: 10,
+        paddingVertical: 8,
+        fontSize: 13,
+        color: colors.atelierBlack,
+    },
+    addChecklistRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+        marginTop: 4,
+    },
+    addChecklistInput: {
+        flex: 1,
+        minWidth: 220,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 4,
+        paddingHorizontal: 10,
+        paddingVertical: 9,
+        fontSize: 13,
+        color: colors.atelierBlack,
+    },
+    addChecklistBtn: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 4,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    addChecklistBtnDisabled: {
+        opacity: 0.45,
+    },
+    addChecklistBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#FAF7F2',
+        letterSpacing: 0.3,
+    },
+    lockedGateBox: {
+        backgroundColor: '#F5EDE1',
+        borderWidth: 1,
+        borderColor: '#D6B990',
+        borderRadius: 5,
+        padding: 12,
+        gap: 4,
+    },
+    lockedGateEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.8,
+        color: colors.bronze,
+    },
+    lockedGateTitle: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    lockedGateHint: {
+        fontSize: 11,
+        lineHeight: 16,
+        color: colors.textSecondary,
     },
 });
