@@ -118,6 +118,15 @@ export default function DesignerHomeScreen() {
                         <View style={styles.headerActions}>
                             <TouchableOpacity
                                 style={styles.settingsButton}
+                                onPress={() => router.push('/(designer)/journal-studio' as any)}
+                                activeOpacity={0.8}
+                                accessibilityLabel="Administrar The Journal, eventos y prensa"
+                            >
+                                <Text style={styles.settingsButtonText}>📰 The Journal</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.settingsButton}
                                 onPress={() => router.push('/(designer)/settings')}
                                 activeOpacity={0.8}
                                 accessibilityLabel="Abrir configuración del atelier"

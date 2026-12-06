@@ -42,6 +42,7 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === 'fittings' ||
             currentGroup === 'finances' ||
             currentGroup === 'agenda' ||
+            currentGroup === 'journal-studio' ||
             pathname === '/creations' ||
             pathname === '/clients' ||
             pathname === '/patterns' ||
@@ -51,6 +52,7 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             pathname === '/fittings' ||
             pathname === '/finances' ||
             pathname === '/agenda' ||
+            pathname === '/journal-studio' ||
             isDesignerClientPortal;
         const isClientPortalExperience =
             currentGroup === 'mi-portal' ||
@@ -67,7 +69,10 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === '(client)' ||
             isClientPortalExperience ||
             isClientCreationDetail;
-        const inAdminGroup = currentGroup === '(admin)';
+        const inAdminGroup =
+            currentGroup === '(admin)' ||
+            currentGroup === 'journal-admin' ||
+            pathname === '/journal-admin';
         const isSettingsLeaf =
             currentGroup === 'settings' ||
             currentScreen === 'settings' ||
@@ -146,6 +151,9 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === 'exclusividad' ||
             currentGroup === 'servicios' ||
             currentGroup === 'contacto' ||
+            currentGroup === 'journal' ||
+            pathname === '/journal' ||
+            pathname?.startsWith('/journal/') ||
             currentGroup === 'preview-modulo3' ||
             currentGroup === 'preview-modulo4' ||
             currentGroup === 'mannequin-preview' ||

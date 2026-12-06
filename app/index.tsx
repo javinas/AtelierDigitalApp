@@ -22,13 +22,14 @@ import {
     useLandingLanguage,
 } from '../src/context/LandingLanguageContext';
 import { LanguageSelector } from '../src/components/LanguageSelector';
+import { EditorialJournalSection } from '../src/components/journal/EditorialJournalSection';
 import { resolveHomeContinueRoute } from '../src/utils/homeRoute';
 
 function HomeScreenContent() {
     const { session, role, loading, signOut } = useAuth();
     const { width, height: windowHeight } = useWindowDimensions();
     const isDesktop = width >= 940;
-    const { t } = useLandingLanguage();
+    const { language, t } = useLandingLanguage();
 
     const handleContinue = () => {
         router.push(resolveHomeContinueRoute(role));
@@ -569,6 +570,9 @@ function HomeScreenContent() {
                     </TouchableOpacity>
                 </View>
             </View>
+
+            {/* THE JOURNAL / EL JOURNAL — EVENTOS, NOTICIAS Y PRENSA */}
+            <EditorialJournalSection lang={language} mode="landing" />
 
             {/* SECCIÓN EDITORIAL DE CONFIDENCIALIDAD, PRIVACIDAD Y TRANSPARENCIA IA */}
             <View style={styles.trustGovernanceSection}>

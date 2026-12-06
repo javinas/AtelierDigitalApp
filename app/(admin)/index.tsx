@@ -396,6 +396,16 @@ export default function AdminHomeScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                    onPress={() => router.push('/(admin)/journal-admin' as any)}
+                    style={styles.navItem}
+                    activeOpacity={0.8}
+                >
+                    <Text style={styles.navItemText}>
+                        📰 The Journal
+                    </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
                     onPress={() => router.push('/(admin)/communications')}
                     style={styles.navItem}
                     activeOpacity={0.8}
