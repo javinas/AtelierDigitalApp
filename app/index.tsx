@@ -159,6 +159,17 @@ function HomeScreenContent() {
                                     >
                                         <Text style={styles.topNavText}>{t.nav.exclusivity}</Text>
                                     </TouchableOpacity>
+                                    <Text style={styles.topNavBullet}>·</Text>
+                                    <TouchableOpacity
+                                        onPress={() => router.push('/journal' as any)}
+                                        activeOpacity={0.82}
+                                        style={styles.topNavJournalPill}
+                                        accessibilityRole="link"
+                                        accessibilityLabel="The Journal — Eventos, noticias y prensa"
+                                    >
+                                        <Text style={styles.topNavJournalStar}>✦</Text>
+                                        <Text style={styles.topNavJournalText}>{t.nav.journal}</Text>
+                                    </TouchableOpacity>
                                 </View>
 
                                 {/* Selector bilingüe ES / EN */}
@@ -186,6 +197,35 @@ function HomeScreenContent() {
                                 />
                                 <View style={styles.flourishLine} />
                             </View>
+
+                            {/* Insignia Editorial de Lujo — The Journal / Runway 7 NYFW */}
+                            <TouchableOpacity
+                                onPress={() => router.push('/journal' as any)}
+                                activeOpacity={0.86}
+                                style={[
+                                    styles.heroJournalCard,
+                                    !isDesktop && styles.heroJournalCardMobile,
+                                ]}
+                                accessibilityRole="link"
+                                accessibilityLabel={t.hero.journalKicker}
+                            >
+                                <View style={styles.heroJournalCopy}>
+                                    <View style={styles.heroJournalKickerRow}>
+                                        <Text style={styles.heroJournalStar}>✦</Text>
+                                        <Text style={styles.heroJournalKicker}>
+                                            {t.hero.journalKicker}
+                                        </Text>
+                                    </View>
+                                    <Text style={styles.heroJournalTitle}>
+                                        {t.hero.journalTitle}
+                                    </Text>
+                                </View>
+                                <View style={styles.heroJournalCtaBadge}>
+                                    <Text style={styles.heroJournalCtaText}>
+                                        {t.hero.journalCta}
+                                    </Text>
+                                </View>
+                            </TouchableOpacity>
                         </View>
 
                         {/* Tres Líneas de Especialidad con Iconos Lineales Dorados */}
@@ -783,6 +823,8 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'flex-start',
+        gap: 16,
+        flexWrap: 'wrap',
         marginBottom: 20,
     },
     brandBox: {
@@ -819,16 +861,18 @@ const styles = StyleSheet.create({
     headerRightGroup: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 14,
+        gap: 12,
         paddingTop: 8,
         flexWrap: 'wrap',
         justifyContent: 'flex-end',
+        flexShrink: 1,
     },
     topNav: {
-        paddingRight: 4,
+        paddingRight: 2,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 10,
+        flexWrap: 'wrap',
+        gap: 8,
     },
     navTouch: {
         paddingVertical: 4,
@@ -837,7 +881,7 @@ const styles = StyleSheet.create({
     topNavText: {
         color: '#D8CDC0',
         fontSize: 12,
-        letterSpacing: 1.6,
+        letterSpacing: 1.5,
         fontWeight: '400',
         fontFamily: typography.sans,
         opacity: 0.85,
@@ -846,6 +890,98 @@ const styles = StyleSheet.create({
         color: '#C8A870',
         fontSize: 12,
         opacity: 0.7,
+    },
+    topNavJournalPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingVertical: 5,
+        paddingHorizontal: 13,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: 'rgba(212, 175, 106, 0.78)',
+        backgroundColor: 'rgba(197, 160, 89, 0.16)',
+        shadowColor: '#C5A059',
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.25,
+        shadowRadius: 10,
+        elevation: 2,
+    },
+    topNavJournalStar: {
+        color: '#E6C98B',
+        fontSize: 10,
+        lineHeight: 12,
+    },
+    topNavJournalText: {
+        color: '#F6E8CC',
+        fontSize: 12,
+        letterSpacing: 1.2,
+        fontWeight: '600',
+        fontFamily: typography.serif,
+    },
+    heroJournalCard: {
+        marginTop: 18,
+        maxWidth: 472,
+        paddingVertical: 13,
+        paddingHorizontal: 16,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: 'rgba(212, 175, 106, 0.62)',
+        backgroundColor: 'rgba(30, 24, 18, 0.90)',
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 14,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.34,
+        shadowRadius: 18,
+        elevation: 4,
+    },
+    heroJournalCardMobile: {
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+        gap: 10,
+    },
+    heroJournalCopy: {
+        flex: 1,
+        gap: 4,
+    },
+    heroJournalKickerRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+    heroJournalStar: {
+        color: '#E6C98B',
+        fontSize: 10,
+    },
+    heroJournalKicker: {
+        color: '#DFC28D',
+        fontSize: 10,
+        letterSpacing: 2,
+        fontWeight: '700',
+        fontFamily: typography.sans,
+    },
+    heroJournalTitle: {
+        color: '#F9F6F0',
+        fontSize: 14,
+        lineHeight: 20,
+        fontFamily: typography.serif,
+    },
+    heroJournalCtaBadge: {
+        paddingVertical: 7,
+        paddingHorizontal: 12,
+        borderRadius: 4,
+        backgroundColor: '#C5A059',
+        alignSelf: 'center',
+    },
+    heroJournalCtaText: {
+        color: '#171411',
+        fontSize: 10.5,
+        fontWeight: '700',
+        letterSpacing: 1.4,
+        fontFamily: typography.sans,
     },
     heroTextContainer: {
         marginVertical: 10,
