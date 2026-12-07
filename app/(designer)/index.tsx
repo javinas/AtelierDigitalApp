@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     Image,
     Platform,
@@ -13,24 +13,98 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAtelierSettings } from '../../src/context/AtelierSettingsContext';
+import { supabase } from '../../src/supabase';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 
-// Fotografías editoriales de la Casa de Alta Costura
+// Fotografías editoriales únicas por módulo (cero imágenes repetidas)
 const HERO_IMAGE = require('../../assets/service_couture.jpg');
-const JACKET_IMAGE = require('../../assets/garments/jacket.jpg');
 const CARD_CLIENTS = require('../../assets/cards/card_clients.jpg');
+const CARD_DESIGN = require('../../assets/editorial/legal_atelier_workspace.jpg');
 const CARD_CREATIONS = require('../../assets/cards/card_creations.jpg');
 const CARD_PATTERNS = require('../../assets/cards/card_patterns.jpg');
-const CARD_CAD_BANK = require('../../assets/cards/card_cad_bank.jpg');
-const CARD_SECURITY = require('../../assets/cards/card_security.jpg');
-const CARD_DESIGN = require('../../assets/editorial/legal_atelier_workspace.jpg');
+const CARD_FABRICS = require('../../assets/cards/card_fabrics.jpg');
 const CARD_FITTING = require('../../assets/cards/card_fitting.jpg');
+const CARD_FINANCES = require('../../assets/editorial/legal_editorial_archive.jpg');
+const CARD_AGENDA = require('../../assets/creation/atelier_clients_satisfaction.jpg');
+const CARD_PORTAL = require('../../assets/editorial/legal_privacy_custody.jpg');
+const CARD_SECURITY = require('../../assets/cards/card_security.jpg');
+const RUNWAY7_POSTER = require('../../assets/journal/runway7/save-the-date-courtyard.jpg');
+
+interface AtelierPulseSnapshot {
+    clientsCount: number | null;
+    creationsCount: number | null;
+    upcomingAppointmentsCount: number | null;
+    pendingPortalInteractionsCount: number | null;
+}
+
+interface ModuleCardConfig {
+    num: string;
+    tag: string;
+    title: string;
+    tagline: string;
+    summary: string;
+    cta: string;
+    image: any;
+    featured?: boolean;
+    onPress: () => void;
+    secondaryAction?: {
+        label: string;
+        onPress: () => void;
+    };
+}
 
 export default function DesignerHomeScreen() {
     const { user, profile, signOut } = useAuth();
     const { publicSettings } = useAtelierSettings();
     const { width } = useWindowDimensions();
+
+    const [pulse, setPulse] = useState<AtelierPulseSnapshot>({
+        clientsCount: null,
+        creationsCount: null,
+        upcomingAppointmentsCount: null,
+        pendingPortalInteractionsCount: null,
+    });
+
+    useEffect(() => {
+        let active = true;
+
+        const loadAtelierPulse = async () => {
+            try {
+                const nowIso = new Date().toISOString();
+                const [clientsRes, creationsRes, apptsRes, p4Res] = await Promise.all([
+                    supabase.from('clients').select('id', { count: 'exact', head: true }),
+                    supabase.from('creations').select('id', { count: 'exact', head: true }),
+                    supabase
+                        .from('atelier_appointments')
+                        .select('id', { count: 'exact', head: true })
+                        .gte('starts_at', nowIso)
+                        .neq('status', 'cancelled'),
+                    supabase
+                        .from('client_portal_interactions')
+                        .select('id', { count: 'exact', head: true })
+                        .eq('status', 'pending_review'),
+                ]);
+
+                if (!active) return;
+                setPulse({
+                    clientsCount: typeof clientsRes.count === 'number' ? clientsRes.count : null,
+                    creationsCount: typeof creationsRes.count === 'number' ? creationsRes.count : null,
+                    upcomingAppointmentsCount:
+                        typeof apptsRes.count === 'number' ? apptsRes.count : null,
+                    pendingPortalInteractionsCount:
+                        !p4Res.error && typeof p4Res.count === 'number' ? p4Res.count : 0,
+                });
+            } catch {
+                // Degradación silenciosa sin afectar la experiencia visual
+            }
+        };
+
+        void loadAtelierPulse();
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const handleSignOut = async () => {
         await signOut();
@@ -39,43 +113,247 @@ export default function DesignerHomeScreen() {
     const displayName = profile?.full_name || user?.user_metadata?.full_name || 'Diseñadora';
     const displayEmail = profile?.email || user?.email || '';
 
-    // Breakpoints responsivos editoriales
-    // - Desktop amplio: width >= 1120px (4 columnas en experiencias de trabajo, 3 en secundarias)
-    // - Tablet / Desktop compacto: 720px <= width < 1120px (2 columnas fluidas con amplio respiro)
-    // - Móvil: width < 720px (1 columna fluida al 100%)
     const isMobile = width < 720;
     const isTablet = width >= 720 && width < 1120;
     const isDesktop = width >= 1120;
 
-    // Grid "¿Qué quieres hacer hoy?" (4 experiencias visuales)
-    const workExperienceGridStyle = [
+    const gridFourStyle = [
         styles.workGrid,
-        Platform.OS === 'web' && {
-            display: 'grid',
-            gridTemplateColumns: isDesktop
-                ? 'repeat(4, minmax(0, 1fr))'
-                : isTablet
-                ? 'repeat(2, minmax(0, 1fr))'
-                : '1fr',
-            gap: 20,
-            alignItems: 'stretch',
-        } as any,
+        Platform.OS === 'web' &&
+            ({
+                display: 'grid',
+                gridTemplateColumns: isDesktop
+                    ? 'repeat(4, minmax(0, 1fr))'
+                    : isTablet
+                    ? 'repeat(2, minmax(0, 1fr))'
+                    : '1fr',
+                gap: 20,
+                alignItems: 'stretch',
+            } as any),
     ];
 
-    // Grid de Información Secundaria / Infraestructura (4 columnas en desktop, 2 en tablet, 1 en mobile)
-    const secondaryGridStyle = [
-        styles.secondaryGrid,
-        Platform.OS === 'web' && {
-            display: 'grid',
-            gridTemplateColumns: isDesktop
-                ? 'repeat(4, minmax(0, 1fr))'
-                : isTablet
-                ? 'repeat(2, minmax(0, 1fr))'
-                : '1fr',
-            gap: 20,
-            alignItems: 'stretch',
-        } as any,
+    const gridTwoStyle = [
+        styles.twoColGrid,
+        Platform.OS === 'web' &&
+            ({
+                display: 'grid',
+                gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
+                gap: 20,
+                alignItems: 'stretch',
+            } as any),
     ];
+
+    const pulseGridStyle = [
+        styles.pulseGrid,
+        Platform.OS === 'web' &&
+            ({
+                display: 'grid',
+                gridTemplateColumns: isDesktop
+                    ? 'repeat(4, minmax(0, 1fr))'
+                    : isTablet
+                    ? 'repeat(2, minmax(0, 1fr))'
+                    : 'repeat(2, minmax(0, 1fr))',
+                gap: 14,
+            } as any),
+    ];
+
+    const creationDesignModules: ModuleCardConfig[] = [
+        {
+            num: '01',
+            tag: 'M01 · EXPEDIENTES & MEDIDAS',
+            title: 'CLIENTAS',
+            tagline: '“Conoce sus medidas, preferencias e historia.”',
+            summary:
+                'Directorio confidencial, toma histórica de medidas anatómicas en cm, grupos, jornadas rápidas y acceso al Portal M09.',
+            cta: 'ABRIR CLIENTAS',
+            image: CARD_CLIENTS,
+            onPress: () => router.push('/(designer)/clients'),
+        },
+        {
+            num: '02',
+            tag: 'M04 · BIBLIOTECA DE AUTOR',
+            title: 'DISEÑO & MOODBOARD',
+            tagline: '“Da forma al concepto antes del primer trazo.”',
+            summary:
+                'Tableros conceptuales por creación, arquitectura de siluetas, armonías cromáticas de firma y archivo permanente de autor.',
+            cta: 'ABRIR BIBLIOTECA',
+            image: CARD_DESIGN,
+            onPress: () => router.push('/(designer)/library'),
+        },
+        {
+            num: '03',
+            tag: 'M03 · COTIZACIONES A4 & TALLER',
+            title: 'CREACIONES',
+            tagline: '“Convierte una idea en una prenda única.”',
+            summary:
+                'Encargos a medida, propuestas textiles, cotizaciones A4 con numeración atómica (COT/PRJ) y seguimiento de 8 etapas.',
+            cta: 'EXPLORAR CREACIONES',
+            image: CARD_CREATIONS,
+            onPress: () => router.push('/(designer)/creations'),
+        },
+        {
+            num: '04',
+            tag: 'M02 · MOTOR PARAMÉTRICO CAD',
+            title: 'PATRONAJE CAD',
+            tagline: '“Precisión matemática para cada silueta.”',
+            summary:
+                'Trazado paramétrico a medida, auditoría técnica de 11 criterios, linaje histórico y exportación lista para mesa de corte (DXF/SVG/PDF).',
+            cta: 'ABRIR PATRONAJE',
+            image: CARD_PATTERNS,
+            featured: true,
+            onPress: () =>
+                router.push({ pathname: '/(designer)/patterns', params: { workflow: 'hub' } }),
+            secondaryAction: {
+                label: '✦ Banco de Patrones CAD →',
+                onPress: () =>
+                    router.push({ pathname: '/(designer)/patterns', params: { workflow: 'bank' } }),
+            },
+        },
+    ];
+
+    const operationModules: ModuleCardConfig[] = [
+        {
+            num: '05',
+            tag: 'M05 · PROVEEDORES, STOCK & TRM',
+            title: 'MATERIALES & TELAS',
+            tagline: '“La nobleza del textil define la caída.”',
+            summary:
+                'Catálogo visual de telas e insumos, proveedores de confianza, bitácora de inventario y gestión de TRM manual de referencia.',
+            cta: 'ABRIR MATERIALES',
+            image: CARD_FABRICS,
+            onPress: () => router.push('/(designer)/materials'),
+        },
+        {
+            num: '06',
+            tag: 'M06 · CALCE & ENTREGA SOLEMNE',
+            title: 'PRUEBAS & AJUSTES',
+            tagline: '“Cada alfiler perfecciona la silueta final.”',
+            summary:
+                'Bandeja transversal de rondas de prueba sobre glasilla, ajustes en mm, enlace CAD y ceremonial de entrega con checklist configurable.',
+            cta: 'ABRIR PRUEBAS',
+            image: CARD_FITTING,
+            onPress: () => router.push('/(designer)/fittings'),
+        },
+        {
+            num: '07',
+            tag: 'M07 · RECAUDOS & COSTOS COP/USD',
+            title: 'FINANZAS DEL ATELIER',
+            tagline: '“Claridad económica al servicio del arte.”',
+            summary:
+                'Anticipos del 50 %, abonos, cartera por cobrar, gastos de taller bimoneda con TRM referencial visual y paz y salvo de entrega.',
+            cta: 'ABRIR FINANZAS',
+            image: CARD_FINANCES,
+            onPress: () => router.push('/(designer)/finances'),
+        },
+        {
+            num: '08',
+            tag: 'M08 · CITAS & CALENDARIOS',
+            title: 'AGENDA UNIFICADA',
+            tagline: '“Cada encuentro en el atelier, sin traslapes.”',
+            summary:
+                'Vistas Día, Semana y Mes en hora Colombia (-05:00), prevención de choques y exportación editorial A4, Excel y calendarios (.ics).',
+            cta: 'ABRIR AGENDA',
+            image: CARD_AGENDA,
+            onPress: () => router.push('/(designer)/agenda'),
+        },
+    ];
+
+    const renderModuleCard = (mod: ModuleCardConfig) => (
+        <View
+            key={mod.num}
+            style={[
+                styles.experienceCard,
+                mod.featured && styles.experienceCardFeatured,
+                isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull,
+            ]}
+        >
+            <TouchableOpacity
+                onPress={mod.onPress}
+                activeOpacity={0.9}
+                style={styles.experienceImageWrapper}
+                accessibilityLabel={`Abrir ${mod.title}`}
+            >
+                <Image source={mod.image} style={styles.experienceImage} resizeMode="cover" />
+                <View style={styles.experienceImageDimmer} />
+                <View
+                    style={[
+                        styles.experienceTag,
+                        mod.featured && styles.experienceTagFeatured,
+                    ]}
+                >
+                    <Text
+                        style={[
+                            styles.experienceTagText,
+                            mod.featured && styles.experienceTagTextFeatured,
+                        ]}
+                    >
+                        {mod.tag}
+                    </Text>
+                </View>
+            </TouchableOpacity>
+
+            <View style={styles.experienceBody}>
+                <View style={styles.experienceTextTop}>
+                    <View style={styles.cardWatermarkRow}>
+                        <Text
+                            style={[
+                                styles.cardWatermarkText,
+                                mod.featured && styles.cardWatermarkFeatured,
+                            ]}
+                        >
+                            {mod.num}
+                        </Text>
+                    </View>
+                    <Text style={styles.experienceTitle}>{mod.title}</Text>
+                    <Text style={styles.experienceTagline}>{mod.tagline}</Text>
+                    <Text style={styles.experienceSummary}>{mod.summary}</Text>
+                </View>
+
+                <View style={styles.experienceCardFooterGroup}>
+                    <TouchableOpacity
+                        onPress={mod.onPress}
+                        style={[
+                            styles.experienceButton,
+                            mod.featured && styles.experienceButtonFeatured,
+                        ]}
+                        activeOpacity={0.88}
+                        accessibilityLabel={mod.cta}
+                    >
+                        <Text
+                            style={[
+                                styles.experienceButtonText,
+                                mod.featured && styles.experienceButtonTextFeatured,
+                            ]}
+                        >
+                            {mod.cta}
+                        </Text>
+                        <Text
+                            style={[
+                                styles.experienceButtonArrow,
+                                mod.featured && styles.experienceButtonTextFeatured,
+                            ]}
+                        >
+                            →
+                        </Text>
+                    </TouchableOpacity>
+
+                    {mod.secondaryAction ? (
+                        <TouchableOpacity
+                            onPress={mod.secondaryAction.onPress}
+                            style={styles.experienceSecondaryButton}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={styles.experienceSecondaryButtonText}>
+                                {mod.secondaryAction.label}
+                            </Text>
+                        </TouchableOpacity>
+                    ) : null}
+                </View>
+            </View>
+        </View>
+    );
+
+    const pendingP4 = pulse.pendingPortalInteractionsCount ?? 0;
 
     return (
         <View style={styles.container}>
@@ -94,7 +372,9 @@ export default function DesignerHomeScreen() {
                             </Text>
                         </View>
                         <Text style={styles.brandTitle}>ATELIER DIGITAL</Text>
-                        <Text style={styles.brandSubtitle}>Atelier de Autor · Alta Costura & Sastrería</Text>
+                        <Text style={styles.brandSubtitle}>
+                            Atelier de Autor · Alta Costura & Sastrería
+                        </Text>
                     </View>
 
                     <View style={[styles.userSection, isMobile && styles.userSectionMobile]}>
@@ -108,21 +388,25 @@ export default function DesignerHomeScreen() {
                                 <View style={styles.rolePill}>
                                     <Text style={styles.rolePillText}>DISEÑADORA</Text>
                                 </View>
-                                <Text style={styles.userName} numberOfLines={1}>{displayName}</Text>
+                                <Text style={styles.userName} numberOfLines={1}>
+                                    {displayName}
+                                </Text>
                                 {displayEmail ? (
-                                    <Text style={styles.userEmail} numberOfLines={1}>{displayEmail}</Text>
+                                    <Text style={styles.userEmail} numberOfLines={1}>
+                                        {displayEmail}
+                                    </Text>
                                 ) : null}
                             </View>
                         </View>
 
                         <View style={styles.headerActions}>
                             <TouchableOpacity
-                                style={styles.settingsButton}
+                                style={styles.journalHeaderBtn}
                                 onPress={() => router.push('/(designer)/journal-studio' as any)}
-                                activeOpacity={0.8}
+                                activeOpacity={0.85}
                                 accessibilityLabel="Administrar The Journal, eventos y prensa"
                             >
-                                <Text style={styles.settingsButtonText}>📰 The Journal</Text>
+                                <Text style={styles.journalHeaderBtnText}>✦ The Journal</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity
@@ -147,25 +431,33 @@ export default function DesignerHomeScreen() {
                 </View>
             </View>
 
-            <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+            <ScrollView
+                contentContainerStyle={styles.scrollContent}
+                showsVerticalScrollIndicator={false}
+            >
                 {/* ============================================================== */}
                 {/* 2. HERO PRINCIPAL ASIMÉTRICO — Lujo, Autoría & Alta Costura    */}
                 {/* ============================================================== */}
                 <View style={styles.heroCard}>
                     <View style={[styles.heroLayout, isMobile && styles.heroLayoutMobile]}>
-                        {/* Columna de Texto Editorial */}
                         <View style={[styles.heroTextCol, isMobile && styles.heroTextColMobile]}>
                             <View style={styles.heroPrebadge}>
                                 <Text style={styles.heroPrebadgeStar}>✦</Text>
-                                <Text style={styles.heroPrebadgeText}>BY KATHERINE CARROLL · ATELIER DIGITAL</Text>
+                                <Text style={styles.heroPrebadgeText}>
+                                    {publicSettings.commercial_name.toUpperCase()} · ATELIER DIGITAL
+                                </Text>
                             </View>
 
-                            <Text style={[styles.heroHeadline, isMobile && styles.heroHeadlineMobile]}>
+                            <Text
+                                style={[styles.heroHeadline, isMobile && styles.heroHeadlineMobile]}
+                            >
                                 El arte de crear prendas que llevan tu firma.
                             </Text>
 
                             <Text style={styles.heroSubtitle}>
-                                Diseño, medidas, patronaje, fitting y creación. Todo el universo de tu atelier, reunido en un solo lugar.
+                                Diseño, medidas, patronaje CAD, textiles, pruebas, finanzas, agenda,
+                                portal de clientas y prensa internacional. Todo tu atelier en un solo
+                                lienzo editorial.
                             </Text>
 
                             <View style={styles.heroDividerLine} />
@@ -175,15 +467,28 @@ export default function DesignerHomeScreen() {
                                 <Text style={styles.heroGreetingName}>{displayName}</Text>
                             </View>
 
-                            <View style={styles.sessionStatusBadge}>
-                                <View style={styles.greenPulseDot} />
-                                <Text style={styles.sessionStatusText}>
-                                    Sesión autenticada en Supabase · Privilegios de Diseñadora activos
-                                </Text>
+                            <View style={styles.heroQuickCtaRow}>
+                                <TouchableOpacity
+                                    style={styles.heroPrimaryBtn}
+                                    onPress={() => router.push('/(designer)/creations')}
+                                    activeOpacity={0.88}
+                                >
+                                    <Text style={styles.heroPrimaryBtnText}>
+                                        Ir a Creaciones →
+                                    </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={styles.heroSecondaryBtn}
+                                    onPress={() => router.push('/(designer)/agenda')}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={styles.heroSecondaryBtnText}>
+                                        Agenda del Día
+                                    </Text>
+                                </TouchableOpacity>
                             </View>
                         </View>
 
-                        {/* Columna Fotográfica Dominante */}
                         <View style={[styles.heroImageCol, isMobile && styles.heroImageColMobile]}>
                             <View style={styles.imageFrame}>
                                 <Image
@@ -193,11 +498,17 @@ export default function DesignerHomeScreen() {
                                 />
                                 <View style={styles.imageOverlayGradient}>
                                     <View style={styles.imageOverlayTopBar}>
-                                        <Text style={styles.imageCaptionBrand}>ATELIER DE ALTA COSTURA</Text>
+                                        <Text style={styles.imageCaptionBrand}>
+                                            ATELIER DE ALTA COSTURA
+                                        </Text>
                                         <Text style={styles.imageCaptionDot}>✦</Text>
                                     </View>
-                                    <Text style={styles.imageCaptionAuthor}>Katherine Carroll · Haute Couture</Text>
-                                    <Text style={styles.imageCaptionSub}>Confección artesanal · Piezas de autor</Text>
+                                    <Text style={styles.imageCaptionAuthor}>
+                                        Katherine Carroll · Haute Couture
+                                    </Text>
+                                    <Text style={styles.imageCaptionSub}>
+                                        Confección artesanal · Piezas de autor · M01–M09 activos
+                                    </Text>
                                 </View>
                             </View>
                         </View>
@@ -205,232 +516,284 @@ export default function DesignerHomeScreen() {
                 </View>
 
                 {/* ============================================================== */}
-                {/* 3. “¿QUÉ QUIERES HACER HOY?” — 4 EXPERIENCIAS PRINCIPALES      */}
+                {/* 3. PULSO EN VIVO DEL ATELIER (4 KPIs elegantes en tiempo real) */}
+                {/* ============================================================== */}
+                <View style={styles.pulseBand}>
+                    <View style={styles.pulseHeaderRow}>
+                        <Text style={styles.pulseEyebrow}>✦ PULSO EN VIVO DEL ATELIER</Text>
+                        <Text style={styles.pulseMeta}>Sincronizado en tiempo real</Text>
+                    </View>
+
+                    <View style={pulseGridStyle}>
+                        <TouchableOpacity
+                            style={styles.pulseKpiCard}
+                            onPress={() => router.push('/(designer)/clients')}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={styles.pulseKpiLabel}>CLIENTAS REGISTRADAS</Text>
+                            <Text style={styles.pulseKpiValue}>
+                                {pulse.clientsCount !== null ? pulse.clientsCount : '—'}
+                            </Text>
+                            <Text style={styles.pulseKpiSub}>Expedientes y Portales M09 →</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={styles.pulseKpiCard}
+                            onPress={() => router.push('/(designer)/creations')}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={styles.pulseKpiLabel}>CREACIONES EN ATELIER</Text>
+                            <Text style={styles.pulseKpiValue}>
+                                {pulse.creationsCount !== null ? pulse.creationsCount : '—'}
+                            </Text>
+                            <Text style={styles.pulseKpiSub}>Ciclo comercial y taller →</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={styles.pulseKpiCard}
+                            onPress={() => router.push('/(designer)/agenda')}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={styles.pulseKpiLabel}>CITAS PRÓXIMAS (M08)</Text>
+                            <Text style={styles.pulseKpiValue}>
+                                {pulse.upcomingAppointmentsCount !== null
+                                    ? pulse.upcomingAppointmentsCount
+                                    : '—'}
+                            </Text>
+                            <Text style={styles.pulseKpiSub}>Agenda sin traslapes →</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={[
+                                styles.pulseKpiCard,
+                                pendingP4 > 0 && styles.pulseKpiCardHighlight,
+                            ]}
+                            onPress={() => router.push('/(designer)/clients')}
+                            activeOpacity={0.85}
+                        >
+                            <Text
+                                style={[
+                                    styles.pulseKpiLabel,
+                                    pendingP4 > 0 && styles.pulseKpiLabelHighlight,
+                                ]}
+                            >
+                                PORTAL M09 P4 POR REVISAR
+                            </Text>
+                            <Text
+                                style={[
+                                    styles.pulseKpiValue,
+                                    pendingP4 > 0 && styles.pulseKpiValueHighlight,
+                                ]}
+                            >
+                                {pulse.pendingPortalInteractionsCount !== null
+                                    ? pulse.pendingPortalInteractionsCount
+                                    : '—'}
+                            </Text>
+                            <Text style={styles.pulseKpiSub}>
+                                {pendingP4 > 0
+                                    ? '✦ Aprobaciones/notas nuevas →'
+                                    : 'Aprobaciones y notas al día →'}
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+
+                {/* ============================================================== */}
+                {/* 4. BLOQUE 1 — CREACIÓN Y DISEÑO DE AUTOR (M01, M04, M03, M02)  */}
                 {/* ============================================================== */}
                 <View style={styles.sectionHeader}>
                     <View style={styles.sectionHeaderLine} />
                     <View style={styles.sectionHeaderTitleBox}>
-                        <Text style={styles.sectionEyebrow}>✦ EXPERIENCIAS DE TRABAJO</Text>
-                        <Text style={styles.sectionTitle}>¿Qué quieres hacer hoy?</Text>
+                        <Text style={styles.sectionEyebrow}>✦ CREACIÓN & DISEÑO DE AUTOR</Text>
+                        <Text style={styles.sectionTitle}>Del Concepto al Patrón Maestro</Text>
                         <Text style={styles.sectionSubtitle}>
-                            Explora cada dimensión del atelier: desde el registro de la clienta y el diseño a medida, hasta la ingeniería del patrón y el archivo histórico.
+                            Clientas, dirección estética, encargos a medida e ingeniería paramétrica
+                            CAD en un flujo limpio y armonioso.
                         </Text>
                     </View>
                     <View style={styles.sectionHeaderLine} />
                 </View>
 
-                {/* 4 Experiencias Visuales Editoriales */}
-                <View style={workExperienceGridStyle}>
-                    {/* 1. CLIENTAS */}
-                    <View style={[styles.experienceCard, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}>
-                        <View style={styles.experienceImageWrapper}>
-                            <Image
-                                source={CARD_CLIENTS}
-                                style={styles.experienceImage}
-                                resizeMode="cover"
-                            />
-                            <View style={styles.experienceImageDimmer} />
-                            <View style={styles.experienceTag}>
-                                <Text style={styles.experienceTagText}>EXPEDIENTES & MEDIDAS</Text>
-                            </View>
-                        </View>
+                <View style={gridFourStyle}>{creationDesignModules.map(renderModuleCard)}</View>
 
-                        <View style={styles.experienceBody}>
-                            <View style={styles.experienceTextTop}>
-                                <View style={styles.cardWatermarkRow}>
-                                    <Text style={styles.cardWatermarkText}>01</Text>
-                                </View>
-                                <Text style={styles.experienceTitle}>CLIENTAS</Text>
-                                <Text style={styles.experienceTagline}>
-                                    “Conoce sus medidas, preferencias e historia.”
-                                </Text>
-                                <Text style={styles.experienceSummary}>
-                                    Directorio confidencial, toma histórica de medidas anatómicas en cm y notas de ajuste personalizadas.
-                                </Text>
-                            </View>
-
-                            <TouchableOpacity
-                                onPress={() => router.push('/(designer)/clients')}
-                                style={styles.experienceButton}
-                                activeOpacity={0.88}
-                                accessibilityLabel="Entrar a Clientas"
-                            >
-                                <Text style={styles.experienceButtonText}>ENTRAR</Text>
-                                <Text style={styles.experienceButtonArrow}>→</Text>
-                            </TouchableOpacity>
-                        </View>
+                {/* ============================================================== */}
+                {/* 5. BLOQUE 2 — OPERACIÓN, TALLER Y FINANZAS (M05, M06, M07, M08)*/}
+                {/* ============================================================== */}
+                <View style={styles.sectionHeader}>
+                    <View style={styles.sectionHeaderLine} />
+                    <View style={styles.sectionHeaderTitleBox}>
+                        <Text style={styles.sectionEyebrow}>✦ OPERACIÓN, TALLER & FINANZAS</Text>
+                        <Text style={styles.sectionTitle}>
+                            Textiles, Pruebas, Control Económico y Agenda
+                        </Text>
+                        <Text style={styles.sectionSubtitle}>
+                            Cada módulo operativo con su propia casa visual: proveedores, calce sobre
+                            glasilla, recaudos COP/USD y citas.
+                        </Text>
                     </View>
+                    <View style={styles.sectionHeaderLine} />
+                </View>
 
-                    {/* 2. CREACIONES */}
-                    <View style={[styles.experienceCard, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}>
-                        <View style={styles.experienceImageWrapper}>
-                            <Image
-                                source={CARD_CREATIONS}
-                                style={styles.experienceImage}
-                                resizeMode="cover"
-                            />
-                            <View style={styles.experienceImageDimmer} />
-                            <View style={styles.experienceTag}>
-                                <Text style={styles.experienceTagText}>PROYECTOS & FITTING</Text>
-                            </View>
-                        </View>
+                <View style={gridFourStyle}>{operationModules.map(renderModuleCard)}</View>
 
-                        <View style={styles.experienceBody}>
-                            <View style={styles.experienceTextTop}>
-                                <View style={styles.cardWatermarkRow}>
-                                    <Text style={styles.cardWatermarkText}>02</Text>
-                                </View>
-                                <Text style={styles.experienceTitle}>CREACIONES</Text>
-                                <Text style={styles.experienceTagline}>
-                                    “Convierte una idea en una prenda única.”
-                                </Text>
-                                <Text style={styles.experienceSummary}>
-                                    Encargos a medida, vinculación canónica de clientas, diagnóstico ontológico y cierre de ficha técnica.
-                                </Text>
-                            </View>
-
-                            <View style={styles.experienceCardFooterGroup}>
-                                <TouchableOpacity
-                                    onPress={() => router.push('/(designer)/creations')}
-                                    style={[styles.experienceButton, { marginTop: 0 }]}
-                                    activeOpacity={0.88}
-                                    accessibilityLabel="Explorar Creaciones"
-                                >
-                                    <Text style={styles.experienceButtonText}>EXPLORAR</Text>
-                                    <Text style={styles.experienceButtonArrow}>→</Text>
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    onPress={() => router.push('/(designer)/materials')}
-                                    style={styles.experienceSecondaryButton}
-                                    activeOpacity={0.85}
-                                    accessibilityLabel="Abrir Materiales y Proveedores"
-                                >
-                                    <Text style={styles.experienceSecondaryButtonText}>
-                                        ✦ Materiales & Proveedores
-                                    </Text>
-                                    <Text style={styles.experienceSecondaryButtonArrow}>→</Text>
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    onPress={() => router.push('/(designer)/fittings')}
-                                    style={[styles.experienceSecondaryButton, { marginTop: 6 }]}
-                                    activeOpacity={0.85}
-                                    accessibilityLabel="Abrir Pruebas y Ajustes"
-                                >
-                                    <Text style={styles.experienceSecondaryButtonText}>
-                                        ✦ Pruebas & Ajustes (M06)
-                                    </Text>
-                                    <Text style={styles.experienceSecondaryButtonArrow}>→</Text>
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    onPress={() => router.push('/(designer)/finances')}
-                                    style={[styles.experienceSecondaryButton, { marginTop: 6 }]}
-                                    activeOpacity={0.85}
-                                    accessibilityLabel="Abrir Finanzas y Costos"
-                                >
-                                    <Text style={styles.experienceSecondaryButtonText}>
-                                        ✦ Finanzas & Costos (M07)
-                                    </Text>
-                                    <Text style={styles.experienceSecondaryButtonArrow}>→</Text>
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    onPress={() => router.push('/(designer)/agenda')}
-                                    style={[styles.experienceSecondaryButton, { marginTop: 6 }]}
-                                    activeOpacity={0.85}
-                                    accessibilityLabel="Abrir Agenda del Atelier"
-                                >
-                                    <Text style={styles.experienceSecondaryButtonText}>
-                                        ✦ Agenda del Atelier (M08)
-                                    </Text>
-                                    <Text style={styles.experienceSecondaryButtonArrow}>→</Text>
-                                </TouchableOpacity>
-                            </View>
-                        </View>
-                    </View>
-
-                    {/* 3. PATRONAJE (Módulo 02 · Motor CAD & Experiencias de Patronaje) */}
-                    <View style={[styles.experienceCard, styles.experienceCardFeatured, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}>
-                        <TouchableOpacity
-                            onPress={() => router.push({ pathname: '/(designer)/patterns', params: { workflow: 'hub' } })}
-                            activeOpacity={0.88}
-                            style={styles.experienceImageWrapper}
-                            accessibilityLabel="Abrir Módulo 02 de Patronaje"
+                {/* ============================================================== */}
+                {/* 6. ESCAPARATE EDITORIAL — THE JOURNAL · RUNWAY 7 NYFW          */}
+                {/* ============================================================== */}
+                <View style={styles.journalShowcaseCard}>
+                    <View
+                        style={[
+                            styles.journalShowcaseLayout,
+                            isMobile && styles.journalShowcaseLayoutMobile,
+                        ]}
+                    >
+                        <View
+                            style={[
+                                styles.journalPosterStage,
+                                isMobile && styles.journalPosterStageMobile,
+                            ]}
                         >
                             <Image
-                                source={CARD_PATTERNS}
+                                source={RUNWAY7_POSTER}
+                                style={styles.journalPosterImg}
+                                resizeMode="contain"
+                            />
+                        </View>
+
+                        <View style={styles.journalShowcaseContent}>
+                            <View style={styles.journalBadgesRow}>
+                                <View style={styles.journalGoldBadge}>
+                                    <Text style={styles.journalGoldBadgeText}>
+                                        ✦ THE JOURNAL · PRENSA & EVENTOS
+                                    </Text>
+                                </View>
+                                <View style={styles.journalLiveBadge}>
+                                    <Text style={styles.journalLiveBadgeText}>● PUBLICADO EN WEB</Text>
+                                </View>
+                            </View>
+
+                            <Text style={styles.journalShowcaseTitle}>
+                                Runway 7 · New York Fashion Week
+                            </Text>
+                            <Text style={styles.journalShowcaseItalic}>
+                                Colección “Barranquilla: Alma del Caribe” · 10 de febrero de 2027
+                            </Text>
+                            <Text style={styles.journalShowcaseText}>
+                                Gestiona tus eventos internacionales, sube y ordena las fotografías
+                                oficiales de campaña, publica artículos bilingües (ES/EN) e importa
+                                fuentes de prensa como borradores antes de salir al aire.
+                            </Text>
+
+                            <View style={styles.journalActionsRow}>
+                                <TouchableOpacity
+                                    style={styles.journalPrimaryCta}
+                                    onPress={() =>
+                                        router.push('/(designer)/journal-studio' as any)
+                                    }
+                                    activeOpacity={0.88}
+                                >
+                                    <Text style={styles.journalPrimaryCtaText}>
+                                        ADMINISTRAR THE JOURNAL →
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={styles.journalSecondaryCta}
+                                    onPress={() => router.push('/journal' as any)}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={styles.journalSecondaryCtaText}>
+                                        Ver vista pública ↗
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    </View>
+                </View>
+
+                {/* ============================================================== */}
+                {/* 7. EXPERIENCIA DE CLIENTA (M09) & CONFIGURACIÓN DEL ATELIER    */}
+                {/* ============================================================== */}
+                <View style={gridTwoStyle}>
+                    {/* Portal Privado de Clientas M09 */}
+                    <View style={styles.featureWideCard}>
+                        <View style={styles.featureWideImageWrap}>
+                            <Image
+                                source={CARD_PORTAL}
                                 style={styles.experienceImage}
                                 resizeMode="cover"
                             />
                             <View style={styles.experienceImageDimmer} />
-                            <View style={[styles.experienceTag, styles.experienceTagGold]}>
-                                <Text style={styles.experienceTagGoldText}>✦ MOTOR CAD · 16 PIEZAS</Text>
-                            </View>
-                        </TouchableOpacity>
-
-                        <View style={styles.experienceBody}>
-                            <View style={styles.experienceTextTop}>
-                                <View style={styles.cardWatermarkRow}>
-                                    <Text style={styles.cardWatermarkGold}>03 ✦</Text>
-                                </View>
-                                <Text style={[styles.experienceTitle, styles.experienceTitleGold]}>PATRONAJE</Text>
-                                <Text style={styles.experienceTaglineGold}>
-                                    “Transforma medidas y diseño en geometría.”
-                                </Text>
-                                <Text style={styles.experienceSummary}>
-                                    Trazado paramétrico determinístico, visor 2D en mesa CAD, 11 criterios de corte y exportación física 1:1.
+                            <View style={styles.experienceTagFeatured}>
+                                <Text style={styles.experienceTagTextFeatured}>
+                                    M09 · PORTAL ZERO TRUST + ZIMBRA ACTIVO
                                 </Text>
                             </View>
-
+                        </View>
+                        <View style={styles.featureWideBody}>
+                            <View style={styles.featureWideTextTop}>
+                                <Text style={styles.featureWideEyebrow}>
+                                    EXPERIENCIA EXCLUSIVA DE CLIENTA
+                                </Text>
+                                <Text style={styles.featureWideTitle}>
+                                    Portal Privado de Clientas (M09)
+                                </Text>
+                                <Text style={styles.featureWideDesc}>
+                                    Activa el acceso por clienta con Doble Candado, despacha
+                                    invitaciones reales desde invitaciones@bykatherinecarroll.com y
+                                    revisa las aprobaciones y observaciones (P4) que envían tus
+                                    clientas sobre bocetos, telas y cotizaciones.
+                                </Text>
+                            </View>
                             <TouchableOpacity
-                                onPress={() => router.push({ pathname: '/(designer)/patterns', params: { workflow: 'hub' } })}
-                                style={styles.experienceButtonFeatured}
-                                activeOpacity={0.9}
-                                accessibilityLabel="Abrir Módulo 02 de Patronaje"
+                                style={styles.experienceButton}
+                                onPress={() => router.push('/(designer)/clients')}
+                                activeOpacity={0.88}
                             >
-                                <Text style={styles.experienceButtonFeaturedText}>ABRIR</Text>
-                                <Text style={styles.experienceButtonFeaturedArrow}>→</Text>
+                                <Text style={styles.experienceButtonText}>
+                                    GESTIONAR PORTALES EN CLIENTAS
+                                </Text>
+                                <Text style={styles.experienceButtonArrow}>→</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
 
-                    {/* 4. BANCO DE PATRONES */}
-                    <View style={[styles.experienceCard, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}>
-                        <View style={styles.experienceImageWrapper}>
+                    {/* Centro de Configuración & Mi Perfil */}
+                    <View style={styles.featureWideCard}>
+                        <View style={styles.featureWideImageWrap}>
                             <Image
-                                source={CARD_CAD_BANK}
+                                source={CARD_SECURITY}
                                 style={styles.experienceImage}
                                 resizeMode="cover"
                             />
                             <View style={styles.experienceImageDimmer} />
                             <View style={styles.experienceTag}>
-                                <Text style={styles.experienceTagText}>BIBLIOTECA TÉCNICA</Text>
+                                <Text style={styles.experienceTagText}>
+                                    ETAPA 2 COMPLETA · IDENTIDAD & PERFIL
+                                </Text>
                             </View>
                         </View>
-
-                        <View style={styles.experienceBody}>
-                            <View style={styles.experienceTextTop}>
-                                <View style={styles.cardWatermarkRow}>
-                                    <Text style={styles.cardWatermarkText}>04</Text>
-                                </View>
-                                <Text style={styles.experienceTitle}>BANCO DE PATRONES</Text>
-                                <Text style={styles.experienceTagline}>
-                                    “Tu biblioteca técnica de conocimiento y experiencia.”
+                        <View style={styles.featureWideBody}>
+                            <View style={styles.featureWideTextTop}>
+                                <Text style={styles.featureWideEyebrow}>
+                                    GOBERNANZA Y PERSONALIZACIÓN
                                 </Text>
-                                <Text style={styles.experienceSummary}>
-                                    Catálogo histórico de patrones generados, linaje inmutable de revisiones y exportación física en SVG/DXF.
+                                <Text style={styles.featureWideTitle}>
+                                    Centro de Configuración & Mi Perfil
+                                </Text>
+                                <Text style={styles.featureWideDesc}>
+                                    Personaliza logotipo oficial (Web y móvil), datos comerciales,
+                                    prefijos automáticos de cotización/proyecto (COT/PRJ), plantilla
+                                    de checklist de entrega M06 y cambio de contraseña en sesión.
                                 </Text>
                             </View>
-
                             <TouchableOpacity
-                                onPress={() => router.push('/(designer)/pattern-bank')}
                                 style={styles.experienceButton}
+                                onPress={() => router.push('/(designer)/settings')}
                                 activeOpacity={0.88}
-                                accessibilityLabel="Explorar Banco de Patrones"
                             >
-                                <Text style={styles.experienceButtonText}>EXPLORAR</Text>
+                                <Text style={styles.experienceButtonText}>
+                                    ABRIR CONFIGURACIÓN & MI PERFIL
+                                </Text>
                                 <Text style={styles.experienceButtonArrow}>→</Text>
                             </TouchableOpacity>
                         </View>
@@ -438,141 +801,7 @@ export default function DesignerHomeScreen() {
                 </View>
 
                 {/* ============================================================== */}
-                {/* 4. “CONTINUAR EN EL ATELIER” — Mesa de Trabajo Activa          */}
-                {/* ============================================================== */}
-                <View style={styles.workbenchWrap}>
-                    <View style={styles.sectionHeader}>
-                        <View style={styles.sectionHeaderLine} />
-                        <View style={styles.sectionHeaderTitleBox}>
-                            <Text style={styles.sectionEyebrow}>✦ MESA DE TRABAJO ACTIVA</Text>
-                            <Text style={styles.sectionTitle}>Continuar en el Atelier</Text>
-                            <Text style={styles.sectionSubtitle}>
-                                Retoma tu última creación exactamente en el punto de confección donde la dejaste.
-                            </Text>
-                        </View>
-                        <View style={styles.sectionHeaderLine} />
-                    </View>
-
-                    {/* Pieza Editorial Destacada de Mesa de Trabajo */}
-                    <View style={styles.workbenchCard}>
-                        <View style={[styles.workbenchLayout, isMobile && styles.workbenchLayoutMobile]}>
-                            {/* Fotografía de la prenda en taller (jacket.jpg) */}
-                            <View style={[styles.workbenchImageCol, isMobile && styles.workbenchImageColMobile]}>
-                                <Image
-                                    source={JACKET_IMAGE}
-                                    style={styles.workbenchImage}
-                                    resizeMode="cover"
-                                />
-                                <View style={styles.workbenchImageBadge}>
-                                    <Text style={styles.workbenchImageBadgeText}>EN PROCESO · FITTING ACTIVO</Text>
-                                </View>
-                            </View>
-
-                            {/* Expediente técnico de avance */}
-                            <View style={[styles.workbenchContentCol, isMobile && styles.workbenchContentColMobile]}>
-                                <View style={styles.workbenchTopRow}>
-                                    <View style={styles.workbenchPill}>
-                                        <Text style={styles.workbenchPillText}>ENCARGO A MEDIDA · ALTA COSTURA</Text>
-                                    </View>
-                                    <Text style={styles.workbenchWatermark}>v1.1</Text>
-                                </View>
-
-                                <Text style={styles.workbenchPieceTitle}>Chaqueta Sastre de Prueba C15</Text>
-                                <Text style={styles.workbenchPieceSubtitle}>
-                                    Laura Martínez · Patrón Paramétrico v1.1
-                                </Text>
-
-                                <View style={styles.workbenchGridDetails}>
-                                    <View style={styles.workbenchDetailItem}>
-                                        <Text style={styles.workbenchDetailLabel}>CLIENTA</Text>
-                                        <Text style={styles.workbenchDetailValue}>Laura Martínez</Text>
-                                        <Text style={styles.workbenchDetailSub}>Expediente #LM-04 · Medidas confirmadas</Text>
-                                    </View>
-                                    <View style={styles.workbenchDetailItem}>
-                                        <Text style={styles.workbenchDetailLabel}>ETAPA ACTUAL</Text>
-                                        <Text style={styles.workbenchDetailValue}>05 · Fitting sobre Glasilla (Toile)</Text>
-                                        <Text style={styles.workbenchDetailSub}>Pines activos en hombro y entalle</Text>
-                                    </View>
-                                    <View style={styles.workbenchDetailItemFull}>
-                                        <Text style={styles.workbenchDetailLabel}>ÚLTIMO AVANCE</Text>
-                                        <Text style={styles.workbenchDetailValue}>
-                                            16 piezas geométricas generadas · Auditoría de corte aprobada (11/11 criterios)
-                                        </Text>
-                                    </View>
-                                </View>
-
-                                <View style={styles.workbenchActionsRow}>
-                                    <TouchableOpacity
-                                        onPress={() => router.push('/(designer)/patterns')}
-                                        style={styles.workbenchPrimaryButton}
-                                        activeOpacity={0.88}
-                                        accessibilityLabel="Continuar en el Motor de Patronaje"
-                                    >
-                                        <Text style={styles.workbenchPrimaryButtonText}>CONTINUAR</Text>
-                                        <Text style={styles.workbenchPrimaryButtonArrow}>→</Text>
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        onPress={() => router.push('/(designer)/creations')}
-                                        style={styles.workbenchSecondaryButton}
-                                        activeOpacity={0.85}
-                                        accessibilityLabel="Abrir expediente de creación"
-                                    >
-                                        <Text style={styles.workbenchSecondaryButtonText}>Ver Expediente</Text>
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        onPress={() => router.push('/(designer)/materials')}
-                                        style={styles.workbenchSecondaryButton}
-                                        activeOpacity={0.85}
-                                        accessibilityLabel="Abrir Materiales y Proveedores desde mesa de trabajo"
-                                    >
-                                        <Text style={styles.workbenchSecondaryButtonText}>Materiales y Proveedores</Text>
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        onPress={() => router.push('/(designer)/fittings')}
-                                        style={styles.workbenchSecondaryButton}
-                                        activeOpacity={0.85}
-                                        accessibilityLabel="Abrir Pruebas y Ajustes desde mesa de trabajo"
-                                    >
-                                        <Text style={styles.workbenchSecondaryButtonText}>Pruebas & Ajustes</Text>
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        onPress={() => router.push('/(designer)/finances')}
-                                        style={styles.workbenchSecondaryButton}
-                                        activeOpacity={0.85}
-                                        accessibilityLabel="Abrir Finanzas del Atelier desde mesa de trabajo"
-                                    >
-                                        <Text style={styles.workbenchSecondaryButtonText}>Finanzas del Atelier</Text>
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        onPress={() => router.push('/(designer)/agenda')}
-                                        style={styles.workbenchSecondaryButton}
-                                        activeOpacity={0.85}
-                                        accessibilityLabel="Abrir Agenda del Atelier desde mesa de trabajo"
-                                    >
-                                        <Text style={styles.workbenchSecondaryButtonText}>Agenda del Atelier</Text>
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        onPress={() => router.push('/(designer)/settings')}
-                                        style={styles.workbenchSecondaryButton}
-                                        activeOpacity={0.85}
-                                        accessibilityLabel="Abrir Centro de Configuración del Atelier desde mesa de trabajo"
-                                    >
-                                        <Text style={styles.workbenchSecondaryButtonText}>⚙ Configuración del Atelier</Text>
-                                    </TouchableOpacity>
-                                </View>
-                            </View>
-                        </View>
-                    </View>
-                </View>
-
-                {/* ============================================================== */}
-                {/* 5. MANIFIESTO EDITORIAL — Franja Oscura                        */}
+                {/* 8. MANIFIESTO EDITORIAL — Franja Oscura                        */}
                 {/* ============================================================== */}
                 <View style={styles.manifestoBand}>
                     <View style={styles.manifestoInner}>
@@ -588,225 +817,27 @@ export default function DesignerHomeScreen() {
 
                         <View style={styles.manifestoSignatureRow}>
                             <View style={styles.manifestoRule} />
-                            <Text style={styles.manifestoAuthor}>KATHERINE CARROLL · HAUTE COUTURE</Text>
+                            <Text style={styles.manifestoAuthor}>
+                                KATHERINE CARROLL · HAUTE COUTURE
+                            </Text>
                             <View style={styles.manifestoRule} />
                         </View>
                     </View>
                 </View>
 
                 {/* ============================================================== */}
-                {/* 6. INFORMACIÓN SECUNDARIA — Tratamiento Ligero/Editorial       */}
-                {/* ============================================================== */}
-                <View style={styles.subordinatedSectionWrap}>
-                    <View style={styles.subordinatedHeader}>
-                        <Text style={styles.subordinatedEyebrow}>✦ INFRAESTRUCTURA & PRÓXIMAS FASES</Text>
-                        <Text style={styles.subordinatedTitle}>Servicios de Soporte & Futuras Fases</Text>
-                        <Text style={styles.subordinatedSubtitle}>
-                            Infraestructura técnica activa y módulos en fase de desarrollo de taller.
-                        </Text>
-                    </View>
-
-                    <View style={secondaryGridStyle}>
-                        {/* FUNDACIÓN & SEGURIDAD */}
-                        <View style={[styles.subordinatedCard, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}>
-                            <View style={styles.subordinatedImageWrapper}>
-                                <Image
-                                    source={CARD_SECURITY}
-                                    style={styles.subordinatedImage}
-                                    resizeMode="cover"
-                                />
-                                <View style={styles.experienceImageDimmer} />
-                                <View style={styles.experienceTag}>
-                                    <Text style={styles.experienceTagText}>SISTEMA & ACCESO</Text>
-                                </View>
-                            </View>
-                            <View style={styles.subordinatedBody}>
-                                <View>
-                                    <Text style={styles.subordinatedCardTitle}>Fundación & Seguridad</Text>
-                                    <Text style={styles.subordinatedCardText}>
-                                        Autenticación de dos roles en Supabase, políticas Row-Level Security (RLS) y credenciales de taller activas.
-                                    </Text>
-                                </View>
-                                <View style={styles.securityCheckBadge}>
-                                    <Text style={styles.securityCheckIcon}>✓</Text>
-                                    <Text style={styles.securityCheckText}>Infraestructura protegida en Supabase</Text>
-                                </View>
-                            </View>
-                        </View>
-
-                        {/* MÓDULO 04: DISEÑO, MOODBOARD & BIBLIOTECA */}
-                        <TouchableOpacity
-                            style={[styles.subordinatedCard, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}
-                            onPress={() => router.push('/(designer)/library')}
-                            activeOpacity={0.85}
-                            accessibilityLabel="Abrir Biblioteca de Diseño y Moodboard"
-                        >
-                            <View style={styles.subordinatedImageWrapper}>
-                                <Image
-                                    source={CARD_DESIGN}
-                                    style={styles.subordinatedImage}
-                                    resizeMode="cover"
-                                />
-                                <View style={styles.experienceImageDimmer} />
-                                <View style={styles.experienceTag}>
-                                    <Text style={styles.experienceTagText}>MÓDULO 04 · ACTIVO</Text>
-                                </View>
-                            </View>
-                            <View style={styles.subordinatedBody}>
-                                <View>
-                                    <Text style={styles.subordinatedCardTitle}>Diseño, Moodboard & Biblioteca</Text>
-                                    <Text style={styles.subordinatedCardText}>
-                                        Tablero conceptual por creación, armonías cromáticas de firma, siluetas y archivo permanente de autor.
-                                    </Text>
-                                </View>
-                                <View style={styles.securityCheckBadge}>
-                                    <Text style={styles.securityCheckIcon}>✦</Text>
-                                    <Text style={styles.securityCheckText}>Abrir Biblioteca de Diseño →</Text>
-                                </View>
-                            </View>
-                        </TouchableOpacity>
-
-                        {/* MÓDULO 06: PRUEBAS & AJUSTES */}
-                        <TouchableOpacity
-                            style={[styles.subordinatedCard, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}
-                            onPress={() => router.push('/(designer)/fittings')}
-                            activeOpacity={0.85}
-                            accessibilityLabel="Abrir Bandeja de Pruebas y Ajustes"
-                        >
-                            <View style={styles.subordinatedImageWrapper}>
-                                <Image
-                                    source={CARD_FITTING}
-                                    style={styles.subordinatedImage}
-                                    resizeMode="cover"
-                                />
-                                <View style={styles.experienceImageDimmer} />
-                                <View style={styles.experienceTag}>
-                                    <Text style={styles.experienceTagText}>MÓDULO 06 · ACTIVO</Text>
-                                </View>
-                            </View>
-                            <View style={styles.subordinatedBody}>
-                                <View>
-                                    <Text style={styles.subordinatedCardTitle}>Pruebas & Ajustes de Taller</Text>
-                                    <Text style={styles.subordinatedCardText}>
-                                        Bandeja transversal de calce sobre glasilla, trazabilidad de ajustes anatómicos, enlace CAD y ceremonial de entrega.
-                                    </Text>
-                                </View>
-                                <View style={styles.securityCheckBadge}>
-                                    <Text style={styles.securityCheckIcon}>✦</Text>
-                                    <Text style={styles.securityCheckText}>Abrir Pruebas & Ajustes →</Text>
-                                </View>
-                            </View>
-                        </TouchableOpacity>
-
-                        {/* MÓDULO 07: COSTOS & FINANZAS DEL ATELIER */}
-                        <TouchableOpacity
-                            style={[styles.subordinatedCard, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}
-                            onPress={() => router.push('/(designer)/finances')}
-                            activeOpacity={0.85}
-                            accessibilityLabel="Abrir Bandeja de Costos y Finanzas del Atelier"
-                        >
-                            <View style={styles.subordinatedImageWrapper}>
-                                <Image
-                                    source={CARD_CREATIONS}
-                                    style={styles.subordinatedImage}
-                                    resizeMode="cover"
-                                />
-                                <View style={styles.experienceImageDimmer} />
-                                <View style={styles.experienceTag}>
-                                    <Text style={styles.experienceTagText}>MÓDULO 07 · ACTIVO</Text>
-                                </View>
-                            </View>
-                            <View style={styles.subordinatedBody}>
-                                <View>
-                                    <Text style={styles.subordinatedCardTitle}>Costos & Finanzas del Atelier</Text>
-                                    <Text style={styles.subordinatedCardText}>
-                                        Control de anticipos (50%), recaudos, carteras por cobrar, egresos de taller y rentabilidad bimoneda.
-                                    </Text>
-                                </View>
-                                <View style={styles.securityCheckBadge}>
-                                    <Text style={styles.securityCheckIcon}>✦</Text>
-                                    <Text style={styles.securityCheckText}>Abrir Finanzas del Atelier →</Text>
-                                </View>
-                            </View>
-                        </TouchableOpacity>
-
-                        {/* MÓDULO 08: AGENDA DEL ATELIER */}
-                        <TouchableOpacity
-                            style={[styles.subordinatedCard, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}
-                            onPress={() => router.push('/(designer)/agenda')}
-                            activeOpacity={0.85}
-                            accessibilityLabel="Abrir Agenda Unificada del Atelier"
-                        >
-                            <View style={styles.subordinatedImageWrapper}>
-                                <Image
-                                    source={CARD_FITTING}
-                                    style={styles.subordinatedImage}
-                                    resizeMode="cover"
-                                />
-                                <View style={styles.experienceImageDimmer} />
-                                <View style={styles.experienceTag}>
-                                    <Text style={styles.experienceTagText}>MÓDULO 08 · ACTIVO</Text>
-                                </View>
-                            </View>
-                            <View style={styles.subordinatedBody}>
-                                <View>
-                                    <Text style={styles.subordinatedCardTitle}>Agenda del Atelier</Text>
-                                    <Text style={styles.subordinatedCardText}>
-                                        Calendario día/semana/mes con citas, pruebas M06, entregas M03, jornadas M02 y actividades internas sin traslapes.
-                                    </Text>
-                                </View>
-                                <View style={styles.securityCheckBadge}>
-                                    <Text style={styles.securityCheckIcon}>✦</Text>
-                                    <Text style={styles.securityCheckText}>Abrir Agenda del Atelier →</Text>
-                                </View>
-                            </View>
-                        </TouchableOpacity>
-
-                        {/* CENTRO DE CONFIGURACIÓN DEL ATELIER (ETAPA 1) */}
-                        <TouchableOpacity
-                            style={[styles.subordinatedCard, isDesktop ? styles.colFourth : isTablet ? styles.colHalf : styles.colFull]}
-                            onPress={() => router.push('/(designer)/settings')}
-                            activeOpacity={0.85}
-                            accessibilityLabel="Abrir Centro de Configuración del Atelier"
-                        >
-                            <View style={styles.subordinatedImageWrapper}>
-                                <Image
-                                    source={CARD_SECURITY}
-                                    style={styles.subordinatedImage}
-                                    resizeMode="cover"
-                                />
-                                <View style={styles.experienceImageDimmer} />
-                                <View style={styles.experienceTag}>
-                                    <Text style={styles.experienceTagText}>CONFIGURACIÓN · ACTIVO</Text>
-                                </View>
-                            </View>
-                            <View style={styles.subordinatedBody}>
-                                <View>
-                                    <Text style={styles.subordinatedCardTitle}>Centro de Configuración</Text>
-                                    <Text style={styles.subordinatedCardText}>
-                                        Identidad de marca, logotipo institucional, preferencias de moneda/fecha, parámetros comerciales y Mi Perfil.
-                                    </Text>
-                                </View>
-                                <View style={styles.securityCheckBadge}>
-                                    <Text style={styles.securityCheckIcon}>⚙</Text>
-                                    <Text style={styles.securityCheckText}>Abrir Configuración del Atelier →</Text>
-                                </View>
-                            </View>
-                        </TouchableOpacity>
-                    </View>
-                </View>
-
-                {/* ============================================================== */}
-                {/* 7. FOOTER EDITORIAL SOBRIO                                     */}
+                {/* 9. FOOTER EDITORIAL SOBRIO                                     */}
                 {/* ============================================================== */}
                 <View style={styles.footerContainer}>
                     <View style={styles.footerLine} />
                     <View style={styles.footerContent}>
                         <Text style={styles.footerStar}>✦</Text>
                         <Text style={styles.footerBrand}>ATELIER DIGITAL</Text>
-                        <Text style={styles.footerAuthor}>Atelier de Autor · By Katherine Carroll</Text>
+                        <Text style={styles.footerAuthor}>
+                            Atelier de Autor · By Katherine Carroll
+                        </Text>
                         <Text style={styles.footerTagline}>
-                            Sistema Especializado de Alta Costura, Medidas & Patronaje Paramétrico
+                            Ecosistema Integral de Alta Costura · Módulos M01 a M09 & The Journal
                         </Text>
                     </View>
                 </View>
@@ -818,346 +849,402 @@ export default function DesignerHomeScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: colors.background, // #F8F2E9
+        backgroundColor: colors.ivoryWarm,
     },
-
-    // 1. Header Editorial
     headerWrapper: {
         backgroundColor: colors.surface,
         borderBottomWidth: 1,
         borderBottomColor: colors.sand,
     },
     headerInner: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: 12,
-        paddingHorizontal: 32,
-        paddingTop: Platform.OS === 'web' ? 20 : 44,
-        paddingBottom: 20,
         maxWidth: 1280,
         width: '100%',
         alignSelf: 'center',
+        paddingHorizontal: 28,
+        paddingVertical: 16,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 16,
     },
     headerInnerMobile: {
+        paddingHorizontal: 16,
         flexDirection: 'column',
         alignItems: 'flex-start',
-        gap: 16,
-        paddingHorizontal: 20,
-        paddingTop: 36,
-        paddingBottom: 16,
     },
     brandBox: {
-        justifyContent: 'center',
+        gap: 2,
     },
     monogramRow: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        marginBottom: 2,
     },
     goldStar: {
         color: colors.champagneGold,
-        fontSize: 10,
+        fontSize: 12,
     },
     brandEyebrow: {
-        color: colors.champagneGold,
         fontSize: 10,
         fontWeight: '700',
         letterSpacing: 2,
+        color: colors.champagneGold,
     },
     brandTitle: {
-        color: colors.atelierBlack,
         fontFamily: typography.serif,
         fontSize: 22,
-        fontWeight: '600',
-        letterSpacing: 1.5,
+        letterSpacing: 2.4,
+        color: colors.atelierBlack,
     },
     brandSubtitle: {
-        color: colors.textSecondary,
         fontSize: 11,
-        letterSpacing: 0.5,
-        marginTop: 2,
+        color: colors.textMuted,
+        letterSpacing: 0.4,
     },
     userSection: {
         flexDirection: 'row',
-        flexWrap: 'wrap',
         alignItems: 'center',
-        gap: 12,
+        flexWrap: 'wrap',
+        gap: 14,
     },
     userSectionMobile: {
         width: '100%',
         justifyContent: 'space-between',
-        paddingTop: 10,
-        borderTopWidth: 1,
-        borderTopColor: colors.sand,
     },
     userProfileInfo: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 12,
+        gap: 10,
     },
     avatarCircle: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
+        width: 40,
+        height: 40,
+        borderRadius: 20,
         backgroundColor: colors.atelierBlack,
         borderWidth: 1.5,
         borderColor: colors.champagneGold,
-        justifyContent: 'center',
         alignItems: 'center',
+        justifyContent: 'center',
     },
     avatarText: {
-        color: colors.ivoryWarm,
-        fontSize: 15,
-        fontWeight: '600',
         fontFamily: typography.serif,
+        fontSize: 17,
+        color: colors.champagneGold,
+        fontWeight: '700',
     },
     userTextCol: {
-        justifyContent: 'center',
+        maxWidth: 210,
     },
     rolePill: {
         alignSelf: 'flex-start',
-        backgroundColor: '#F3ECE1',
+        backgroundColor: '#F5EFE2',
         borderWidth: 1,
-        borderColor: colors.sand,
-        paddingHorizontal: 6,
+        borderColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 8,
         paddingVertical: 1,
-        borderRadius: 3,
         marginBottom: 2,
     },
     rolePillText: {
-        color: colors.bronze,
         fontSize: 9,
         fontWeight: '700',
         letterSpacing: 1,
+        color: colors.bronze,
     },
     userName: {
-        color: colors.atelierBlack,
         fontSize: 13,
-        fontWeight: '600',
-        maxWidth: 180,
+        fontWeight: '700',
+        color: colors.atelierBlack,
     },
     userEmail: {
-        color: colors.textSecondary,
         fontSize: 11,
-        maxWidth: 180,
+        color: colors.textMuted,
     },
     headerActions: {
         flexDirection: 'row',
-        alignItems: 'center',
         flexWrap: 'wrap',
+        alignItems: 'center',
         gap: 8,
     },
-    settingsButton: {
+    journalHeaderBtn: {
+        backgroundColor: colors.atelierBlack,
         borderWidth: 1,
         borderColor: colors.champagneGold,
-        borderRadius: 4,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        backgroundColor: '#FCFAF7',
-    },
-    settingsButtonText: {
-        color: colors.atelierBlack,
-        fontSize: 12,
-        fontWeight: '600',
-    },
-    signOutButton: {
-        borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 4,
+        borderRadius: 999,
         paddingHorizontal: 14,
         paddingVertical: 8,
-        backgroundColor: colors.surfaceSubtle,
     },
-    signOutButtonText: {
-        color: colors.textPrimary,
+    journalHeaderBtnText: {
         fontSize: 12,
-        fontWeight: '600',
+        fontWeight: '700',
+        color: colors.champagneGold,
         letterSpacing: 0.4,
     },
-
-    // Contenedor principal de scroll
+    settingsButton: {
+        backgroundColor: colors.ivoryWarm,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 999,
+        paddingHorizontal: 13,
+        paddingVertical: 8,
+    },
+    settingsButtonText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    signOutButton: {
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 999,
+        paddingHorizontal: 13,
+        paddingVertical: 8,
+    },
+    signOutButtonText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.textSecondary,
+    },
     scrollContent: {
-        paddingHorizontal: 24,
-        paddingTop: 28,
-        paddingBottom: 60,
         maxWidth: 1280,
         width: '100%',
         alignSelf: 'center',
+        paddingHorizontal: 24,
+        paddingTop: 28,
+        paddingBottom: 64,
+        gap: 28,
     },
-
-    // 2. Hero Principal Asimétrico
     heroCard: {
         backgroundColor: colors.surface,
-        borderRadius: 8,
+        borderRadius: 10,
         borderWidth: 1,
         borderColor: colors.sand,
         overflow: 'hidden',
-        marginBottom: 40,
-        shadowColor: colors.atelierBlack,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.04,
+        shadowColor: '#000',
+        shadowOpacity: 0.05,
         shadowRadius: 16,
-        elevation: 2,
+        shadowOffset: { width: 0, height: 6 },
     },
     heroLayout: {
         flexDirection: 'row',
         alignItems: 'stretch',
     },
     heroLayoutMobile: {
-        flexDirection: 'column-reverse',
+        flexDirection: 'column',
     },
     heroTextCol: {
-        flex: 1.2,
-        padding: 40,
+        flex: 1.15,
+        padding: 36,
         justifyContent: 'center',
+        gap: 14,
     },
     heroTextColMobile: {
-        padding: 24,
+        padding: 22,
     },
     heroPrebadge: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        backgroundColor: '#F8F2E9',
-        borderWidth: 1,
-        borderColor: colors.sand,
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 4,
-        alignSelf: 'flex-start',
-        marginBottom: 16,
     },
     heroPrebadgeStar: {
         color: colors.champagneGold,
-        fontSize: 10,
+        fontSize: 12,
     },
     heroPrebadgeText: {
-        color: colors.bronze,
         fontSize: 10,
         fontWeight: '700',
-        letterSpacing: 1.6,
+        letterSpacing: 2,
+        color: colors.champagneGold,
     },
     heroHeadline: {
-        color: colors.atelierBlack,
         fontFamily: typography.serif,
-        fontSize: 34,
-        fontWeight: '500',
-        lineHeight: 42,
-        marginBottom: 16,
+        fontSize: 38,
+        lineHeight: 45,
+        color: colors.atelierBlack,
     },
     heroHeadlineMobile: {
-        fontSize: 27,
+        fontSize: 28,
         lineHeight: 34,
     },
     heroSubtitle: {
-        color: colors.textSecondary,
         fontSize: 14,
         lineHeight: 22,
-        marginBottom: 20,
-        maxWidth: 540,
+        color: colors.textSecondary,
     },
     heroDividerLine: {
-        height: 1,
-        backgroundColor: colors.sand,
-        marginBottom: 18,
+        width: 56,
+        height: 2,
+        backgroundColor: colors.champagneGold,
+        marginVertical: 2,
     },
     heroGreetingRow: {
-        marginBottom: 14,
+        gap: 2,
     },
     heroGreetingLabel: {
-        color: colors.champagneGold,
-        fontSize: 9.5,
+        fontSize: 10,
         fontWeight: '700',
         letterSpacing: 1.5,
-        marginBottom: 2,
+        color: colors.textMuted,
     },
     heroGreetingName: {
-        color: colors.atelierBlack,
         fontFamily: typography.serif,
-        fontSize: 19,
-        fontWeight: '600',
+        fontSize: 21,
+        color: colors.atelierBlack,
     },
-    sessionStatusBadge: {
+    heroQuickCtaRow: {
         flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        paddingTop: 12,
+        flexWrap: 'wrap',
+        gap: 10,
+        marginTop: 6,
     },
-    greenPulseDot: {
-        width: 7,
-        height: 7,
-        borderRadius: 4,
-        backgroundColor: colors.success,
+    heroPrimaryBtn: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 6,
+        paddingHorizontal: 18,
+        paddingVertical: 11,
     },
-    sessionStatusText: {
-        color: colors.textMuted,
+    heroPrimaryBtnText: {
+        color: colors.ivoryWarm,
         fontSize: 12,
-        letterSpacing: 0.2,
+        fontWeight: '700',
+        letterSpacing: 0.8,
+    },
+    heroSecondaryBtn: {
+        backgroundColor: '#F5EFE2',
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 6,
+        paddingHorizontal: 16,
+        paddingVertical: 11,
+    },
+    heroSecondaryBtnText: {
+        color: colors.atelierBlack,
+        fontSize: 12,
+        fontWeight: '700',
+        letterSpacing: 0.4,
     },
     heroImageCol: {
-        flex: 1.05,
+        flex: 0.95,
         minHeight: 340,
-        backgroundColor: colors.surfaceSubtle,
     },
     heroImageColMobile: {
-        minHeight: 220,
+        minHeight: 240,
     },
     imageFrame: {
         flex: 1,
         position: 'relative',
         overflow: 'hidden',
+        backgroundColor: colors.atelierBlack,
     },
     heroImage: {
         width: '100%',
         height: '100%',
-        minHeight: 320,
     },
     imageOverlayGradient: {
         position: 'absolute',
-        bottom: 0,
         left: 0,
         right: 0,
+        bottom: 0,
         padding: 20,
-        backgroundColor: 'rgba(23, 20, 17, 0.78)',
+        backgroundColor: 'rgba(23, 20, 17, 0.72)',
+        gap: 3,
     },
     imageOverlayTopBar: {
         flexDirection: 'row',
+        justifyContent: 'space-between',
         alignItems: 'center',
-        gap: 6,
-        marginBottom: 2,
     },
     imageCaptionBrand: {
-        color: colors.champagneGold,
-        fontSize: 9,
+        fontSize: 10,
         fontWeight: '700',
-        letterSpacing: 2,
+        letterSpacing: 1.6,
+        color: colors.champagneGold,
     },
     imageCaptionDot: {
         color: colors.champagneGold,
-        fontSize: 9,
+        fontSize: 12,
     },
     imageCaptionAuthor: {
-        color: '#FAF7F2',
         fontFamily: typography.serif,
-        fontSize: 14,
-        fontWeight: '500',
+        fontSize: 17,
+        color: '#FFFFFF',
     },
     imageCaptionSub: {
-        color: '#D8CCBA',
         fontSize: 11,
-        marginTop: 2,
-        fontStyle: 'italic',
+        color: '#D8CFC2',
     },
-
-    // 3. Cabecera de Sección
+    pulseBand: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#3A3126',
+        padding: 20,
+        gap: 14,
+    },
+    pulseHeaderRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 8,
+    },
+    pulseEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 2,
+        color: colors.champagneGold,
+    },
+    pulseMeta: {
+        fontSize: 11,
+        color: '#B8ADA0',
+    },
+    pulseGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 14,
+    },
+    pulseKpiCard: {
+        flex: 1,
+        minWidth: 150,
+        backgroundColor: '#221E1A',
+        borderWidth: 1,
+        borderColor: '#3B3228',
+        borderRadius: 8,
+        padding: 16,
+        gap: 4,
+    },
+    pulseKpiCardHighlight: {
+        backgroundColor: '#2A2217',
+        borderColor: colors.champagneGold,
+    },
+    pulseKpiLabel: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1.2,
+        color: '#B8ADA0',
+    },
+    pulseKpiLabelHighlight: {
+        color: colors.champagneGold,
+    },
+    pulseKpiValue: {
+        fontFamily: typography.serif,
+        fontSize: 30,
+        color: '#FAF8F4',
+    },
+    pulseKpiValueHighlight: {
+        color: colors.champagneGold,
+    },
+    pulseKpiSub: {
+        fontSize: 11,
+        color: '#C9B99F',
+    },
     sectionHeader: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 26,
         gap: 16,
+        marginTop: 6,
     },
     sectionHeaderLine: {
         flex: 1,
@@ -1166,89 +1253,69 @@ const styles = StyleSheet.create({
     },
     sectionHeaderTitleBox: {
         alignItems: 'center',
-        paddingHorizontal: 8,
+        maxWidth: 620,
+        gap: 4,
     },
     sectionEyebrow: {
-        color: colors.champagneGold,
         fontSize: 10,
         fontWeight: '700',
         letterSpacing: 2,
-        marginBottom: 4,
+        color: colors.champagneGold,
     },
     sectionTitle: {
-        color: colors.atelierBlack,
         fontFamily: typography.serif,
-        fontSize: 27,
-        fontWeight: '600',
-        letterSpacing: 1,
+        fontSize: 28,
+        color: colors.atelierBlack,
+        textAlign: 'center',
     },
     sectionSubtitle: {
-        color: colors.textSecondary,
         fontSize: 13,
+        lineHeight: 19,
+        color: colors.textSecondary,
         textAlign: 'center',
-        maxWidth: 640,
-        marginTop: 6,
-        lineHeight: 18,
     },
-
-    // Layout de Columnas Responsivas
-    colFourth: {
-        flex: 1,
-        minWidth: 260,
-    },
-    colThird: {
-        flex: 1,
-        minWidth: 280,
-    },
-    colHalf: {
-        flex: 1,
-        minWidth: 320,
-    },
-    colFull: {
-        width: '100%',
-        minWidth: '100%',
-    },
-
-    // Grid "¿Qué quieres hacer hoy?"
     workGrid: {
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap: 20,
-        marginBottom: 44,
+    },
+    twoColGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 20,
+    },
+    colFourth: {
+        width: '100%',
+    },
+    colHalf: {
+        width: '100%',
+    },
+    colFull: {
         width: '100%',
     },
     experienceCard: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 8,
+        backgroundColor: colors.surface,
+        borderRadius: 10,
         borderWidth: 1,
         borderColor: colors.sand,
         overflow: 'hidden',
+        flexDirection: 'column',
         justifyContent: 'space-between',
-        boxSizing: 'border-box' as any,
-        shadowColor: colors.atelierBlack,
-        shadowOffset: { width: 0, height: 4 },
+        shadowColor: '#000',
         shadowOpacity: 0.04,
-        shadowRadius: 10,
-        elevation: 2,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
     },
     experienceCardFeatured: {
-        borderWidth: 2,
         borderColor: colors.champagneGold,
-        backgroundColor: '#FFFDF9',
-        shadowColor: colors.champagneGold,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.15,
-        shadowRadius: 14,
-        elevation: 4,
+        borderWidth: 1.5,
     },
     experienceImageWrapper: {
         width: '100%',
-        height: 154,
+        height: 190,
         position: 'relative',
-        backgroundColor: colors.surfaceSubtle,
         overflow: 'hidden',
-        borderBottomWidth: 1,
-        borderBottomColor: colors.sand,
+        backgroundColor: colors.atelierBlack,
     },
     experienceImage: {
         width: '100%',
@@ -1257,555 +1324,345 @@ const styles = StyleSheet.create({
     experienceImageDimmer: {
         position: 'absolute',
         top: 0,
-        left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: 'rgba(23, 20, 17, 0.12)',
+        left: 0,
+        backgroundColor: 'rgba(23, 20, 17, 0.22)',
     },
     experienceTag: {
         position: 'absolute',
-        top: 10,
-        left: 10,
-        backgroundColor: 'rgba(23, 20, 17, 0.8)',
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        borderRadius: 3,
-        borderWidth: 1,
-        borderColor: 'rgba(230, 217, 200, 0.4)',
+        left: 12,
+        bottom: 12,
+        backgroundColor: 'rgba(23, 20, 17, 0.82)',
+        borderRadius: 4,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+    },
+    experienceTagFeatured: {
+        position: 'absolute',
+        left: 12,
+        bottom: 12,
+        backgroundColor: colors.champagneGold,
+        borderRadius: 4,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
     },
     experienceTagText: {
-        color: '#FAF7F2',
-        fontSize: 8.5,
+        fontSize: 9,
         fontWeight: '700',
-        letterSpacing: 1.2,
+        letterSpacing: 1.1,
+        color: colors.ivoryWarm,
     },
-    experienceTagGold: {
-        backgroundColor: 'rgba(23, 20, 17, 0.95)',
-        borderColor: colors.champagneGold,
-    },
-    experienceTagGoldText: {
-        color: colors.champagneGold,
-        fontSize: 8.5,
+    experienceTagTextFeatured: {
+        fontSize: 9,
         fontWeight: '700',
-        letterSpacing: 1.2,
+        letterSpacing: 1.1,
+        color: colors.atelierBlack,
     },
     experienceBody: {
-        padding: 22,
         flex: 1,
+        padding: 18,
         justifyContent: 'space-between',
+        gap: 14,
     },
     experienceTextTop: {
-        width: '100%',
+        gap: 6,
     },
     cardWatermarkRow: {
         flexDirection: 'row',
-        justifyContent: 'flex-end',
-        marginBottom: 2,
+        justifyContent: 'space-between',
+        alignItems: 'center',
     },
     cardWatermarkText: {
         fontFamily: typography.serif,
-        fontSize: 18,
-        fontWeight: '600',
-        color: colors.sand,
+        fontSize: 22,
+        color: '#D5C6B2',
+        lineHeight: 24,
     },
-    cardWatermarkGold: {
-        fontFamily: typography.serif,
-        fontSize: 18,
-        fontWeight: '700',
+    cardWatermarkFeatured: {
         color: colors.champagneGold,
     },
     experienceTitle: {
-        color: colors.atelierBlack,
         fontFamily: typography.serif,
-        fontSize: 20,
-        fontWeight: '600',
-        letterSpacing: 0.8,
-        marginBottom: 8,
-    },
-    experienceTitleGold: {
+        fontSize: 19,
+        letterSpacing: 0.6,
         color: colors.atelierBlack,
     },
     experienceTagline: {
+        fontSize: 12,
+        fontStyle: 'italic',
         color: colors.bronze,
-        fontFamily: typography.serif,
-        fontStyle: 'italic',
-        fontSize: 13.5,
-        lineHeight: 19,
-        marginBottom: 8,
-    },
-    experienceTaglineGold: {
-        color: colors.champagneGold,
-        fontFamily: typography.serif,
-        fontStyle: 'italic',
-        fontSize: 13.5,
-        lineHeight: 19,
-        marginBottom: 8,
+        lineHeight: 17,
     },
     experienceSummary: {
+        fontSize: 12,
+        lineHeight: 18,
         color: colors.textSecondary,
-        fontSize: 12,
-        lineHeight: 17,
-        marginBottom: 18,
-    },
-    experienceButton: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        backgroundColor: colors.surfaceSubtle,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        paddingVertical: 12,
-        paddingHorizontal: 16,
-        borderRadius: 4,
-        marginTop: 'auto',
-    },
-    experienceButtonText: {
-        color: colors.atelierBlack,
-        fontSize: 12,
-        fontWeight: '700',
-        letterSpacing: 1.2,
-    },
-    experienceButtonArrow: {
-        color: colors.atelierBlack,
-        fontSize: 14,
-        fontWeight: '700',
-    },
-    experienceButtonFeatured: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        backgroundColor: colors.atelierBlack,
-        borderWidth: 1,
-        borderColor: colors.champagneGold,
-        paddingVertical: 12,
-        paddingHorizontal: 16,
-        borderRadius: 4,
-        marginTop: 'auto',
-    },
-    experienceButtonFeaturedText: {
-        color: '#FAF7F2',
-        fontSize: 12,
-        fontWeight: '700',
-        letterSpacing: 1.2,
-    },
-    experienceButtonFeaturedArrow: {
-        color: colors.champagneGold,
-        fontSize: 14,
-        fontWeight: '700',
     },
     experienceCardFooterGroup: {
-        marginTop: 'auto',
         gap: 8,
     },
-    experienceSecondaryButton: {
+    experienceButton: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 6,
+        paddingHorizontal: 14,
+        paddingVertical: 11,
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        backgroundColor: '#FFFDF9',
+    },
+    experienceButtonFeatured: {
+        backgroundColor: colors.champagneGold,
+    },
+    experienceButtonText: {
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 1.1,
+        color: colors.ivoryWarm,
+    },
+    experienceButtonTextFeatured: {
+        color: colors.atelierBlack,
+    },
+    experienceButtonArrow: {
+        fontSize: 14,
+        color: colors.champagneGold,
+        fontWeight: '700',
+    },
+    experienceSecondaryButton: {
+        backgroundColor: '#FAF7F1',
         borderWidth: 1,
-        borderColor: '#D6C3A5',
-        paddingVertical: 10,
-        paddingHorizontal: 14,
-        borderRadius: 4,
+        borderColor: colors.sand,
+        borderRadius: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        alignItems: 'center',
     },
     experienceSecondaryButtonText: {
+        fontSize: 11,
+        fontWeight: '600',
         color: colors.bronze,
-        fontSize: 11.5,
-        fontWeight: '700',
-        letterSpacing: 0.4,
     },
-    experienceSecondaryButtonArrow: {
-        color: colors.bronze,
-        fontSize: 13,
-        fontWeight: '700',
-    },
-
-    // 4. Mesa de Trabajo: Continuar en el Atelier
-    workbenchWrap: {
-        marginBottom: 44,
-    },
-    workbenchCard: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 8,
+    journalShowcaseCard: {
+        backgroundColor: '#171411',
+        borderRadius: 12,
         borderWidth: 1.5,
         borderColor: colors.champagneGold,
         overflow: 'hidden',
-        shadowColor: colors.atelierBlack,
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.05,
-        shadowRadius: 14,
-        elevation: 2,
     },
-    workbenchLayout: {
+    journalShowcaseLayout: {
         flexDirection: 'row',
         alignItems: 'stretch',
     },
-    workbenchLayoutMobile: {
+    journalShowcaseLayoutMobile: {
         flexDirection: 'column',
     },
-    workbenchImageCol: {
-        flex: 0.9,
-        minHeight: 280,
-        backgroundColor: colors.surfaceSubtle,
+    journalPosterStage: {
+        width: 280,
+        height: 350,
+        backgroundColor: '#120F0D',
+        padding: 14,
         position: 'relative',
         overflow: 'hidden',
-        borderRightWidth: 1,
-        borderRightColor: colors.sand,
-    },
-    workbenchImageColMobile: {
-        minHeight: 220,
-        borderRightWidth: 0,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.sand,
-    },
-    workbenchImage: {
-        width: '100%',
-        height: '100%',
-        minHeight: 280,
-    },
-    workbenchImageBadge: {
-        position: 'absolute',
-        top: 14,
-        left: 14,
-        backgroundColor: 'rgba(23, 20, 17, 0.85)',
-        borderWidth: 1,
-        borderColor: colors.champagneGold,
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 4,
-    },
-    workbenchImageBadgeText: {
-        color: colors.champagneGold,
-        fontSize: 9.5,
-        fontWeight: '700',
-        letterSpacing: 1.2,
-    },
-    workbenchContentCol: {
-        flex: 1.2,
-        padding: 32,
-        justifyContent: 'space-between',
-    },
-    workbenchContentColMobile: {
-        padding: 22,
-    },
-    workbenchTopRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 10,
-    },
-    workbenchPill: {
-        backgroundColor: '#F8F2E9',
-        borderWidth: 1,
-        borderColor: colors.sand,
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        borderRadius: 4,
-    },
-    workbenchPillText: {
-        color: colors.bronze,
-        fontSize: 9,
-        fontWeight: '700',
-        letterSpacing: 1.2,
-    },
-    workbenchWatermark: {
-        fontFamily: typography.serif,
-        fontSize: 18,
-        fontWeight: '600',
-        color: colors.champagneGold,
-    },
-    workbenchPieceTitle: {
-        color: colors.atelierBlack,
-        fontFamily: typography.serif,
-        fontSize: 24,
-        fontWeight: '600',
-        letterSpacing: 0.5,
-        marginBottom: 4,
-    },
-    workbenchPieceSubtitle: {
-        color: colors.bronze,
-        fontFamily: typography.serif,
-        fontStyle: 'italic',
-        fontSize: 14,
-        marginBottom: 18,
-    },
-    workbenchGridDetails: {
-        backgroundColor: '#FAF7F2',
-        borderRadius: 6,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        padding: 16,
-        gap: 12,
-        marginBottom: 22,
-    },
-    workbenchDetailItem: {
-        borderBottomWidth: 1,
-        borderBottomColor: 'rgba(230, 217, 200, 0.6)',
-        paddingBottom: 8,
-    },
-    workbenchDetailItemFull: {
-        paddingTop: 2,
-    },
-    workbenchDetailLabel: {
-        color: colors.champagneGold,
-        fontSize: 9,
-        fontWeight: '700',
-        letterSpacing: 1.2,
-        marginBottom: 2,
-    },
-    workbenchDetailValue: {
-        color: colors.atelierBlack,
-        fontSize: 13,
-        fontWeight: '600',
-        marginBottom: 1,
-    },
-    workbenchDetailSub: {
-        color: colors.textSecondary,
-        fontSize: 11,
-        fontStyle: 'italic',
-    },
-    workbenchActionsRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: 12,
-    },
-    workbenchPrimaryButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        backgroundColor: colors.atelierBlack,
-        paddingVertical: 13,
-        paddingHorizontal: 22,
-        borderRadius: 4,
-        borderWidth: 1,
-        borderColor: colors.atelierBlack,
-    },
-    workbenchPrimaryButtonText: {
-        color: '#FAF7F2',
-        fontSize: 12.5,
-        fontWeight: '700',
-        letterSpacing: 1.2,
-    },
-    workbenchPrimaryButtonArrow: {
-        color: colors.champagneGold,
-        fontSize: 15,
-        fontWeight: '700',
-    },
-    workbenchSecondaryButton: {
-        paddingVertical: 13,
-        paddingHorizontal: 16,
-        borderRadius: 4,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        backgroundColor: colors.surfaceSubtle,
-    },
-    workbenchSecondaryButtonText: {
-        color: colors.atelierBlack,
-        fontSize: 12,
-        fontWeight: '600',
-        letterSpacing: 0.4,
-    },
-
-    // 5. Franja Editorial: Manifiesto de Marca
-    manifestoBand: {
-        backgroundColor: colors.atelierBlack,
-        borderRadius: 8,
-        paddingVertical: 44,
-        paddingHorizontal: 32,
-        marginBottom: 44,
         alignItems: 'center',
         justifyContent: 'center',
+    },
+    journalPosterStageMobile: {
+        width: '100%',
+        height: 320,
+    },
+    journalPosterImg: {
+        width: '100%',
+        height: '100%',
+    },
+    journalShowcaseContent: {
+        flex: 1,
+        padding: 28,
+        justifyContent: 'center',
+        gap: 12,
+    },
+    journalBadgesRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        alignItems: 'center',
+    },
+    journalGoldBadge: {
         borderWidth: 1,
         borderColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 12,
+        paddingVertical: 4,
+        backgroundColor: 'rgba(197, 165, 114, 0.12)',
+    },
+    journalGoldBadgeText: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.4,
+        color: colors.champagneGold,
+    },
+    journalLiveBadge: {
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        backgroundColor: 'rgba(76, 175, 80, 0.16)',
+    },
+    journalLiveBadgeText: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.8,
+        color: '#9BE29F',
+    },
+    journalShowcaseTitle: {
+        fontFamily: typography.serif,
+        fontSize: 30,
+        color: '#FAF8F4',
+    },
+    journalShowcaseItalic: {
+        fontFamily: typography.serif,
+        fontSize: 15,
+        fontStyle: 'italic',
+        color: colors.champagneGold,
+    },
+    journalShowcaseText: {
+        fontSize: 13,
+        lineHeight: 21,
+        color: '#D4C9BA',
+    },
+    journalActionsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginTop: 6,
+    },
+    journalPrimaryCta: {
+        backgroundColor: colors.champagneGold,
+        borderRadius: 6,
+        paddingHorizontal: 18,
+        paddingVertical: 12,
+    },
+    journalPrimaryCtaText: {
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 1.1,
+        color: colors.atelierBlack,
+    },
+    journalSecondaryCta: {
+        borderWidth: 1,
+        borderColor: '#5B4E3E',
+        borderRadius: 6,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+    },
+    journalSecondaryCtaText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#EAE2D6',
+    },
+    featureWideCard: {
+        backgroundColor: colors.surface,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        overflow: 'hidden',
+        justifyContent: 'space-between',
+    },
+    featureWideImageWrap: {
+        width: '100%',
+        height: 170,
+        position: 'relative',
+        overflow: 'hidden',
+        backgroundColor: colors.atelierBlack,
+    },
+    featureWideBody: {
+        flex: 1,
+        padding: 20,
+        justifyContent: 'space-between',
+        gap: 14,
+    },
+    featureWideTextTop: {
+        gap: 6,
+    },
+    featureWideEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.4,
+        color: colors.champagneGold,
+    },
+    featureWideTitle: {
+        fontFamily: typography.serif,
+        fontSize: 21,
+        color: colors.atelierBlack,
+    },
+    featureWideDesc: {
+        fontSize: 13,
+        lineHeight: 19,
+        color: colors.textSecondary,
+    },
+    manifestoBand: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 12,
+        paddingVertical: 42,
+        paddingHorizontal: 24,
+        alignItems: 'center',
     },
     manifestoInner: {
         alignItems: 'center',
-        maxWidth: 680,
+        gap: 8,
     },
     manifestoIconRow: {
         flexDirection: 'row',
-        gap: 12,
-        marginBottom: 16,
+        gap: 10,
+        marginBottom: 6,
     },
     manifestoGoldStar: {
         color: colors.champagneGold,
         fontSize: 12,
     },
     manifestoLineOne: {
-        color: '#FAF7F2',
-        fontFamily: typography.serif,
-        fontSize: 22,
-        fontWeight: '500',
-        letterSpacing: 1,
-        textAlign: 'center',
-        lineHeight: 30,
-    },
-    manifestoLineTwo: {
-        color: colors.champagneGold,
         fontFamily: typography.serif,
         fontSize: 24,
-        fontWeight: '600',
-        fontStyle: 'italic',
-        letterSpacing: 1.2,
+        color: '#FAF8F4',
         textAlign: 'center',
-        lineHeight: 34,
-        marginVertical: 4,
+    },
+    manifestoLineTwo: {
+        fontFamily: typography.serif,
+        fontSize: 24,
+        color: '#E7DCCB',
+        textAlign: 'center',
     },
     manifestoLineThree: {
-        color: '#FAF7F2',
         fontFamily: typography.serif,
-        fontSize: 22,
-        fontWeight: '500',
-        letterSpacing: 1,
+        fontSize: 26,
+        fontStyle: 'italic',
+        color: colors.champagneGold,
         textAlign: 'center',
-        lineHeight: 30,
     },
     manifestoSignatureRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 14,
-        marginTop: 22,
-        width: '100%',
-        justifyContent: 'center',
+        gap: 12,
+        marginTop: 14,
     },
     manifestoRule: {
-        width: 40,
+        width: 32,
         height: 1,
-        backgroundColor: colors.champagneGold,
+        backgroundColor: '#5B4E3E',
     },
     manifestoAuthor: {
-        color: colors.champagneGold,
         fontSize: 10,
         fontWeight: '700',
-        letterSpacing: 2,
+        letterSpacing: 2.2,
+        color: '#C9B99F',
     },
-
-    // 6. Acciones Secundarias & Próximas Fases (Tratamiento Ligero / Subordinado)
-    subordinatedSectionWrap: {
-        marginBottom: 40,
-    },
-    subordinatedHeader: {
-        marginBottom: 20,
-    },
-    subordinatedEyebrow: {
-        color: colors.textMuted,
-        fontSize: 10,
-        fontWeight: '700',
-        letterSpacing: 1.8,
-        marginBottom: 2,
-    },
-    subordinatedTitle: {
-        color: colors.atelierBlack,
-        fontFamily: typography.serif,
-        fontSize: 20,
-        fontWeight: '600',
-    },
-    subordinatedSubtitle: {
-        color: colors.textSecondary,
-        fontSize: 12.5,
-        marginTop: 3,
-    },
-    secondaryGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 20,
-        width: '100%',
-    },
-    subordinatedCard: {
-        backgroundColor: colors.surface,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        overflow: 'hidden',
-        justifyContent: 'space-between',
-        boxSizing: 'border-box' as any,
-    },
-    subordinatedCardDashed: {
-        backgroundColor: 'rgba(255, 255, 255, 0.65)',
-        borderStyle: 'dashed',
-    },
-    subordinatedImageWrapper: {
-        width: '100%',
-        height: 114,
-        position: 'relative',
-        backgroundColor: colors.surfaceSubtle,
-        overflow: 'hidden',
-        borderBottomWidth: 1,
-        borderBottomColor: colors.sand,
-    },
-    subordinatedImage: {
-        width: '100%',
-        height: '100%',
-    },
-    subordinatedBody: {
-        padding: 16,
-        flex: 1,
-        justifyContent: 'space-between',
-    },
-    subordinatedCardTitle: {
-        color: colors.atelierBlack,
-        fontFamily: typography.serif,
-        fontSize: 15.5,
-        fontWeight: '600',
-        marginBottom: 6,
-    },
-    subordinatedCardText: {
-        color: colors.textSecondary,
-        fontSize: 11.5,
-        lineHeight: 16,
-        marginBottom: 12,
-    },
-    securityCheckBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        paddingVertical: 7,
-        paddingHorizontal: 10,
-        backgroundColor: colors.successBg,
-        borderWidth: 1,
-        borderColor: colors.successBorder,
-        borderRadius: 4,
-        marginTop: 'auto',
-    },
-    securityCheckIcon: {
-        color: colors.success,
-        fontSize: 11,
-        fontWeight: '700',
-    },
-    securityCheckText: {
-        color: colors.success,
-        fontSize: 10,
-        fontWeight: '600',
-    },
-    upcomingBadgeRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        marginTop: 'auto',
-    },
-    upcomingDot: {
-        color: colors.champagneGold,
-        fontSize: 11,
-    },
-    upcomingText: {
-        color: colors.textMuted,
-        fontSize: 10.5,
-        fontStyle: 'italic',
-    },
-
-    // 7. Pie de Página Sobrio
     footerContainer: {
-        marginTop: 10,
-        paddingTop: 24,
-        paddingBottom: 20,
         alignItems: 'center',
+        gap: 14,
+        paddingTop: 6,
     },
     footerLine: {
-        width: 60,
+        width: '100%',
         height: 1,
-        backgroundColor: colors.champagneGold,
-        marginBottom: 18,
+        backgroundColor: colors.sand,
     },
     footerContent: {
         alignItems: 'center',
@@ -1813,25 +1670,21 @@ const styles = StyleSheet.create({
     },
     footerStar: {
         color: colors.champagneGold,
-        fontSize: 12,
-        marginBottom: 2,
+        fontSize: 13,
     },
     footerBrand: {
+        fontFamily: typography.serif,
+        fontSize: 16,
+        letterSpacing: 2.4,
         color: colors.atelierBlack,
-        fontSize: 12,
-        fontWeight: '700',
-        letterSpacing: 3,
     },
     footerAuthor: {
-        color: colors.champagneGold,
-        fontFamily: typography.serif,
-        fontSize: 13,
-        letterSpacing: 0.8,
+        fontSize: 12,
+        color: colors.bronze,
     },
     footerTagline: {
-        color: colors.textMuted,
         fontSize: 11,
-        marginTop: 4,
+        color: colors.textMuted,
         textAlign: 'center',
     },
 });
