@@ -45,7 +45,7 @@ const NAV_IMG_SECURITY = require('../../assets/cards/card_security.jpg');
 const NAV_IMG_SETTINGS = require('../../assets/editorial/legal_atelier_workspace.jpg');
 const NAV_IMG_SMTP = require('../../assets/editorial/legal_editorial_archive.jpg');
 const NAV_IMG_CLIENTS = require('../../assets/cards/card_clients.jpg');
-const NAV_IMG_PATTERNS = require('../../assets/cards/card_patterns.jpg');
+const NAV_IMG_FINANCES = require('../../assets/cards/card_creations.jpg');
 const EDITORIAL_AVATARS = [
     require('../../assets/avatars/avatar_editorial_01.jpg'),
     require('../../assets/avatars/avatar_editorial_02.jpg'),
@@ -529,7 +529,7 @@ export default function AdminHomeScreen() {
                             </View>
                             <Text style={styles.topTitle}>Panel de Administración</Text>
                             <Text style={styles.topSubtitle}>
-                                Gobierno de usuarios, identidad, SMTP Zimbra y The Journal
+                                Gobierno de usuarios, identidad, finanzas M07, SMTP Zimbra y The Journal
                             </Text>
                         </View>
                     </View>
@@ -762,25 +762,25 @@ export default function AdminHomeScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                    onPress={() => router.push('/(admin)/patterns')}
+                    onPress={() => router.push('/(admin)/finances-admin' as any)}
                     style={styles.visualNavCard}
                     activeOpacity={0.86}
                 >
                     <View style={styles.visualNavThumbWrap}>
                         <Image
-                            source={NAV_IMG_PATTERNS}
+                            source={NAV_IMG_FINANCES}
                             style={styles.visualNavThumbImg}
                             resizeMode="cover"
                         />
                         <View style={styles.visualNavThumbScrim} />
-                        <View style={styles.visualNavTag}>
-                            <Text style={styles.visualNavTagText}>M02 CAD</Text>
+                        <View style={styles.visualNavGoldTag}>
+                            <Text style={styles.visualNavGoldTagText}>M07 · COP/USD</Text>
                         </View>
                     </View>
                     <View style={styles.visualNavBody}>
-                        <Text style={styles.visualNavTitle}>Motor de Patronaje →</Text>
+                        <Text style={styles.visualNavTitle}>Finanzas del Atelier →</Text>
                         <Text style={styles.visualNavSub} numberOfLines={1}>
-                            Taller paramétrico y exportaciones
+                            Anticipos 50 %, cartera y costos
                         </Text>
                     </View>
                 </TouchableOpacity>
@@ -1404,23 +1404,24 @@ export default function AdminHomeScreen() {
 
                 <View style={styles.moduleCard}>
                     <View style={styles.moduleCardHeader}>
-                        <Text style={styles.moduleTitle}>Motor de Patronaje Paramétrico CAD</Text>
+                        <Text style={styles.moduleTitle}>Finanzas & Costos del Atelier</Text>
                         <View style={styles.activeBadge}>
-                            <Text style={styles.activeBadgeText}>M02 ACTIVO</Text>
+                            <Text style={styles.activeBadgeText}>M07 ACTIVO</Text>
                         </View>
                     </View>
                     <Text style={styles.moduleDescription}>
-                        Acceso directo al laboratorio CAD de alta costura, catálogo anatómico,
-                        auditoría técnica de patrones y exportaciones vectoriales DXF/SVG/PDF.
+                        Supervisión ejecutiva de recaudos del mes, carteras por cobrar, egresos
+                        operativos de taller y rentabilidad bimoneda COP/USD sin conversiones
+                        forzadas.
                     </Text>
 
                     <TouchableOpacity
-                        onPress={() => router.push('/(admin)/patterns')}
+                        onPress={() => router.push('/(admin)/finances-admin' as any)}
                         style={styles.openSettingsButton}
                         activeOpacity={0.85}
                     >
                         <Text style={styles.openSettingsButtonText}>
-                            Abrir Motor de Patronaje →
+                            Abrir Finanzas del Atelier →
                         </Text>
                     </TouchableOpacity>
                 </View>
