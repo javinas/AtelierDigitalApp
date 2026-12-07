@@ -10,7 +10,7 @@
 //   - Coexistencia con M05: selección de proveedores y materiales 100% opcional
 // ==============================================================================
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Modal,
@@ -22,6 +22,8 @@ import {
 } from 'react-native';
 import { Creation } from '../../types/creation';
 import {
+    AtelierCurrencyRate,
+    AtelierSupplier,
     CommercialCurrency,
     CommercialQuote,
     FinancialMovement,
@@ -29,7 +31,6 @@ import {
     FinancialPaymentMethod,
     FinancialStateSummary,
     MaterialItem,
-    AtelierSupplier,
 } from '../../types/commercial';
 import {
     fetchCreationFinancialSummaryM07,
@@ -37,6 +38,7 @@ import {
     fetchMovementsByCreationM07,
     fetchQuotesByCreation,
     fetchSuppliers,
+    getActiveCurrencyRate,
     getLocalIsoDate,
     recordFinancialMovementM07,
     voidFinancialMovementM07,
@@ -105,12 +107,14 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
     const [expReference, setExpReference] = useState<string>('');
     const [expFormError, setExpFormError] = useState<string | null>(null);
 
-    // M05 Opciones opcionales de taller
+    // M05 Opciones opcionales de taller + TRM referencial (D-01) y filtro anulados (D-03)
     const [showM05Options, setShowM05Options] = useState<boolean>(false);
     const [suppliers, setSuppliers] = useState<AtelierSupplier[]>([]);
     const [materials, setMaterials] = useState<MaterialItem[]>([]);
     const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
     const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(null);
+    const [activeUsdCopRate, setActiveUsdCopRate] = useState<AtelierCurrencyRate | null>(null);
+    const [hideVoidMovements, setHideVoidMovements] = useState<boolean>(false);
 
     // Banners inline (cero Alert.alert)
     const [feedbackNotice, setFeedbackNotice] = useState<{
@@ -120,7 +124,7 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
         isPt409?: boolean;
     } | null>(null);
 
-    const loadFinancialData = async () => {
+    const loadFinancialData = useCallback(async () => {
         setLoading(true);
         try {
             // 1. Cotización activa
@@ -135,6 +139,10 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
             // 3. Listado de movimientos (financial_movements M07)
             const { data: movs } = await fetchMovementsByCreationM07(creation.id);
             setMovements(movs);
+
+            // 4. TRM manual vigente de M05 (solo referencia visual D-01, nunca muta saldos)
+            const { data: trmRate } = await getActiveCurrencyRate('USD', 'COP');
+            setActiveUsdCopRate(trmRate);
         } catch {
             setFeedbackNotice({
                 tone: 'error',
@@ -144,13 +152,20 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
         } finally {
             setLoading(false);
         }
-    };
+    }, [creation.id]);
 
     useEffect(() => {
-        if (creation.id) {
-            loadFinancialData();
-        }
-    }, [creation.id]);
+        if (!creation.id) return;
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled) {
+                void loadFinancialData();
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [creation.id, loadFinancialData]);
 
     // Carga diferida opcional de proveedores y materiales M05 solo si se despliega la sección
     useEffect(() => {
@@ -162,7 +177,7 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                 if (res.data) setMaterials(res.data);
             });
         }
-    }, [showM05Options]);
+    }, [showM05Options, suppliers.length, materials.length]);
 
     // =========================================================================
     // ACCIÓN 1: REGISTRAR PAGO
@@ -571,6 +586,15 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                             ${Number(summary.total_expenses_cop).toLocaleString('es-CO')} COP
                             {Number(summary.total_expenses_usd) > 0 && ` + $${Number(summary.total_expenses_usd).toLocaleString('en-US')} USD`}
                         </Text>
+                        {currency === 'COP' && Number(summary.total_expenses_usd) > 0 && activeUsdCopRate ? (
+                            <Text style={{ fontSize: 10, color: '#7D6A52', marginTop: 4 }}>
+                                Ref. TRM M05 (1 USD = ${Number(activeUsdCopRate.rate_value).toLocaleString('es-CO')} COP): ≈ $
+                                {Math.round(
+                                    Number(summary.total_expenses_usd) * Number(activeUsdCopRate.rate_value),
+                                ).toLocaleString('es-CO')}{' '}
+                                COP (solo visual)
+                            </Text>
+                        ) : null}
                     </View>
 
                     <View style={styles.kpiCard}>
@@ -591,8 +615,71 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                         Utilice los botones superiores para registrar el anticipo del 50% o compras de materiales.
                     </Text>
                 </View>
-            ) : (
+            ) : (() => {
+                const voidCount = movements.filter((m) => m.is_void).length;
+                const visibleMovements = hideVoidMovements
+                    ? movements.filter((m) => !m.is_void)
+                    : movements;
+
+                return (
                 <View>
+                    {voidCount > 0 && (
+                        <View
+                            style={{
+                                flexDirection: 'row',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                                marginBottom: 10,
+                            }}
+                        >
+                            <Text style={{ fontSize: 12, color: '#6E6153' }}>
+                                Mostrando {visibleMovements.length} de {movements.length} movimientos
+                                {hideVoidMovements ? ` (${voidCount} anulados ocultos)` : ''}
+                            </Text>
+                            <TouchableOpacity
+                                style={[
+                                    styles.chipBtn,
+                                    hideVoidMovements && styles.chipBtnActive,
+                                ]}
+                                onPress={() => setHideVoidMovements((prev) => !prev)}
+                                accessibilityRole="switch"
+                                accessibilityState={{ checked: hideVoidMovements }}
+                                accessibilityLabel="Ocultar movimientos anulados"
+                                activeOpacity={0.85}
+                            >
+                                <Text
+                                    style={[
+                                        styles.chipBtnText,
+                                        hideVoidMovements && styles.chipBtnTextActive,
+                                    ]}
+                                >
+                                    {hideVoidMovements
+                                        ? `✓ Ocultando anulados (${voidCount})`
+                                        : `Ocultar anulados (${voidCount})`}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    )}
+
+                    {visibleMovements.length === 0 ? (
+                        <View style={styles.emptyStateBox}>
+                            <Text style={styles.emptyStateTitle}>
+                                Todos los movimientos actuales están anulados
+                            </Text>
+                            <TouchableOpacity
+                                style={[styles.chipBtn, { marginTop: 10 }]}
+                                onPress={() => setHideVoidMovements(false)}
+                                activeOpacity={0.85}
+                            >
+                                <Text style={styles.chipBtnText}>
+                                    Mostrar anulados ({voidCount})
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    ) : (
+                    <>
                     <View style={styles.tableHeaderRow}>
                         <Text style={[styles.tableHeaderText, { flex: 1.2 }]}>Fecha & Concepto</Text>
                         <Text style={[styles.tableHeaderText, { flex: 1.5 }]}>Medio / Referencia</Text>
@@ -600,7 +687,7 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                         <Text style={[styles.tableHeaderText, { width: 70, textAlign: 'center' }]}>Acción</Text>
                     </View>
 
-                    {movements.map((m) => {
+                    {visibleMovements.map((m) => {
                         const isIncome = ['advance', 'installment', 'final_payment'].includes(m.movement_type);
                         const isRefund = m.movement_type === 'refund';
                         const methodInfo = PAYMENT_METHODS.find((pm) => pm.id === m.payment_method) || PAYMENT_METHODS[0];
@@ -701,8 +788,11 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                             </View>
                         );
                     })}
+                    </>
+                    )}
                 </View>
-            )}
+                );
+            })()}
 
             {/* ================================================================= */}
             {/* MODAL 1: REGISTRAR PAGO (RECAUDO DE CLIENTA)                     */}
@@ -964,6 +1054,48 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                                     </View>
                                 </View>
                             </View>
+
+                            {/* D-01: Referencia visual informativa TRM M05 cuando el gasto difiere de la divisa de la creación */}
+                            {expCurrency !== currency && (
+                                <View
+                                    style={{
+                                        backgroundColor: '#FAF8F5',
+                                        borderWidth: 1,
+                                        borderColor: '#E6D9C8',
+                                        borderRadius: 8,
+                                        padding: 10,
+                                        marginBottom: 12,
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#8C6B3F', marginBottom: 2 }}>
+                                        ✦ Referencia TRM Manual (M05 — solo informativa)
+                                    </Text>
+                                    {activeUsdCopRate ? (
+                                        <Text style={{ fontSize: 12, color: '#5A4D3F', lineHeight: 17 }}>
+                                            TRM vigente: 1 USD = ${Number(activeUsdCopRate.rate_value).toLocaleString('es-CO')} COP
+                                            {activeUsdCopRate.effective_date ? ` (${activeUsdCopRate.effective_date})` : ''}.
+                                            {(() => {
+                                                const parsed = parseFloat(expAmount);
+                                                if (!Number.isFinite(parsed) || parsed <= 0) return '';
+                                                if (expCurrency === 'USD' && currency === 'COP') {
+                                                    const approxCop = Math.round(parsed * Number(activeUsdCopRate.rate_value));
+                                                    return ` Equivalente estimado: ≈ $${approxCop.toLocaleString('es-CO')} COP.`;
+                                                }
+                                                if (expCurrency === 'COP' && currency === 'USD' && Number(activeUsdCopRate.rate_value) > 0) {
+                                                    const approxUsd = (parsed / Number(activeUsdCopRate.rate_value)).toFixed(2);
+                                                    return ` Equivalente estimado: ≈ $${approxUsd} USD.`;
+                                                }
+                                                return '';
+                                            })()}{' '}
+                                            El gasto se registrará de forma aislada en {expCurrency} sin alterar saldos en {currency}.
+                                        </Text>
+                                    ) : (
+                                        <Text style={{ fontSize: 12, color: '#6E6153', lineHeight: 17 }}>
+                                            No hay una TRM manual activa en M05. El gasto quedará registrado en {expCurrency} con aislamiento bimoneda estricto.
+                                        </Text>
+                                    )}
+                                </View>
+                            )}
 
                             {/* Concepto / Descripción */}
                             <View style={styles.formGroup}>
