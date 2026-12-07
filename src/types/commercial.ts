@@ -983,6 +983,25 @@ export interface AtelierFinancialCreationItem {
     created_at: string;
 }
 
+/**
+ * Punto ligero de movimiento financiero no anulado para telemetría y gráficos M07.
+ */
+export interface AtelierFinancialMovementPoint {
+    id: string;
+    creation_id: string;
+    movement_type:
+        | 'advance'
+        | 'installment'
+        | 'final_payment'
+        | 'material_purchase'
+        | 'workshop_expense'
+        | 'refund';
+    amount: number;
+    currency: CommercialCurrency;
+    payment_method: 'transfer' | 'wompi' | 'bold' | 'cash' | 'card' | 'other';
+    movement_date: string;
+}
+
 export const M07_SQLSTATE_CODES = {
     CONCURRENCY_CONFLICT: 'PT409',
     IDEMPOTENCY_CONFLICT: '23505',

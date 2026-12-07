@@ -22,13 +22,16 @@ import { useAuth } from '../../context/AuthContext';
 import { colors } from '../../theme/colors';
 import {
     AtelierFinancialCreationItem,
+    AtelierFinancialMovementPoint,
     AtelierFinancialOverview,
     CommercialCurrency,
 } from '../../types/commercial';
 import {
     fetchAtelierFinancialCreationsM07,
+    fetchAtelierFinancialMovementsM07,
     fetchAtelierFinancialOverviewM07,
 } from '../../services/commercialService';
+import { FinancialAnalyticsDeck } from './FinancialAnalyticsDeck';
 
 export interface FinancialStudioScreenProps {
     onBack: () => void;
@@ -59,6 +62,7 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
 
     const [overview, setOverview] = useState<AtelierFinancialOverview | null>(null);
     const [creations, setCreations] = useState<AtelierFinancialCreationItem[]>([]);
+    const [movements, setMovements] = useState<AtelierFinancialMovementPoint[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
     const [refreshing, setRefreshing] = useState<boolean>(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -75,9 +79,10 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
         setErrorMessage(null);
 
         try {
-            const [overviewRes, creationsRes] = await Promise.all([
+            const [overviewRes, creationsRes, movementsRes] = await Promise.all([
                 fetchAtelierFinancialOverviewM07(),
                 fetchAtelierFinancialCreationsM07(),
+                fetchAtelierFinancialMovementsM07(6),
             ]);
 
             if (overviewRes.error) {
@@ -90,6 +95,10 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                 setErrorMessage((prev) => (prev ? `${prev} | ${creationsRes.error}` : creationsRes.error));
             } else {
                 setCreations(creationsRes.data || []);
+            }
+
+            if (!movementsRes.error) {
+                setMovements(movementsRes.data || []);
             }
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : 'Error al cargar finanzas del atelier';
@@ -342,6 +351,15 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                     <Text style={localStyles.kpiSub}>Distribución de recaudo</Text>
                 </View>
             </View>
+
+            {/* 3B. DECK FUTURISTA DE GRÁFICOS & TELEMETRÍA EJECUTIVA M07 */}
+            <FinancialAnalyticsDeck
+                overview={overview}
+                creations={creations}
+                movements={movements}
+                onSelectStatusFilter={setStatusFilter}
+                onOpenCreation={onOpenCreation}
+            />
 
             {/* 4. BARRA DE BÚSQUEDA Y FILTROS RÁPIDOS */}
             <View style={localStyles.filterSection}>
