@@ -32,6 +32,14 @@ import {
     fetchAtelierFinancialOverviewM07,
 } from '../../services/commercialService';
 import { FinancialAnalyticsDeck } from './FinancialAnalyticsDeck';
+import {
+    exportAccountingExcelWorkbook,
+    exportMovementsCsvUtf8Bom,
+    exportReceivablesCsvUtf8Bom,
+    groupCreationsByClient,
+    isTestOrDemoFinancialItem,
+    openPrintableAccountingReportA4,
+} from '../../utils/financialExports';
 
 export interface FinancialStudioScreenProps {
     onBack: () => void;
@@ -45,6 +53,7 @@ export interface FinancialStudioScreenProps {
 
 type PaymentStatusFilter = 'all' | 'pending' | 'cleared';
 type CurrencyFilter = 'all' | 'COP' | 'USD';
+type LedgerViewMode = 'grouped' | 'table' | 'cards';
 
 export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
     onBack,
@@ -66,6 +75,15 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
     const [loading, setLoading] = useState<boolean>(true);
     const [refreshing, setRefreshing] = useState<boolean>(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+
+    // Controles de Mostrar / Ocultar y Modo de Vista Contable
+    const [showAnalyticsDeck, setShowAnalyticsDeck] = useState<boolean>(true);
+    const [showLedgerSection, setShowLedgerSection] = useState<boolean>(true);
+    const [hideTestAndDemo, setHideTestAndDemo] = useState<boolean>(true);
+    const [hideZeroQuoted, setHideZeroQuoted] = useState<boolean>(false);
+    const [viewMode, setViewMode] = useState<LedgerViewMode>('grouped');
+    const [expandedClients, setExpandedClients] = useState<Record<string, boolean>>({});
 
     // Filtros
     const [searchQuery, setSearchQuery] = useState<string>('');
@@ -121,11 +139,39 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
         };
     }, [loadFinancialData]);
 
+    // Contadores de higiene contable
+    const testAndDemoCount = useMemo(
+        () => creations.filter((item) => isTestOrDemoFinancialItem(item)).length,
+        [creations]
+    );
+
+    const baseVisibleCreations = useMemo(
+        () => (hideTestAndDemo ? creations.filter((item) => !isTestOrDemoFinancialItem(item)) : creations),
+        [creations, hideTestAndDemo]
+    );
+
+    const zeroQuotedCount = useMemo(
+        () =>
+            baseVisibleCreations.filter(
+                (item) => item.quoted_total <= 0 && item.advance_paid <= 0 && item.balance_pending <= 0
+            ).length,
+        [baseVisibleCreations]
+    );
+
     // Filtrado reactivo de creaciones
     const filteredCreations = useMemo(() => {
         const query = searchQuery.trim().toLowerCase();
 
-        return creations.filter((item) => {
+        return baseVisibleCreations.filter((item) => {
+            if (
+                hideZeroQuoted &&
+                item.quoted_total <= 0 &&
+                item.advance_paid <= 0 &&
+                item.balance_pending <= 0
+            ) {
+                return false;
+            }
+
             // Filtro por texto
             if (query) {
                 const matchName = item.name.toLowerCase().includes(query);
@@ -151,7 +197,104 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
 
             return true;
         });
-    }, [creations, searchQuery, statusFilter, currencyFilter]);
+    }, [baseVisibleCreations, hideZeroQuoted, searchQuery, statusFilter, currencyFilter]);
+
+    // Agrupación por Clienta / Tercero Contable
+    const groupedByClient = useMemo(
+        () => groupCreationsByClient(filteredCreations),
+        [filteredCreations]
+    );
+
+    // Resumen dinámico de los registros filtrados (bimoneda independiente)
+    const filteredTotals = useMemo(() => {
+        let quotedCop = 0;
+        let paidCop = 0;
+        let pendingCop = 0;
+        let quotedUsd = 0;
+        let paidUsd = 0;
+        let pendingUsd = 0;
+
+        for (const c of filteredCreations) {
+            if (c.contract_currency === 'USD') {
+                quotedUsd += c.quoted_total;
+                paidUsd += c.advance_paid;
+                pendingUsd += Math.max(0, c.balance_pending);
+            } else {
+                quotedCop += c.quoted_total;
+                paidCop += c.advance_paid;
+                pendingCop += Math.max(0, c.balance_pending);
+            }
+        }
+        return { quotedCop, paidCop, pendingCop, quotedUsd, paidUsd, pendingUsd };
+    }, [filteredCreations]);
+
+    const filterSummaryLabel = useMemo(() => {
+        const parts: string[] = [];
+        parts.push(hideTestAndDemo ? 'Sin pruebas/demo' : 'Incluye pruebas/demo');
+        if (hideZeroQuoted) parts.push('Solo con cotización/saldo');
+        if (statusFilter === 'pending') parts.push('Pendientes de cobro');
+        else if (statusFilter === 'cleared') parts.push('Paz y salvo');
+        if (currencyFilter !== 'all') parts.push(`Moneda ${currencyFilter}`);
+        if (searchQuery.trim()) parts.push(`Búsqueda: "${searchQuery.trim()}"`);
+        return parts.join(' · ');
+    }, [hideTestAndDemo, hideZeroQuoted, statusFilter, currencyFilter, searchQuery]);
+
+    const toggleClientGroup = (key: string) => {
+        setExpandedClients((prev) => ({ ...prev, [key]: !prev[key] }));
+    };
+
+    const handleExpandCollapseAll = (expand: boolean) => {
+        if (!expand) {
+            setExpandedClients({});
+            return;
+        }
+        const next: Record<string, boolean> = {};
+        for (const g of groupedByClient) {
+            next[g.key] = true;
+        }
+        setExpandedClients(next);
+    };
+
+    const handleExportAction = (kind: 'xlsx' | 'csv_receivables' | 'csv_movements' | 'pdf_a4') => {
+        setErrorMessage(null);
+        setExportFeedback(null);
+        try {
+            if (kind === 'xlsx') {
+                const { filename } = exportAccountingExcelWorkbook({
+                    overview,
+                    creations: filteredCreations,
+                    movements,
+                    filterSummary: filterSummaryLabel,
+                });
+                setExportFeedback(
+                    `Libro Excel contable (4 hojas) descargado: ${filename} (${filteredCreations.length} prendas · ${movements.length} movimientos).`
+                );
+            } else if (kind === 'csv_receivables') {
+                const { filename } = exportReceivablesCsvUtf8Bom(filteredCreations);
+                setExportFeedback(
+                    `CSV Cartera UTF-8 BOM (compatible Siigo/Alegra/Excel) descargado: ${filename} (${filteredCreations.length} registros).`
+                );
+            } else if (kind === 'csv_movements') {
+                const { filename } = exportMovementsCsvUtf8Bom(movements, creations);
+                setExportFeedback(
+                    `CSV Libro de Movimientos 6M descargado: ${filename} (${movements.length} movimientos).`
+                );
+            } else {
+                openPrintableAccountingReportA4({
+                    overview,
+                    creations: filteredCreations,
+                    movements,
+                    filterSummary: filterSummaryLabel,
+                });
+                setExportFeedback(
+                    'Reporte Contable A4 abierto en nueva pestaña. Usa "Imprimir / Guardar PDF A4" para entregar a contabilidad.'
+                );
+            }
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : 'No fue posible generar la exportación contable.';
+            setErrorMessage(msg);
+        }
+    };
 
     // Formateadores monetarios independientes (cero mezclas COP/USD)
     const formatMoney = (amount: number, curr: CommercialCurrency = 'COP') => {
@@ -352,241 +495,705 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                 </View>
             </View>
 
-            {/* 3B. DECK FUTURISTA DE GRÁFICOS & TELEMETRÍA EJECUTIVA M07 */}
-            <FinancialAnalyticsDeck
-                overview={overview}
-                creations={creations}
-                movements={movements}
-                onSelectStatusFilter={setStatusFilter}
-                onOpenCreation={onOpenCreation}
-            />
-
-            {/* 4. BARRA DE BÚSQUEDA Y FILTROS RÁPIDOS */}
-            <View style={localStyles.filterSection}>
-                <View style={localStyles.searchRow}>
-                    <TextInput
-                        style={localStyles.searchInput}
-                        placeholder="Buscar por clienta, nombre de creación, código o cotización..."
-                        placeholderTextColor={colors.textSecondary}
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                    />
-                    {searchQuery.length > 0 && (
+            {/* 3B. CONTROLES DE VISIBILIDAD + BARRA DE EXPORTACIÓN CONTABLE */}
+            <View style={localStyles.controlAndExportBar}>
+                <View style={localStyles.visibilityGroup}>
+                    <Text style={localStyles.barMicroLabel}>PANELES VISIBLES</Text>
+                    <View style={localStyles.barButtonsRow}>
                         <TouchableOpacity
-                            style={localStyles.clearSearchBtn}
-                            onPress={() => setSearchQuery('')}
-                            accessibilityRole="button"
-                            accessibilityLabel="Limpiar búsqueda"
-                            activeOpacity={0.8}
+                            style={[
+                                localStyles.visibilityToggleBtn,
+                                showAnalyticsDeck && localStyles.visibilityToggleBtnActive,
+                            ]}
+                            onPress={() => setShowAnalyticsDeck((v) => !v)}
+                            activeOpacity={0.85}
                         >
-                            <Text style={localStyles.clearSearchBtnText}>✕</Text>
+                            <Text
+                                style={[
+                                    localStyles.visibilityToggleText,
+                                    showAnalyticsDeck && localStyles.visibilityToggleTextActive,
+                                ]}
+                            >
+                                {showAnalyticsDeck ? '▾ Ocultar Gráficos' : '▸ Mostrar Gráficos'}
+                            </Text>
                         </TouchableOpacity>
-                    )}
+
+                        <TouchableOpacity
+                            style={[
+                                localStyles.visibilityToggleBtn,
+                                showLedgerSection && localStyles.visibilityToggleBtnActive,
+                            ]}
+                            onPress={() => setShowLedgerSection((v) => !v)}
+                            activeOpacity={0.85}
+                        >
+                            <Text
+                                style={[
+                                    localStyles.visibilityToggleText,
+                                    showLedgerSection && localStyles.visibilityToggleTextActive,
+                                ]}
+                            >
+                                {showLedgerSection ? '▾ Ocultar Cartera' : '▸ Mostrar Cartera'}
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
                 </View>
 
-                <View style={localStyles.filterChipsRow}>
-                    <Text style={localStyles.filterGroupLabel}>Estado de Pago:</Text>
-                    <TouchableOpacity
-                        style={[localStyles.chipBtn, statusFilter === 'all' && localStyles.chipBtnActive]}
-                        onPress={() => setStatusFilter('all')}
-                    >
-                        <Text style={[localStyles.chipBtnText, statusFilter === 'all' && localStyles.chipBtnTextActive]}>
-                            Todas ({creations.length})
-                        </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        style={[localStyles.chipBtn, statusFilter === 'pending' && localStyles.chipBtnActive]}
-                        onPress={() => setStatusFilter('pending')}
-                    >
-                        <Text style={[localStyles.chipBtnText, statusFilter === 'pending' && localStyles.chipBtnTextActive]}>
-                            Pendientes de Cobro
-                        </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        style={[localStyles.chipBtn, statusFilter === 'cleared' && localStyles.chipBtnActive]}
-                        onPress={() => setStatusFilter('cleared')}
-                    >
-                        <Text style={[localStyles.chipBtnText, statusFilter === 'cleared' && localStyles.chipBtnTextActive]}>
-                            Paz y Salvo
-                        </Text>
-                    </TouchableOpacity>
-
-                    <View style={localStyles.chipDivider} />
-
-                    <Text style={localStyles.filterGroupLabel}>Moneda:</Text>
-                    <TouchableOpacity
-                        style={[localStyles.chipBtn, currencyFilter === 'all' && localStyles.chipBtnActive]}
-                        onPress={() => setCurrencyFilter('all')}
-                    >
-                        <Text style={[localStyles.chipBtnText, currencyFilter === 'all' && localStyles.chipBtnTextActive]}>
-                            Todas
-                        </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        style={[localStyles.chipBtn, currencyFilter === 'COP' && localStyles.chipBtnActive]}
-                        onPress={() => setCurrencyFilter('COP')}
-                    >
-                        <Text style={[localStyles.chipBtnText, currencyFilter === 'COP' && localStyles.chipBtnTextActive]}>
-                            COP
-                        </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        style={[localStyles.chipBtn, currencyFilter === 'USD' && localStyles.chipBtnActive]}
-                        onPress={() => setCurrencyFilter('USD')}
-                    >
-                        <Text style={[localStyles.chipBtnText, currencyFilter === 'USD' && localStyles.chipBtnTextActive]}>
-                            USD
-                        </Text>
-                    </TouchableOpacity>
-
-                    {(searchQuery || statusFilter !== 'all' || currencyFilter !== 'all') && (
+                <View style={localStyles.exportGroup}>
+                    <Text style={localStyles.barMicroLabel}>
+                        DESCARGAS CONTABLES ({filteredCreations.length} PRENDAS · {movements.length} MOV. 6M)
+                    </Text>
+                    <View style={localStyles.barButtonsRow}>
                         <TouchableOpacity
-                            style={localStyles.resetFilterBtn}
-                            onPress={() => {
-                                setSearchQuery('');
-                                setStatusFilter('all');
-                                setCurrencyFilter('all');
-                            }}
+                            style={localStyles.exportPrimaryBtn}
+                            onPress={() => handleExportAction('xlsx')}
+                            activeOpacity={0.85}
                         >
-                            <Text style={localStyles.resetFilterText}>Limpiar Filtros</Text>
+                            <Text style={localStyles.exportPrimaryBtnText}>📊 Excel (.xlsx · 4 hojas)</Text>
                         </TouchableOpacity>
-                    )}
+
+                        <TouchableOpacity
+                            style={localStyles.exportSecondaryBtn}
+                            onPress={() => handleExportAction('csv_receivables')}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={localStyles.exportSecondaryBtnText}>📄 CSV Cartera (Siigo/Alegra)</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={localStyles.exportSecondaryBtn}
+                            onPress={() => handleExportAction('csv_movements')}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={localStyles.exportSecondaryBtnText}>📄 CSV Movimientos</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={localStyles.exportSecondaryBtn}
+                            onPress={() => handleExportAction('pdf_a4')}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={localStyles.exportSecondaryBtnText}>🖨️ Reporte PDF A4</Text>
+                        </TouchableOpacity>
+                    </View>
                 </View>
             </View>
 
-            {/* 5. CUADRÍCULA DE CREACIONES CON ESTADO FINANCIERO */}
-            {loading ? (
-                <View style={localStyles.centeredState}>
-                    <ActivityIndicator size="large" color={colors.champagneGold} />
-                    <Text style={localStyles.stateText}>Cargando estado financiero de creaciones...</Text>
+            {exportFeedback && (
+                <View style={localStyles.successBanner}>
+                    <Text style={localStyles.successBannerText}>✦ {exportFeedback}</Text>
+                    <TouchableOpacity onPress={() => setExportFeedback(null)}>
+                        <Text style={localStyles.successDismissText}>✕</Text>
+                    </TouchableOpacity>
                 </View>
-            ) : filteredCreations.length === 0 ? (
-                <View style={localStyles.emptyStateCard}>
-                    <Text style={localStyles.emptyStateStar}>✦</Text>
-                    <Text style={localStyles.emptyStateTitle}>Sin registros coincidentes</Text>
-                    <Text style={localStyles.emptyStateText}>
-                        {searchQuery || statusFilter !== 'all' || currencyFilter !== 'all'
-                            ? 'No se encontraron prendas que coincidan con los filtros seleccionados.'
-                            : 'Aún no se registran creaciones con actividad comercial o cotizaciones en el taller.'}
-                    </Text>
-                </View>
-            ) : (
-                <View
-                    style={[
-                        localStyles.creationGrid,
-                        isDesktop ? localStyles.creationGridDesktop : isTablet ? localStyles.creationGridTablet : localStyles.creationGridMobile,
-                    ]}
-                >
-                    {filteredCreations.map((item) => {
-                        const isCleared = item.payment_status === 'paid_in_full';
-                        const isPartial = item.payment_status === 'partially_paid';
-                        const progressPct =
-                            item.quoted_total > 0
-                                ? Math.min(100, Math.round((item.advance_paid / item.quoted_total) * 100))
-                                : 0;
+            )}
 
-                        return (
-                            <View key={item.id} style={localStyles.creationCard}>
-                                {/* Cabecera de la Tarjeta */}
-                                <View style={localStyles.creationCardHeader}>
-                                    <View style={{ flex: 1 }}>
-                                        <Text style={localStyles.creationCardName} numberOfLines={1}>
-                                            {item.name}
-                                        </Text>
-                                        <Text style={localStyles.creationCardClient} numberOfLines={1}>
-                                            👤 {item.client_name} {item.client_phone ? `· ${item.client_phone}` : ''}
-                                        </Text>
-                                    </View>
+            {/* 3C. DECK FUTURISTA DE GRÁFICOS & TELEMETRÍA EJECUTIVA M07 (COLAPSABLE) */}
+            {showAnalyticsDeck && (
+                <FinancialAnalyticsDeck
+                    overview={overview}
+                    creations={baseVisibleCreations}
+                    movements={movements}
+                    onSelectStatusFilter={setStatusFilter}
+                    onOpenCreation={onOpenCreation}
+                />
+            )}
 
-                                    {/* Badge de Estado de Pago */}
-                                    {isCleared ? (
-                                        <View style={localStyles.badgeCleared}>
-                                            <Text style={localStyles.badgeClearedText}>✓ Paz y Salvo</Text>
-                                        </View>
-                                    ) : isPartial ? (
-                                        <View style={localStyles.badgePartial}>
-                                            <Text style={localStyles.badgePartialText}>◐ Con Anticipo</Text>
-                                        </View>
-                                    ) : (
-                                        <View style={localStyles.badgeUnpaid}>
-                                            <Text style={localStyles.badgeUnpaidText}>○ Sin Pagos</Text>
-                                        </View>
+            {/* 4. LIBRO AUXILIAR DE CARTERA (COLAPSABLE, CON FILTROS, AGRUPACIÓN Y TABLA) */}
+            {showLedgerSection && (
+                <>
+                    <View style={localStyles.filterSection}>
+                        <View style={localStyles.ledgerHeaderTop}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={localStyles.ledgerEyebrow}>LIBRO AUXILIAR DE CARTERA & PRENDAS</Text>
+                                <Text style={localStyles.ledgerTitle}>
+                                    {groupedByClient.length} clienta{groupedByClient.length === 1 ? '' : 's'} ·{' '}
+                                    {filteredCreations.length} prenda{filteredCreations.length === 1 ? '' : 's'} visible
+                                    {filteredCreations.length === 1 ? '' : 's'}
+                                </Text>
+                            </View>
+
+                            {/* Selector de Vista Moderna */}
+                            <View style={localStyles.viewModeSwitch}>
+                                {(
+                                    [
+                                        { id: 'grouped', label: '👥 Por Clienta' },
+                                        { id: 'table', label: '≡ Tabla Contable' },
+                                        { id: 'cards', label: '▦ Tarjetas' },
+                                    ] as const
+                                ).map((opt) => {
+                                    const active = viewMode === opt.id;
+                                    return (
+                                        <TouchableOpacity
+                                            key={opt.id}
+                                            style={[
+                                                localStyles.viewModeBtn,
+                                                active && localStyles.viewModeBtnActive,
+                                            ]}
+                                            onPress={() => setViewMode(opt.id)}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text
+                                                style={[
+                                                    localStyles.viewModeBtnText,
+                                                    active && localStyles.viewModeBtnTextActive,
+                                                ]}
+                                            >
+                                                {opt.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
+                        </View>
+
+                        <View style={localStyles.searchRow}>
+                            <TextInput
+                                style={localStyles.searchInput}
+                                placeholder="Buscar por clienta, nombre de creación, código o cotización..."
+                                placeholderTextColor={colors.textSecondary}
+                                value={searchQuery}
+                                onChangeText={setSearchQuery}
+                            />
+                            {searchQuery.length > 0 && (
+                                <TouchableOpacity
+                                    style={localStyles.clearSearchBtn}
+                                    onPress={() => setSearchQuery('')}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Limpiar búsqueda"
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={localStyles.clearSearchBtnText}>✕</Text>
+                                </TouchableOpacity>
+                            )}
+                        </View>
+
+                        <View style={localStyles.filterChipsRow}>
+                            <Text style={localStyles.filterGroupLabel}>Higiene:</Text>
+                            <TouchableOpacity
+                                style={[
+                                    localStyles.chipBtn,
+                                    hideTestAndDemo && localStyles.chipBtnGoldActive,
+                                ]}
+                                onPress={() => setHideTestAndDemo((v) => !v)}
+                            >
+                                <Text
+                                    style={[
+                                        localStyles.chipBtnText,
+                                        hideTestAndDemo && localStyles.chipBtnGoldActiveText,
+                                    ]}
+                                >
+                                    {hideTestAndDemo ? '✓ ' : ''}Ocultar pruebas/demo ({testAndDemoCount})
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={[
+                                    localStyles.chipBtn,
+                                    hideZeroQuoted && localStyles.chipBtnGoldActive,
+                                ]}
+                                onPress={() => setHideZeroQuoted((v) => !v)}
+                            >
+                                <Text
+                                    style={[
+                                        localStyles.chipBtnText,
+                                        hideZeroQuoted && localStyles.chipBtnGoldActiveText,
+                                    ]}
+                                >
+                                    {hideZeroQuoted ? '✓ ' : ''}Ocultar sin cotización $0 ({zeroQuotedCount})
+                                </Text>
+                            </TouchableOpacity>
+
+                            <View style={localStyles.chipDivider} />
+
+                            <Text style={localStyles.filterGroupLabel}>Estado:</Text>
+                            <TouchableOpacity
+                                style={[localStyles.chipBtn, statusFilter === 'all' && localStyles.chipBtnActive]}
+                                onPress={() => setStatusFilter('all')}
+                            >
+                                <Text style={[localStyles.chipBtnText, statusFilter === 'all' && localStyles.chipBtnTextActive]}>
+                                    Todas ({baseVisibleCreations.length})
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={[localStyles.chipBtn, statusFilter === 'pending' && localStyles.chipBtnActive]}
+                                onPress={() => setStatusFilter('pending')}
+                            >
+                                <Text style={[localStyles.chipBtnText, statusFilter === 'pending' && localStyles.chipBtnTextActive]}>
+                                    Pendientes
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={[localStyles.chipBtn, statusFilter === 'cleared' && localStyles.chipBtnActive]}
+                                onPress={() => setStatusFilter('cleared')}
+                            >
+                                <Text style={[localStyles.chipBtnText, statusFilter === 'cleared' && localStyles.chipBtnTextActive]}>
+                                    Paz y Salvo
+                                </Text>
+                            </TouchableOpacity>
+
+                            <View style={localStyles.chipDivider} />
+
+                            <Text style={localStyles.filterGroupLabel}>Moneda:</Text>
+                            {(['all', 'COP', 'USD'] as const).map((curr) => (
+                                <TouchableOpacity
+                                    key={curr}
+                                    style={[localStyles.chipBtn, currencyFilter === curr && localStyles.chipBtnActive]}
+                                    onPress={() => setCurrencyFilter(curr)}
+                                >
+                                    <Text
+                                        style={[
+                                            localStyles.chipBtnText,
+                                            currencyFilter === curr && localStyles.chipBtnTextActive,
+                                        ]}
+                                    >
+                                        {curr === 'all' ? 'Todas' : curr}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+
+                            {(searchQuery || statusFilter !== 'all' || currencyFilter !== 'all' || hideZeroQuoted) && (
+                                <TouchableOpacity
+                                    style={localStyles.resetFilterBtn}
+                                    onPress={() => {
+                                        setSearchQuery('');
+                                        setStatusFilter('all');
+                                        setCurrencyFilter('all');
+                                        setHideZeroQuoted(false);
+                                    }}
+                                >
+                                    <Text style={localStyles.resetFilterText}>Limpiar Filtros</Text>
+                                </TouchableOpacity>
+                            )}
+                        </View>
+
+                        {/* Franja de Totales Dinámicos del Filtro */}
+                        <View style={localStyles.filteredSummaryStrip}>
+                            <View style={localStyles.summaryMetric}>
+                                <Text style={localStyles.summaryMetricLabel}>COTIZADO EN VISTA</Text>
+                                <Text style={localStyles.summaryMetricValue}>
+                                    {formatMoney(filteredTotals.quotedCop, 'COP')}
+                                    {filteredTotals.quotedUsd > 0 ? ` · ${formatMoney(filteredTotals.quotedUsd, 'USD')}` : ''}
+                                </Text>
+                            </View>
+                            <View style={localStyles.summaryMetric}>
+                                <Text style={localStyles.summaryMetricLabel}>RECAUDADO EN VISTA</Text>
+                                <Text style={[localStyles.summaryMetricValue, { color: '#3E7B52' }]}>
+                                    {formatMoney(filteredTotals.paidCop, 'COP')}
+                                    {filteredTotals.paidUsd > 0 ? ` · ${formatMoney(filteredTotals.paidUsd, 'USD')}` : ''}
+                                </Text>
+                            </View>
+                            <View style={localStyles.summaryMetric}>
+                                <Text style={localStyles.summaryMetricLabel}>SALDO PENDIENTE</Text>
+                                <Text style={[localStyles.summaryMetricValue, { color: '#9A7643' }]}>
+                                    {formatMoney(filteredTotals.pendingCop, 'COP')}
+                                    {filteredTotals.pendingUsd > 0 ? ` · ${formatMoney(filteredTotals.pendingUsd, 'USD')}` : ''}
+                                </Text>
+                            </View>
+                            {viewMode === 'grouped' && groupedByClient.length > 0 && (
+                                <View style={localStyles.expandCollapseRow}>
+                                    <TouchableOpacity
+                                        style={localStyles.expandMiniBtn}
+                                        onPress={() => handleExpandCollapseAll(true)}
+                                    >
+                                        <Text style={localStyles.expandMiniBtnText}>▾ Expandir</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={localStyles.expandMiniBtn}
+                                        onPress={() => handleExpandCollapseAll(false)}
+                                    >
+                                        <Text style={localStyles.expandMiniBtnText}>▸ Contraer</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            )}
+                        </View>
+                    </View>
+
+                    {/* 5. CONTENIDO DEL LIBRO AUXILIAR (AGRUPADO / TABLA / TARJETAS) */}
+                    {loading ? (
+                        <View style={localStyles.centeredState}>
+                            <ActivityIndicator size="large" color={colors.champagneGold} />
+                            <Text style={localStyles.stateText}>Cargando estado financiero de creaciones...</Text>
+                        </View>
+                    ) : filteredCreations.length === 0 ? (
+                        <View style={localStyles.emptyStateCard}>
+                            <Text style={localStyles.emptyStateStar}>✦</Text>
+                            <Text style={localStyles.emptyStateTitle}>Sin registros visibles con los filtros actuales</Text>
+                            <Text style={localStyles.emptyStateText}>
+                                {hideTestAndDemo || hideZeroQuoted
+                                    ? `Hay registros ocultos por higiene contable (${testAndDemoCount} pruebas/demo · ${zeroQuotedCount} sin cotización $0). Puedes mostrarlos con un clic si necesitas auditarlos.`
+                                    : 'No se encontraron prendas que coincidan con los filtros seleccionados.'}
+                            </Text>
+                            {(hideTestAndDemo || hideZeroQuoted) && (
+                                <View style={localStyles.emptyRecoveryRow}>
+                                    {hideZeroQuoted && (
+                                        <TouchableOpacity
+                                            style={localStyles.emptyRecoveryBtn}
+                                            onPress={() => setHideZeroQuoted(false)}
+                                        >
+                                            <Text style={localStyles.emptyRecoveryBtnText}>
+                                                Mostrar registros $0 ({zeroQuotedCount})
+                                            </Text>
+                                        </TouchableOpacity>
+                                    )}
+                                    {hideTestAndDemo && testAndDemoCount > 0 && (
+                                        <TouchableOpacity
+                                            style={localStyles.emptyRecoveryBtnSecondary}
+                                            onPress={() => setHideTestAndDemo(false)}
+                                        >
+                                            <Text style={localStyles.emptyRecoveryBtnSecondaryText}>
+                                                Mostrar pruebas/demo ({testAndDemoCount})
+                                            </Text>
+                                        </TouchableOpacity>
                                     )}
                                 </View>
+                            )}
+                        </View>
+                    ) : viewMode === 'grouped' ? (
+                        /* VISTA 1 (DEFAULT FINTECH): AGRUPADO POR CLIENTA / TERCERO CONTABLE */
+                        <View style={localStyles.groupedList}>
+                            {groupedByClient.map((group) => {
+                                const isExpanded = Boolean(expandedClients[group.key]);
+                                const primaryTotal = group.totalQuotedCop > 0 ? group.totalQuotedCop : group.totalQuotedUsd;
+                                const primaryPaid = group.totalQuotedCop > 0 ? group.totalPaidCop : group.totalPaidUsd;
+                                const groupPct =
+                                    primaryTotal > 0 ? Math.min(100, Math.round((primaryPaid / primaryTotal) * 100)) : 0;
 
-                                {/* Barra de Progreso de Recaudo */}
-                                <View style={localStyles.progressContainer}>
-                                    <View style={localStyles.progressBarBackground}>
-                                        <View
-                                            style={[
-                                                localStyles.progressBarFill,
-                                                {
-                                                    width: `${progressPct}%`,
-                                                    backgroundColor: isCleared ? '#4A7C59' : '#A78350',
-                                                },
-                                            ]}
-                                        />
+                                return (
+                                    <View key={group.key} style={localStyles.clientGroupCard}>
+                                        <TouchableOpacity
+                                            style={localStyles.clientGroupHeader}
+                                            onPress={() => toggleClientGroup(group.key)}
+                                            activeOpacity={0.85}
+                                        >
+                                            <View style={localStyles.clientGroupLeft}>
+                                                <View style={localStyles.clientChevronBox}>
+                                                    <Text style={localStyles.clientChevronText}>
+                                                        {isExpanded ? '▾' : '▸'}
+                                                    </Text>
+                                                </View>
+                                                <View style={{ flex: 1 }}>
+                                                    <View style={localStyles.clientNameRow}>
+                                                        <Text style={localStyles.clientGroupName} numberOfLines={1}>
+                                                            {group.clientName}
+                                                        </Text>
+                                                        <View style={localStyles.countPill}>
+                                                            <Text style={localStyles.countPillText}>
+                                                                {group.items.length} prenda{group.items.length === 1 ? '' : 's'}
+                                                            </Text>
+                                                        </View>
+                                                        {group.isTestGroup && (
+                                                            <View style={localStyles.demoPill}>
+                                                                <Text style={localStyles.demoPillText}>PRUEBA / DEMO</Text>
+                                                            </View>
+                                                        )}
+                                                    </View>
+                                                    <Text style={localStyles.clientGroupMeta}>
+                                                        {group.clientPhone ? `${group.clientPhone} · ` : ''}
+                                                        ✓ {group.clearedCount} al día · ◐ {group.partialCount} anticipo · ○ {group.unpaidCount} sin pago
+                                                    </Text>
+                                                </View>
+                                            </View>
+
+                                            <View style={localStyles.clientGroupFigures}>
+                                                <View style={localStyles.figureCell}>
+                                                    <Text style={localStyles.figureCellLabel}>COTIZADO</Text>
+                                                    <Text style={localStyles.figureCellVal}>
+                                                        {group.totalQuotedCop > 0
+                                                            ? formatMoney(group.totalQuotedCop, 'COP')
+                                                            : group.totalQuotedUsd > 0
+                                                            ? formatMoney(group.totalQuotedUsd, 'USD')
+                                                            : 'Sin cotización'}
+                                                    </Text>
+                                                </View>
+                                                <View style={localStyles.figureCell}>
+                                                    <Text style={localStyles.figureCellLabel}>RECAUDADO</Text>
+                                                    <Text style={[localStyles.figureCellVal, { color: '#3E7B52' }]}>
+                                                        {group.totalPaidUsd > 0 && group.totalPaidCop === 0
+                                                            ? formatMoney(group.totalPaidUsd, 'USD')
+                                                            : formatMoney(group.totalPaidCop, 'COP')}
+                                                    </Text>
+                                                </View>
+                                                <View style={localStyles.figureCell}>
+                                                    <Text style={localStyles.figureCellLabel}>SALDO</Text>
+                                                    <Text
+                                                        style={[
+                                                            localStyles.figureCellVal,
+                                                            (group.totalPendingCop > 0 || group.totalPendingUsd > 0) && {
+                                                                color: '#A78350',
+                                                                fontWeight: '800',
+                                                            },
+                                                        ]}
+                                                    >
+                                                        {group.totalPendingUsd > 0 && group.totalPendingCop === 0
+                                                            ? formatMoney(group.totalPendingUsd, 'USD')
+                                                            : formatMoney(group.totalPendingCop, 'COP')}
+                                                    </Text>
+                                                </View>
+                                                <View style={localStyles.groupPctBadge}>
+                                                    <Text style={localStyles.groupPctBadgeText}>{groupPct}%</Text>
+                                                </View>
+                                            </View>
+                                        </TouchableOpacity>
+
+                                        {isExpanded && (
+                                            <View style={localStyles.clientGroupChildren}>
+                                                {group.items.map((item) => {
+                                                    const isCleared = item.payment_status === 'paid_in_full';
+                                                    const isPartial = item.payment_status === 'partially_paid';
+                                                    const progressPct =
+                                                        item.quoted_total > 0
+                                                            ? Math.min(100, Math.round((item.advance_paid / item.quoted_total) * 100))
+                                                            : 0;
+                                                    return (
+                                                        <View key={item.id} style={localStyles.childLedgerRow}>
+                                                            <View style={{ flex: 1.5, minWidth: 180 }}>
+                                                                <Text style={localStyles.childName}>{item.name}</Text>
+                                                                <Text style={localStyles.childMeta}>
+                                                                    {item.quote_number ? `Cot: ${item.quote_number} · ` : ''}
+                                                                    {item.creation_code ? `${item.creation_code} · ` : ''}
+                                                                    Creada: {formatDate(item.created_at)}
+                                                                </Text>
+                                                            </View>
+                                                            <View style={localStyles.childStatusCol}>
+                                                                {isCleared ? (
+                                                                    <View style={localStyles.badgeCleared}>
+                                                                        <Text style={localStyles.badgeClearedText}>✓ Paz y Salvo</Text>
+                                                                    </View>
+                                                                ) : isPartial ? (
+                                                                    <View style={localStyles.badgePartial}>
+                                                                        <Text style={localStyles.badgePartialText}>◐ Anticipo ({progressPct}%)</Text>
+                                                                    </View>
+                                                                ) : (
+                                                                    <View style={localStyles.badgeUnpaid}>
+                                                                        <Text style={localStyles.badgeUnpaidText}>○ Sin Pagos</Text>
+                                                                    </View>
+                                                                )}
+                                                            </View>
+                                                            <View style={localStyles.childAmountsRow}>
+                                                                <Text style={localStyles.childMoneyCol}>
+                                                                    {item.quoted_total > 0
+                                                                        ? formatMoney(item.quoted_total, item.contract_currency)
+                                                                        : 'Sin cotización'}
+                                                                </Text>
+                                                                <Text style={[localStyles.childMoneyCol, { color: '#3E7B52' }]}>
+                                                                    {formatMoney(item.advance_paid, item.contract_currency)}
+                                                                </Text>
+                                                                <Text
+                                                                    style={[
+                                                                        localStyles.childMoneyCol,
+                                                                        item.balance_pending > 0 && {
+                                                                            color: '#A78350',
+                                                                            fontWeight: '800',
+                                                                        },
+                                                                    ]}
+                                                                >
+                                                                    {formatMoney(item.balance_pending, item.contract_currency)}
+                                                                </Text>
+                                                            </View>
+                                                            {onOpenCreation && (
+                                                                <TouchableOpacity
+                                                                    style={localStyles.openCreationBtn}
+                                                                    onPress={() => onOpenCreation(item.id)}
+                                                                >
+                                                                    <Text style={localStyles.openCreationBtnText}>Abrir →</Text>
+                                                                </TouchableOpacity>
+                                                            )}
+                                                        </View>
+                                                    );
+                                                })}
+                                            </View>
+                                        )}
                                     </View>
-                                    <Text style={localStyles.progressText}>{progressPct}% cubierto</Text>
-                                </View>
-
-                                {/* Importes Desglosados */}
-                                <View style={localStyles.amountsGrid}>
-                                    <View style={localStyles.amountCol}>
-                                        <Text style={localStyles.amountColLabel}>COTIZADO</Text>
-                                        <Text style={localStyles.amountColValue}>
+                                );
+                            })}
+                        </View>
+                    ) : viewMode === 'table' ? (
+                        /* VISTA 2: TABLA CONTABLE DE ALTA DENSIDAD */
+                        <View style={localStyles.tableCard}>
+                            <View style={localStyles.tableHeaderRow}>
+                                <Text style={[localStyles.tableTh, { flex: 1.6 }]}>CLIENTA / PRENDA</Text>
+                                <Text style={[localStyles.tableTh, { flex: 0.9 }]}>ESTADO</Text>
+                                <Text style={[localStyles.tableTh, localStyles.tableThRight, { flex: 0.9 }]}>COTIZADO</Text>
+                                <Text style={[localStyles.tableTh, localStyles.tableThRight, { flex: 0.9 }]}>RECAUDADO</Text>
+                                <Text style={[localStyles.tableTh, localStyles.tableThRight, { flex: 0.9 }]}>SALDO</Text>
+                                <Text style={[localStyles.tableTh, localStyles.tableThRight, { flex: 0.6 }]}>FECHA</Text>
+                            </View>
+                            {filteredCreations.map((item, idx) => {
+                                const isCleared = item.payment_status === 'paid_in_full';
+                                const isPartial = item.payment_status === 'partially_paid';
+                                return (
+                                    <View
+                                        key={item.id}
+                                        style={[
+                                            localStyles.tableBodyRow,
+                                            idx % 2 === 1 && localStyles.tableBodyRowAlt,
+                                        ]}
+                                    >
+                                        <View style={{ flex: 1.6, minWidth: 160 }}>
+                                            <Text style={localStyles.tablePrimaryText} numberOfLines={1}>
+                                                {item.name}
+                                            </Text>
+                                            <Text style={localStyles.tableSecondaryText} numberOfLines={1}>
+                                                {item.client_name}
+                                                {item.quote_number ? ` · ${item.quote_number}` : ''}
+                                            </Text>
+                                        </View>
+                                        <View style={{ flex: 0.9, alignItems: 'flex-start' }}>
+                                            {isCleared ? (
+                                                <View style={localStyles.badgeCleared}>
+                                                    <Text style={localStyles.badgeClearedText}>✓ Paz y Salvo</Text>
+                                                </View>
+                                            ) : isPartial ? (
+                                                <View style={localStyles.badgePartial}>
+                                                    <Text style={localStyles.badgePartialText}>◐ Anticipo</Text>
+                                                </View>
+                                            ) : (
+                                                <View style={localStyles.badgeUnpaid}>
+                                                    <Text style={localStyles.badgeUnpaidText}>○ Sin Pagos</Text>
+                                                </View>
+                                            )}
+                                        </View>
+                                        <Text style={[localStyles.tableNumCell, { flex: 0.9 }]}>
                                             {item.quoted_total > 0
                                                 ? formatMoney(item.quoted_total, item.contract_currency)
-                                                : 'Sin cotización'}
+                                                : '—'}
                                         </Text>
-                                    </View>
-
-                                    <View style={localStyles.amountCol}>
-                                        <Text style={localStyles.amountColLabel}>RECAUDADO</Text>
-                                        <Text style={[localStyles.amountColValue, { color: '#4A7C59' }]}>
+                                        <Text style={[localStyles.tableNumCell, { flex: 0.9, color: '#3E7B52' }]}>
                                             {formatMoney(item.advance_paid, item.contract_currency)}
                                         </Text>
-                                    </View>
-
-                                    <View style={localStyles.amountCol}>
-                                        <Text style={localStyles.amountColLabel}>SALDO</Text>
                                         <Text
                                             style={[
-                                                localStyles.amountColValue,
+                                                localStyles.tableNumCell,
+                                                { flex: 0.9 },
                                                 item.balance_pending > 0 && { color: '#A78350', fontWeight: '800' },
                                             ]}
                                         >
                                             {formatMoney(item.balance_pending, item.contract_currency)}
                                         </Text>
+                                        <Text style={[localStyles.tableDateCell, { flex: 0.6 }]}>
+                                            {formatDate(item.created_at)}
+                                        </Text>
                                     </View>
-                                </View>
+                                );
+                            })}
+                        </View>
+                    ) : (
+                        /* VISTA 3: CUADRÍCULA DE TARJETAS VISUALES */
+                        <View
+                            style={[
+                                localStyles.creationGrid,
+                                isDesktop
+                                    ? localStyles.creationGridDesktop
+                                    : isTablet
+                                    ? localStyles.creationGridTablet
+                                    : localStyles.creationGridMobile,
+                            ]}
+                        >
+                            {filteredCreations.map((item) => {
+                                const isCleared = item.payment_status === 'paid_in_full';
+                                const isPartial = item.payment_status === 'partially_paid';
+                                const progressPct =
+                                    item.quoted_total > 0
+                                        ? Math.min(100, Math.round((item.advance_paid / item.quoted_total) * 100))
+                                        : 0;
 
-                                {/* Pie de Tarjeta con Enlace al Expediente */}
-                                <View style={localStyles.cardFooterRow}>
-                                    <Text style={localStyles.cardDateText}>
-                                        {item.quote_number ? `Cot: ${item.quote_number} · ` : ''}
-                                        Creada: {formatDate(item.created_at)}
-                                    </Text>
+                                return (
+                                    <View key={item.id} style={localStyles.creationCard}>
+                                        <View style={localStyles.creationCardHeader}>
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={localStyles.creationCardName} numberOfLines={1}>
+                                                    {item.name}
+                                                </Text>
+                                                <Text style={localStyles.creationCardClient} numberOfLines={1}>
+                                                    👤 {item.client_name} {item.client_phone ? `· ${item.client_phone}` : ''}
+                                                </Text>
+                                            </View>
 
-                                    {onOpenCreation && (
-                                        <TouchableOpacity
-                                            style={localStyles.openCreationBtn}
-                                            onPress={() => onOpenCreation(item.id)}
-                                            activeOpacity={0.85}
-                                            accessibilityLabel={`Abrir expediente de ${item.name}`}
-                                        >
-                                            <Text style={localStyles.openCreationBtnText}>✦ Abrir Expediente →</Text>
-                                        </TouchableOpacity>
-                                    )}
-                                </View>
-                            </View>
-                        );
-                    })}
-                </View>
+                                            {isCleared ? (
+                                                <View style={localStyles.badgeCleared}>
+                                                    <Text style={localStyles.badgeClearedText}>✓ Paz y Salvo</Text>
+                                                </View>
+                                            ) : isPartial ? (
+                                                <View style={localStyles.badgePartial}>
+                                                    <Text style={localStyles.badgePartialText}>◐ Con Anticipo</Text>
+                                                </View>
+                                            ) : (
+                                                <View style={localStyles.badgeUnpaid}>
+                                                    <Text style={localStyles.badgeUnpaidText}>○ Sin Pagos</Text>
+                                                </View>
+                                            )}
+                                        </View>
+
+                                        <View style={localStyles.progressContainer}>
+                                            <View style={localStyles.progressBarBackground}>
+                                                <View
+                                                    style={[
+                                                        localStyles.progressBarFill,
+                                                        {
+                                                            width: `${progressPct}%`,
+                                                            backgroundColor: isCleared ? '#4A7C59' : '#A78350',
+                                                        },
+                                                    ]}
+                                                />
+                                            </View>
+                                            <Text style={localStyles.progressText}>{progressPct}% cubierto</Text>
+                                        </View>
+
+                                        <View style={localStyles.amountsGrid}>
+                                            <View style={localStyles.amountCol}>
+                                                <Text style={localStyles.amountColLabel}>COTIZADO</Text>
+                                                <Text style={localStyles.amountColValue}>
+                                                    {item.quoted_total > 0
+                                                        ? formatMoney(item.quoted_total, item.contract_currency)
+                                                        : 'Sin cotización'}
+                                                </Text>
+                                            </View>
+
+                                            <View style={localStyles.amountCol}>
+                                                <Text style={localStyles.amountColLabel}>RECAUDADO</Text>
+                                                <Text style={[localStyles.amountColValue, { color: '#4A7C59' }]}>
+                                                    {formatMoney(item.advance_paid, item.contract_currency)}
+                                                </Text>
+                                            </View>
+
+                                            <View style={localStyles.amountCol}>
+                                                <Text style={localStyles.amountColLabel}>SALDO</Text>
+                                                <Text
+                                                    style={[
+                                                        localStyles.amountColValue,
+                                                        item.balance_pending > 0 && { color: '#A78350', fontWeight: '800' },
+                                                    ]}
+                                                >
+                                                    {formatMoney(item.balance_pending, item.contract_currency)}
+                                                </Text>
+                                            </View>
+                                        </View>
+
+                                        <View style={localStyles.cardFooterRow}>
+                                            <Text style={localStyles.cardDateText}>
+                                                {item.quote_number ? `Cot: ${item.quote_number} · ` : ''}
+                                                Creada: {formatDate(item.created_at)}
+                                            </Text>
+
+                                            {onOpenCreation && (
+                                                <TouchableOpacity
+                                                    style={localStyles.openCreationBtn}
+                                                    onPress={() => onOpenCreation(item.id)}
+                                                    activeOpacity={0.85}
+                                                    accessibilityLabel={`Abrir expediente de ${item.name}`}
+                                                >
+                                                    <Text style={localStyles.openCreationBtnText}>✦ Abrir Expediente →</Text>
+                                                </TouchableOpacity>
+                                            )}
+                                        </View>
+                                    </View>
+                                );
+                            })}
+                        </View>
+                    )}
+                </>
             )}
         </ScrollView>
     );
@@ -1147,6 +1754,456 @@ const localStyles = StyleSheet.create({
         textAlign: 'center',
         maxWidth: 420,
         lineHeight: 18,
+    },
+    emptyRecoveryRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        gap: 10,
+        marginTop: 16,
+    },
+    emptyRecoveryBtn: {
+        backgroundColor: '#171411',
+        paddingVertical: 8,
+        paddingHorizontal: 14,
+        borderRadius: 999,
+    },
+    emptyRecoveryBtnText: {
+        color: '#DFBD83',
+        fontSize: 12,
+        fontWeight: '700',
+    },
+    emptyRecoveryBtnSecondary: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#D8CCB8',
+        paddingVertical: 8,
+        paddingHorizontal: 14,
+        borderRadius: 999,
+    },
+    emptyRecoveryBtnSecondaryText: {
+        color: '#5A4E41',
+        fontSize: 12,
+        fontWeight: '700',
+    },
+
+    // Barra de Control de Visibilidad y Exportaciones Contables
+    controlAndExportBar: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        padding: 16,
+        marginBottom: 18,
+        borderWidth: 1,
+        borderColor: '#E8DFD3',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        gap: 16,
+    },
+    visibilityGroup: {
+        gap: 8,
+    },
+    exportGroup: {
+        gap: 8,
+        flex: 1,
+        minWidth: 280,
+    },
+    barMicroLabel: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.2,
+        color: '#8A6A4A',
+    },
+    barButtonsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    visibilityToggleBtn: {
+        paddingVertical: 7,
+        paddingHorizontal: 12,
+        borderRadius: 999,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E2D9CB',
+    },
+    visibilityToggleBtnActive: {
+        backgroundColor: '#171411',
+        borderColor: '#171411',
+    },
+    visibilityToggleText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#5A4E41',
+    },
+    visibilityToggleTextActive: {
+        color: '#DFBD83',
+    },
+    exportPrimaryBtn: {
+        paddingVertical: 7,
+        paddingHorizontal: 14,
+        borderRadius: 8,
+        backgroundColor: '#171411',
+        borderWidth: 1,
+        borderColor: '#C9A46C',
+    },
+    exportPrimaryBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#FCF6BA',
+    },
+    exportSecondaryBtn: {
+        paddingVertical: 7,
+        paddingHorizontal: 12,
+        borderRadius: 8,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#DDD2C0',
+    },
+    exportSecondaryBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#2B241D',
+    },
+    successBanner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: '#EEF6F0',
+        borderLeftWidth: 4,
+        borderLeftColor: '#3E7B52',
+        padding: 12,
+        borderRadius: 8,
+        marginBottom: 16,
+    },
+    successBannerText: {
+        fontSize: 12,
+        color: '#234C32',
+        fontWeight: '600',
+        flex: 1,
+        marginRight: 10,
+    },
+    successDismissText: {
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#234C32',
+    },
+
+    // Cabecera de Libro Auxiliar y Selector de Vista
+    ledgerHeaderTop: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 12,
+        marginBottom: 12,
+    },
+    ledgerEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.2,
+        color: '#8A6A4A',
+    },
+    ledgerTitle: {
+        fontFamily: 'serif',
+        fontSize: 18,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    viewModeSwitch: {
+        flexDirection: 'row',
+        backgroundColor: '#FAF7F2',
+        borderRadius: 999,
+        padding: 3,
+        borderWidth: 1,
+        borderColor: '#E5DDD0',
+        gap: 3,
+    },
+    viewModeBtn: {
+        paddingVertical: 6,
+        paddingHorizontal: 12,
+        borderRadius: 999,
+    },
+    viewModeBtnActive: {
+        backgroundColor: '#171411',
+    },
+    viewModeBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#6B6157',
+    },
+    viewModeBtnTextActive: {
+        color: '#DFBD83',
+    },
+    chipBtnGoldActive: {
+        backgroundColor: '#FAF3E6',
+        borderColor: '#C9A46C',
+    },
+    chipBtnGoldActiveText: {
+        color: '#7A5828',
+        fontWeight: '700',
+    },
+
+    // Franja de totales dinámicos
+    filteredSummaryStrip: {
+        marginTop: 12,
+        paddingTop: 12,
+        borderTopWidth: 1,
+        borderTopColor: '#EFEAE2',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 14,
+    },
+    summaryMetric: {
+        gap: 2,
+    },
+    summaryMetricLabel: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1,
+        color: '#8A8076',
+    },
+    summaryMetricValue: {
+        fontSize: 14,
+        fontWeight: '800',
+        color: '#171411',
+    },
+    expandCollapseRow: {
+        flexDirection: 'row',
+        gap: 6,
+    },
+    expandMiniBtn: {
+        paddingVertical: 5,
+        paddingHorizontal: 10,
+        borderRadius: 6,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E5DDD0',
+    },
+    expandMiniBtnText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#5C5248',
+    },
+
+    // Vista Agrupada por Clienta (Acordeón Ejecutivo)
+    groupedList: {
+        gap: 12,
+    },
+    clientGroupCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#E8DFD3',
+        overflow: 'hidden',
+    },
+    clientGroupHeader: {
+        padding: 16,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 14,
+    },
+    clientGroupLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        flex: 1,
+        minWidth: 230,
+    },
+    clientChevronBox: {
+        width: 30,
+        height: 30,
+        borderRadius: 999,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E5DDD0',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    clientChevronText: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: '#8A6A4A',
+    },
+    clientNameRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    clientGroupName: {
+        fontFamily: 'serif',
+        fontSize: 16,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    countPill: {
+        backgroundColor: '#171411',
+        paddingVertical: 2,
+        paddingHorizontal: 8,
+        borderRadius: 999,
+    },
+    countPillText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#DFBD83',
+    },
+    demoPill: {
+        backgroundColor: '#F5EFE6',
+        borderWidth: 1,
+        borderColor: '#D8C7AE',
+        paddingVertical: 2,
+        paddingHorizontal: 7,
+        borderRadius: 999,
+    },
+    demoPillText: {
+        fontSize: 9,
+        fontWeight: '700',
+        color: '#8A6A4A',
+    },
+    clientGroupMeta: {
+        fontSize: 12,
+        color: '#7A7066',
+        marginTop: 3,
+    },
+    clientGroupFigures: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 16,
+    },
+    figureCell: {
+        alignItems: 'flex-end',
+        minWidth: 96,
+    },
+    figureCellLabel: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 0.8,
+        color: '#8D8379',
+    },
+    figureCellVal: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    groupPctBadge: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#DFD2BD',
+        borderRadius: 8,
+        paddingVertical: 5,
+        paddingHorizontal: 9,
+    },
+    groupPctBadgeText: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#8A6A4A',
+    },
+    clientGroupChildren: {
+        borderTopWidth: 1,
+        borderTopColor: '#EFECE6',
+        backgroundColor: '#FCFBF9',
+    },
+    childLedgerRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        paddingVertical: 12,
+        paddingHorizontal: 18,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F1EDE6',
+    },
+    childName: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    childMeta: {
+        fontSize: 11,
+        color: '#857B71',
+        marginTop: 2,
+    },
+    childStatusCol: {
+        minWidth: 112,
+    },
+    childAmountsRow: {
+        flexDirection: 'row',
+        gap: 16,
+        alignItems: 'center',
+    },
+    childMoneyCol: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#171411',
+        minWidth: 94,
+        textAlign: 'right',
+    },
+
+    // Vista Tabla Contable Densa
+    tableCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#E8DFD3',
+        overflow: 'hidden',
+    },
+    tableHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#171411',
+        paddingVertical: 11,
+        paddingHorizontal: 16,
+        gap: 10,
+    },
+    tableTh: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.9,
+        color: '#DFBD83',
+    },
+    tableThRight: {
+        textAlign: 'right',
+    },
+    tableBodyRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: 11,
+        paddingHorizontal: 16,
+        gap: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F2EFE9',
+    },
+    tableBodyRowAlt: {
+        backgroundColor: '#FAF8F4',
+    },
+    tablePrimaryText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    tableSecondaryText: {
+        fontSize: 11,
+        color: '#7A7066',
+        marginTop: 1,
+    },
+    tableNumCell: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#171411',
+        textAlign: 'right',
+    },
+    tableDateCell: {
+        fontSize: 11,
+        color: '#7A7066',
+        textAlign: 'right',
     },
 });
 
