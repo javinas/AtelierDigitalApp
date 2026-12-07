@@ -24,6 +24,9 @@ export const PORTAL_ACTIVITY_EVENT_LABELS: Record<string, string> = {
     permission_granted: 'Permiso del portal otorgado',
     permission_revoked: 'Permiso del portal revocado',
     permission_deleted: 'Permiso del portal eliminado',
+    client_approval_submitted: 'Visto bueno formal registrado por la clienta',
+    client_observation_submitted: 'Observación enviada por la clienta',
+    interaction_acknowledged: 'Interacción de clienta revisada por el atelier',
 
     // Eventos de telemetría de uso (public.log_portal_event)
     view_portal_home: 'Ingreso a portada del portal',
