@@ -72,7 +72,9 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
         const inAdminGroup =
             currentGroup === '(admin)' ||
             currentGroup === 'journal-admin' ||
-            pathname === '/journal-admin';
+            pathname === '/journal-admin' ||
+            currentGroup === 'finances-admin' ||
+            pathname === '/finances-admin';
         const isSettingsLeaf =
             currentGroup === 'settings' ||
             currentScreen === 'settings' ||

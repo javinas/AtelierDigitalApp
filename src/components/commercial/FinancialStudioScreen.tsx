@@ -34,6 +34,10 @@ export interface FinancialStudioScreenProps {
     onBack: () => void;
     onOpenCreation?: (creationId: string) => void;
     onOpenCreations?: () => void;
+    backLabel?: string;
+    creationsButtonLabel?: string;
+    roleLabel?: string;
+    onSignOut?: () => void;
 }
 
 type PaymentStatusFilter = 'all' | 'pending' | 'cleared';
@@ -43,6 +47,10 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
     onBack,
     onOpenCreation,
     onOpenCreations,
+    backLabel = '← Volver al Atelier',
+    creationsButtonLabel = 'Expedientes de Creación →',
+    roleLabel,
+    onSignOut,
 }) => {
     const { role, loading: authLoading } = useAuth();
     const { width } = useWindowDimensions();
@@ -193,9 +201,9 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                         style={localStyles.backLinkBtn}
                         onPress={onBack}
                         activeOpacity={0.85}
-                        accessibilityLabel="Volver al Atelier"
+                        accessibilityLabel={backLabel}
                     >
-                        <Text style={localStyles.backLinkText}>← Volver al Atelier</Text>
+                        <Text style={localStyles.backLinkText}>{backLabel}</Text>
                     </TouchableOpacity>
 
                     <View style={localStyles.topActionsGroup}>
@@ -218,11 +226,28 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                                 style={localStyles.creationsLinkBtn}
                                 onPress={onOpenCreations}
                                 activeOpacity={0.85}
-                                accessibilityLabel="Abrir Creaciones"
+                                accessibilityLabel={creationsButtonLabel}
                             >
-                                <Text style={localStyles.creationsLinkText}>Expedientes de Creación →</Text>
+                                <Text style={localStyles.creationsLinkText}>{creationsButtonLabel}</Text>
                             </TouchableOpacity>
                         )}
+
+                        {roleLabel ? (
+                            <View style={localStyles.roleBadgePill}>
+                                <Text style={localStyles.roleBadgeText}>{roleLabel}</Text>
+                            </View>
+                        ) : null}
+
+                        {onSignOut ? (
+                            <TouchableOpacity
+                                style={localStyles.signOutBtn}
+                                onPress={onSignOut}
+                                activeOpacity={0.85}
+                                accessibilityLabel="Cerrar sesión"
+                            >
+                                <Text style={localStyles.signOutBtnText}>⎋ Cerrar Sesión</Text>
+                            </TouchableOpacity>
+                        ) : null}
                     </View>
                 </View>
 
@@ -631,7 +656,35 @@ const localStyles = StyleSheet.create({
     topActionsGroup: {
         flexDirection: 'row',
         alignItems: 'center',
+        flexWrap: 'wrap',
         gap: 10,
+    },
+    roleBadgePill: {
+        paddingVertical: 6,
+        paddingHorizontal: 12,
+        borderRadius: 999,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E8DFD3',
+    },
+    roleBadgeText: {
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 0.8,
+        color: '#8A6A4A',
+    },
+    signOutBtn: {
+        paddingVertical: 6,
+        paddingHorizontal: 14,
+        borderRadius: 999,
+        backgroundColor: '#171411',
+        borderWidth: 1,
+        borderColor: '#171411',
+    },
+    signOutBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#FAF7F2',
     },
     refreshBtn: {
         paddingVertical: 6,
