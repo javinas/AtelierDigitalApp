@@ -900,3 +900,45 @@ export interface PortalSignedMediaResult {
     errorCode?: string | null;
     errorMessage?: string | null;
 }
+
+// ==============================================================================
+// CONTRATOS M09 P4: APROBACIONES Y OBSERVACIONES AUDITADAS DE CLIENTA
+// ==============================================================================
+
+export type PortalInteractionType =
+    | 'sketch_approval'
+    | 'fabric_approval'
+    | 'quotation_approval'
+    | 'client_observation';
+
+export type PortalInteractionTopic =
+    | 'general'
+    | 'sketches'
+    | 'fabrics'
+    | 'fittings'
+    | 'quotations';
+
+export type PortalInteractionStatus = 'pending_review' | 'acknowledged';
+
+/**
+ * Proyección segura de 9 columnas desde public.v_portal_creation_interactions (M09 P4).
+ */
+export interface PortalCreationInteractionView {
+    id: string;
+    creation_id: string;
+    interaction_type: PortalInteractionType;
+    topic: PortalInteractionTopic;
+    message: string;
+    status: PortalInteractionStatus;
+    designer_note: string | null;
+    reviewed_at: string | null;
+    created_at: string;
+}
+
+/**
+ * Fila visible para Diseñadora / Admin en public.client_portal_interactions (M09 P4).
+ */
+export interface DesignerPortalInteractionRecord extends PortalCreationInteractionView {
+    client_id: string;
+    portal_access_id: string;
+}

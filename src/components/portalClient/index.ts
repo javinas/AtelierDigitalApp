@@ -43,3 +43,6 @@ export type { CreationDesignMoodboardSectionProps } from './CreationDesignMoodbo
 
 export { CreationFabricSelectionSection } from './CreationFabricSelectionSection';
 export type { CreationFabricSelectionSectionProps } from './CreationFabricSelectionSection';
+
+export { CreationInteractionPanel } from './CreationInteractionPanel';
+export type { CreationInteractionPanelProps } from './CreationInteractionPanel';

@@ -30,12 +30,14 @@ import { usePortalSignedMedia } from '../../../src/hooks/usePortalSignedMedia';
 import { colors } from '../../../src/theme/colors';
 import { typography } from '../../../src/theme/typography';
 import {
+    PortalCreationInteractionView,
     PortalCreationMaterialView,
     PortalCreationMoodboardView,
     PortalCreationProgressView,
     PortalMoodboardItemView,
     PortalViewReadResult,
 } from '../../../src/types/portal';
+import { fetchPortalCreationInteractionsView } from '../../../src/services/portalInteractionsService';
 import {
     fetchPortalCreationMaterialsView,
     fetchPortalCreationMoodboardView,
@@ -62,6 +64,7 @@ import {
     CreationFabricSelectionSection,
     CreationFinancialSection,
     CreationFittingTracker,
+    CreationInteractionPanel,
     CreationProgressStepper,
     PortalAccessRestrictedCard,
     PortalAppointmentCard,
@@ -107,6 +110,12 @@ export default function ClientCreationDetailScreen() {
     const [p2MaterialsRecord, setP2MaterialsRecord] = useState<{
         creationId: string;
         result: PortalViewReadResult<PortalCreationMaterialView[]>;
+    } | null>(null);
+
+    const [p4InteractionsLoading, setP4InteractionsLoading] = useState<boolean>(false);
+    const [p4InteractionsRecord, setP4InteractionsRecord] = useState<{
+        creationId: string;
+        result: PortalViewReadResult<PortalCreationInteractionView[]>;
     } | null>(null);
 
     const access = dashboard?.access ?? null;
@@ -247,6 +256,26 @@ export default function ClientCreationDetailScreen() {
         }
     }, [creation, isActiveAccess, isDemoMode, isUuidValid]);
 
+    const loadCreationInteractions = useCallback(async () => {
+        if (
+            !isUuidValid ||
+            !creation ||
+            !isActiveAccess ||
+            isDemoMode ||
+            (!creation.can_approve_sketches && !creation.can_send_observations)
+        ) {
+            return;
+        }
+        setP4InteractionsLoading(true);
+        try {
+            const targetId = creation.id;
+            const res = await fetchPortalCreationInteractionsView(targetId);
+            setP4InteractionsRecord({ creationId: targetId, result: res });
+        } finally {
+            setP4InteractionsLoading(false);
+        }
+    }, [creation, isActiveAccess, isDemoMode, isUuidValid]);
+
     useEffect(() => {
         if (
             !isUuidValid ||
@@ -319,6 +348,12 @@ export default function ClientCreationDetailScreen() {
             if (creation!.can_view_fabrics) {
                 setP2FabricsLoading(true);
             }
+            const shouldLoadP4 = Boolean(
+                creation!.can_approve_sketches || creation!.can_send_observations
+            );
+            if (shouldLoadP4) {
+                setP4InteractionsLoading(true);
+            }
 
             try {
                 const progressPromise = fetchPortalCreationProgressView({
@@ -343,11 +378,15 @@ export default function ClientCreationDetailScreen() {
                           allowedCreationIds: [targetId],
                       })
                     : Promise.resolve(null);
+                const interactionsPromise = shouldLoadP4
+                    ? fetchPortalCreationInteractionsView(targetId)
+                    : Promise.resolve(null);
 
-                const [progressRes, moodboardRes, materialsRes] = await Promise.all([
+                const [progressRes, moodboardRes, materialsRes, interactionsRes] = await Promise.all([
                     progressPromise,
                     moodboardPromise,
                     materialsPromise,
+                    interactionsPromise,
                 ]);
 
                 if (!isMounted) return;
@@ -367,10 +406,16 @@ export default function ClientCreationDetailScreen() {
                 } else {
                     setP2MaterialsRecord(null);
                 }
+                if (interactionsRes) {
+                    setP4InteractionsRecord({ creationId: targetId, result: interactionsRes });
+                } else {
+                    setP4InteractionsRecord(null);
+                }
             } finally {
                 if (isMounted) {
                     setP2SketchesLoading(false);
                     setP2FabricsLoading(false);
+                    setP4InteractionsLoading(false);
                 }
             }
         }
@@ -729,6 +774,32 @@ export default function ClientCreationDetailScreen() {
                                         quotesSectionError={quotesSectionError}
                                         paymentsSectionError={paymentsSectionError}
                                         onRetry={reloadDashboard}
+                                    />
+                                )}
+
+                                {/* Aprobaciones y Observaciones de Clienta M09 P4 (Zero Trust) */}
+                                {(creation.can_approve_sketches || creation.can_send_observations) && (
+                                    <CreationInteractionPanel
+                                        creationId={creation.id}
+                                        canApproveSketches={Boolean(creation.can_approve_sketches)}
+                                        canSendObservations={Boolean(creation.can_send_observations)}
+                                        canViewSketches={Boolean(creation.can_view_sketches)}
+                                        canViewFabrics={Boolean(creation.can_view_fabrics)}
+                                        canViewBudget={Boolean(creation.can_view_budget)}
+                                        interactions={
+                                            p4InteractionsRecord?.creationId === creation.id
+                                                ? p4InteractionsRecord.result.data
+                                                : []
+                                        }
+                                        isLoading={p4InteractionsLoading}
+                                        sectionUnavailable={Boolean(
+                                            isDemoMode ||
+                                                (p4InteractionsRecord?.creationId === creation.id &&
+                                                    p4InteractionsRecord.result.status ===
+                                                        'backend_unavailable')
+                                        )}
+                                        responsive={responsive}
+                                        onSubmitted={loadCreationInteractions}
                                     />
                                 )}
                             </View>

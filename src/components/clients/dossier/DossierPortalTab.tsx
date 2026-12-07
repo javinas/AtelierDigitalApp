@@ -38,6 +38,7 @@ import {
     ClientPortalActivityLog,
     ClientPortalInvitation,
     ClientPortalPermission,
+    DesignerPortalInteractionRecord,
     IssuePortalInvitationResult,
     PortalAccessStatus,
     PortalAction,
@@ -45,6 +46,12 @@ import {
     PortalInvitationStatus,
     PortalResource,
 } from '../../../types/portal';
+import {
+    acknowledgePortalInteraction,
+    fetchClientInteractionsForDesigner,
+    formatPortalInteractionTopicLabel,
+    formatPortalInteractionTypeLabel,
+} from '../../../services/portalInteractionsService';
 import {
     buildPortalPermissionsProjection,
     dispatchPortalInvitationEmailViaEdge,
@@ -119,6 +126,11 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
     const [invitations, setInvitations] = useState<ClientPortalInvitation[]>([]);
     const [permissions, setPermissions] = useState<ClientPortalPermission[]>([]);
     const [activityLogs, setActivityLogs] = useState<ClientPortalActivityLog[]>([]);
+    const [clientInteractions, setClientInteractions] = useState<DesignerPortalInteractionRecord[]>([]);
+    const [interactionsPendingMigration, setInteractionsPendingMigration] = useState<boolean>(false);
+    const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+    const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
+    const [interactionsNotice, setInteractionsNotice] = useState<string | null>(null);
     const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
     const [supabaseErrorMsg, setSupabaseErrorMsg] = useState<string | null>(null);
 
@@ -159,13 +171,14 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
 
     const fetchSnapshot = useCallback(async () => {
         const accessData = await fetchClientPortalAccess(client.id);
-        const [invs, logs, perms] = await Promise.all([
+        const [invs, logs, perms, interactionsRes] = await Promise.all([
             fetchClientPortalInvitations(client.id),
             fetchPortalActivityLog(client.id, 15),
             accessData ? fetchPortalPermissions(accessData.id) : Promise.resolve([]),
+            fetchClientInteractionsForDesigner(client.id),
         ]);
         const modeInfo = getPortalServiceOperatingMode();
-        return { accessData, invs, logs, perms, modeInfo };
+        return { accessData, invs, logs, perms, interactionsRes, modeInfo };
     }, [client.id]);
 
     useEffect(() => {
@@ -179,6 +192,8 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
                 setInvitations(snap.invs);
                 setActivityLogs(snap.logs);
                 setPermissions(snap.perms);
+                setClientInteractions(snap.interactionsRes.data);
+                setInteractionsPendingMigration(snap.interactionsRes.pendingMigration);
                 setIsDemoMode(snap.modeInfo.isDemoMode);
                 setSupabaseErrorMsg(snap.modeInfo.supabaseError);
             } catch (err: any) {
@@ -209,6 +224,8 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
             setInvitations(snap.invs);
             setActivityLogs(snap.logs);
             setPermissions(snap.perms);
+            setClientInteractions(snap.interactionsRes.data);
+            setInteractionsPendingMigration(snap.interactionsRes.pendingMigration);
             setIsDemoMode(snap.modeInfo.isDemoMode);
             setSupabaseErrorMsg(snap.modeInfo.supabaseError);
         } catch (err: any) {
@@ -1043,48 +1060,58 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
 
                 <View style={localStyles.divider} />
 
-                {/* Extensibilidad Fases Futuras (controles deshabilitados hasta implementación funcional) */}
+                {/* Interacciones Auditadas de Clienta (M09 P4 — Aprobaciones y Observaciones) */}
                 <Text style={localStyles.subSectionHeader}>
-                    EXTENSIBILIDAD DE INTERACCIÓN (PRÓXIMAMENTE · FASES M09-C / M09-D)
+                    INTERACCIÓN AUDITADA DE CLIENTA (M09 P4 · ZERO TRUST)
                 </Text>
 
-                <View style={[localStyles.switchRow, localStyles.switchRowDisabled]}>
+                <View style={localStyles.switchRow}>
                     <View style={localStyles.switchInfoCol}>
-                        <View style={localStyles.switchTitleRow}>
-                            <Text style={localStyles.switchTitle}>Aprobación Interactiva de Bocetos (M09-C)</Text>
-                            <View style={localStyles.comingSoonBadge}>
-                                <Text style={localStyles.comingSoonBadgeText}>PRÓXIMAMENTE</Text>
-                            </View>
-                        </View>
+                        <Text style={localStyles.switchTitle}>
+                            6. Aprobaciones Formales de Clienta (Bocetos / Telas / Cotización)
+                        </Text>
                         <Text style={localStyles.switchSubtitle}>
-                            Próximamente: el visto bueno digital de bocetos (`sketches:approve`) aún no tiene flujo interactivo habilitado para clientas.
+                            Autoriza a la clienta a registrar visto bueno formal (`sketches:approve`) sobre secciones visibles de sus prendas. Queda auditado sin alterar estados internos del taller.
                         </Text>
                     </View>
                     <Switch
                         value={permissionsProjection.globalModules.sketchesApprove}
+                        onValueChange={() =>
+                            handleToggleGlobalResourceSwitch(
+                                'sketches:approve',
+                                'sketches',
+                                'approve',
+                                permissionsProjection.globalModules.sketchesApprove
+                            )
+                        }
                         trackColor={{ false: colors.border, true: colors.champagneGold }}
                         thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined}
-                        disabled={true}
+                        disabled={!access || savingSwitchKey === 'sketches:approve'}
                     />
                 </View>
 
-                <View style={[localStyles.switchRow, localStyles.switchRowDisabled]}>
+                <View style={localStyles.switchRow}>
                     <View style={localStyles.switchInfoCol}>
-                        <View style={localStyles.switchTitleRow}>
-                            <Text style={localStyles.switchTitle}>Canal de Mensajería Editorial (M09-D)</Text>
-                            <View style={localStyles.comingSoonBadge}>
-                                <Text style={localStyles.comingSoonBadgeText}>PRÓXIMAMENTE</Text>
-                            </View>
-                        </View>
+                        <Text style={localStyles.switchTitle}>
+                            7. Observaciones y Comentarios al Atelier
+                        </Text>
                         <Text style={localStyles.switchSubtitle}>
-                            Próximamente: el hilo de notas y observaciones directas (`messaging:observe`) aún no está implementado en el portal de clientas.
+                            Habilita a la clienta para enviar observaciones y notas directas (`messaging:observe`) vinculadas a sus creaciones autorizadas.
                         </Text>
                     </View>
                     <Switch
                         value={permissionsProjection.globalModules.messagingObserve}
+                        onValueChange={() =>
+                            handleToggleGlobalResourceSwitch(
+                                'messaging:observe',
+                                'messaging',
+                                'observe',
+                                permissionsProjection.globalModules.messagingObserve
+                            )
+                        }
                         trackColor={{ false: colors.border, true: colors.champagneGold }}
                         thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined}
-                        disabled={true}
+                        disabled={!access || savingSwitchKey === 'messaging:observe'}
                     />
                 </View>
             </View>
@@ -1417,6 +1444,150 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
                                         )}
                                     </View>
                                 )}
+                            </View>
+                        );
+                    })
+                )}
+            </View>
+
+            {/* 5.5. Aprobaciones y Observaciones Recibidas de la Clienta (M09 P4) */}
+            <View style={[localStyles.card, isMobile && localStyles.cardMobile]}>
+                <View style={localStyles.cardHeaderRow}>
+                    <View
+                        style={[
+                            localStyles.cardHeaderTitleCol,
+                            isMobile && localStyles.cardHeaderTitleColMobile,
+                        ]}
+                    >
+                        <Text style={localStyles.cardEyebrow}>INTERACCIONES DE CLIENTA (M09 P4)</Text>
+                        <Text style={localStyles.cardTitle}>
+                            Aprobaciones y Observaciones Recibidas ({clientInteractions.length})
+                        </Text>
+                    </View>
+                </View>
+
+                <View style={localStyles.divider} />
+
+                {interactionsNotice ? (
+                    <View style={localStyles.warningBox}>
+                        <Text style={localStyles.warningText}>{interactionsNotice}</Text>
+                    </View>
+                ) : null}
+
+                {interactionsPendingMigration ? (
+                    <Text style={localStyles.emptyText}>
+                        La bandeja de aprobaciones y observaciones estará activa en cuanto se aplique la migración SQL M09 P4.
+                    </Text>
+                ) : clientInteractions.length === 0 ? (
+                    <Text style={localStyles.emptyText}>
+                        Aún no se han recibido aprobaciones ni observaciones desde el portal de esta clienta.
+                    </Text>
+                ) : (
+                    clientInteractions.map((item) => {
+                        const creationMatch = creations.find((c) => c.id === item.creation_id);
+                        const isAck = item.status === 'acknowledged';
+                        const draftNote = replyDrafts[item.id] ?? item.designer_note ?? '';
+                        const isBusy = acknowledgingId === item.id;
+
+                        return (
+                            <View key={item.id} style={localStyles.creationCard}>
+                                <View style={localStyles.creationHeaderRow}>
+                                    <View style={localStyles.creationTitleCol}>
+                                        <Text style={localStyles.creationTitle}>
+                                            {formatPortalInteractionTypeLabel(item.interaction_type)}
+                                        </Text>
+                                        <Text style={localStyles.creationSub}>
+                                            {creationMatch ? creationMatch.name : 'Creación'} ·{' '}
+                                            {formatPortalInteractionTopicLabel(item.topic)} ·{' '}
+                                            {formatDate(item.created_at)}
+                                        </Text>
+                                    </View>
+                                    <View
+                                        style={[
+                                            localStyles.doubleLockBadge,
+                                            isAck && { backgroundColor: '#E8F5E9', borderColor: '#A5D6A7' },
+                                        ]}
+                                    >
+                                        <Text
+                                            style={[
+                                                localStyles.doubleLockBadgeText,
+                                                isAck && { color: '#2E7D32' },
+                                            ]}
+                                        >
+                                            {isAck ? '✓ REVISADA' : 'PENDIENTE'}
+                                        </Text>
+                                    </View>
+                                </View>
+
+                                <Text style={{ fontSize: 13, color: colors.atelierBlack, lineHeight: 19, marginTop: 6 }}>
+                                    {item.message}
+                                </Text>
+
+                                <View style={{ marginTop: 10, gap: 8 }}>
+                                    <TextInput
+                                        style={{
+                                            borderWidth: 1,
+                                            borderColor: colors.border,
+                                            borderRadius: 6,
+                                            paddingHorizontal: 10,
+                                            paddingVertical: 8,
+                                            fontSize: 12,
+                                            color: colors.atelierBlack,
+                                            backgroundColor: '#FFFFFF',
+                                        }}
+                                        placeholder="Nota editorial de respuesta para la clienta (opcional)..."
+                                        placeholderTextColor={colors.textMuted}
+                                        value={draftNote}
+                                        onChangeText={(txt) =>
+                                            setReplyDrafts((prev) => ({ ...prev, [item.id]: txt }))
+                                        }
+                                        editable={!isBusy}
+                                    />
+                                    <TouchableOpacity
+                                        style={{
+                                            alignSelf: 'flex-start',
+                                            backgroundColor: isAck ? '#F5EFE2' : colors.atelierBlack,
+                                            borderWidth: 1,
+                                            borderColor: isAck ? colors.champagneGold : colors.atelierBlack,
+                                            borderRadius: 6,
+                                            paddingHorizontal: 12,
+                                            paddingVertical: 8,
+                                            opacity: isBusy ? 0.6 : 1,
+                                        }}
+                                        disabled={isBusy}
+                                        onPress={async () => {
+                                            setInteractionsNotice(null);
+                                            setAcknowledgingId(item.id);
+                                            const res = await acknowledgePortalInteraction({
+                                                interactionId: item.id,
+                                                designerNote: draftNote,
+                                            });
+                                            setAcknowledgingId(null);
+                                            if (!res.ok) {
+                                                setInteractionsNotice(
+                                                    res.error || 'No se pudo acusar recibo de la interacción.'
+                                                );
+                                                return;
+                                            }
+                                            await handleRefreshPortalData();
+                                        }}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Text
+                                            style={{
+                                                fontSize: 12,
+                                                fontWeight: '700',
+                                                color: isAck ? colors.atelierBlack : '#FFFFFF',
+                                            }}
+                                        >
+                                            {isBusy
+                                                ? 'Guardando...'
+                                                : isAck
+                                                  ? 'Actualizar respuesta'
+                                                  : '✓ Marcar como revisada'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                </View>
                             </View>
                         );
                     })
