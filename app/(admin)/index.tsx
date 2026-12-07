@@ -8,10 +8,10 @@
 // de By Katherine Carroll · Atelier de Autor.
 // ==============================================================================
 
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import {
     ActivityIndicator,
-    Alert,
+    Image,
     Modal,
     Platform,
     ScrollView,
@@ -19,11 +19,13 @@ import {
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useAuth } from '../../src/context/AuthContext';
+import { supabase } from '../../src/supabase';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { UserRole } from '../../src/types/auth';
@@ -37,21 +39,46 @@ import {
     updateUserRole,
 } from '../../src/services/adminService';
 
+const RUNWAY7_POSTER = require('../../assets/journal/runway7/save-the-date-courtyard.jpg');
+
+function isSyntheticOrArchivedAccount(u: AdminUserItem): boolean {
+    const name = (u.full_name || '').toLowerCase();
+    const email = (u.email || '').toLowerCase();
+    return (
+        name.includes('[pilot') ||
+        name.includes('archived') ||
+        name.includes('deshabilitada') ||
+        name.includes('prueba') ||
+        email.endsWith('.invalid') ||
+        email.endsWith('.test') ||
+        /^clienta0\d@/.test(email) ||
+        /^prueba\d*@/.test(email)
+    );
+}
+
 type FilterRole = 'all' | 'admin' | 'designer' | 'client';
 
 export default function AdminHomeScreen() {
     const { profile, signOut } = useAuth();
+    const { width } = useWindowDimensions();
+    const isDesktop = width >= 960;
+    const isMobile = width < 680;
 
     // Estado de la lista de usuarios
     const [users, setUsers] = useState<AdminUserItem[]>([]);
     const [loadingUsers, setLoadingUsers] = useState<boolean>(true);
     const [userError, setUserError] = useState<string | null>(null);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
-    const [dataSource, setDataSource] = useState<'edge_function' | 'database_direct'>('edge_function');
+
+    // KPIs en vivo del panel administrativo (solo lectura)
+    const [activePortalsCount, setActivePortalsCount] = useState<number | null>(null);
+    const [activeSmtpCount, setActiveSmtpCount] = useState<number | null>(null);
+    const [pendingP4Count, setPendingP4Count] = useState<number | null>(null);
 
     // Filtros y búsqueda
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [selectedFilter, setSelectedFilter] = useState<FilterRole>('all');
+    const [hideTestAccounts, setHideTestAccounts] = useState<boolean>(false);
 
     // Estado de edición de rol
     const [editingUserId, setEditingUserId] = useState<string | null>(null);
@@ -72,6 +99,32 @@ export default function AdminHomeScreen() {
     const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
     const [isCreatingUser, setIsCreatingUser] = useState<boolean>(false);
     const [createError, setCreateError] = useState<string | null>(null);
+
+    const loadUsers = useCallback(async () => {
+        setLoadingUsers(true);
+        setUserError(null);
+
+        const result = await fetchAdminUsers();
+        if (result.error) {
+            setUserError(result.error);
+        } else {
+            setUsers(result.users);
+        }
+        setLoadingUsers(false);
+    }, []);
+
+    // Cargar usuarios al montar
+    useEffect(() => {
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled) {
+                void loadUsers();
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [loadUsers]);
 
     const handleOpenCreateModal = () => {
         setNewFullName('');
@@ -135,28 +188,9 @@ export default function AdminHomeScreen() {
             if (result.user) {
                 setUsers((prev) => [result.user!, ...prev]);
             } else {
-                loadUsers();
+                void loadUsers();
             }
         }
-    };
-
-    // Cargar usuarios al montar
-    useEffect(() => {
-        loadUsers();
-    }, []);
-
-    const loadUsers = async () => {
-        setLoadingUsers(true);
-        setUserError(null);
-
-        const result = await fetchAdminUsers();
-        if (result.error) {
-            setUserError(result.error);
-        } else {
-            setUsers(result.users);
-            setDataSource(result.source);
-        }
-        setLoadingUsers(false);
     };
 
     const handleSignOut = async () => {
@@ -272,9 +306,57 @@ export default function AdminHomeScreen() {
         setIsDeletingUser(false);
     };
 
-    // Usuarios filtrados por término de búsqueda y rol
+    useEffect(() => {
+        let active = true;
+        const loadAdminKpis = async () => {
+            try {
+                const [portalsRes, smtpRes, p4Res] = await Promise.all([
+                    supabase
+                        .from('client_portal_access')
+                        .select('id', { count: 'exact', head: true })
+                        .eq('status', 'active'),
+                    supabase
+                        .from('atelier_email_accounts')
+                        .select('id', { count: 'exact', head: true })
+                        .eq('is_active', true),
+                    supabase
+                        .from('client_portal_interactions')
+                        .select('id', { count: 'exact', head: true })
+                        .eq('status', 'pending_review'),
+                ]);
+                if (!active) return;
+                setActivePortalsCount(
+                    !portalsRes.error && typeof portalsRes.count === 'number'
+                        ? portalsRes.count
+                        : null,
+                );
+                setActiveSmtpCount(
+                    !smtpRes.error && typeof smtpRes.count === 'number' ? smtpRes.count : null,
+                );
+                setPendingP4Count(
+                    !p4Res.error && typeof p4Res.count === 'number' ? p4Res.count : 0,
+                );
+            } catch {
+                // Degradación silenciosa sin bloquear el panel
+            }
+        };
+        void loadAdminKpis();
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    const syntheticAccountsCount = useMemo(
+        () => users.filter(isSyntheticOrArchivedAccount).length,
+        [users],
+    );
+
+    // Usuarios filtrados por término de búsqueda, rol y visibilidad de cuentas de prueba/archivadas
     const filteredUsers = useMemo(() => {
         return users.filter((u) => {
+            if (hideTestAccounts && isSyntheticOrArchivedAccount(u)) {
+                return false;
+            }
             const matchesFilter =
                 selectedFilter === 'all' || u.role === selectedFilter;
             const term = searchQuery.toLowerCase().trim();
@@ -284,7 +366,7 @@ export default function AdminHomeScreen() {
                 u.email?.toLowerCase().includes(term);
             return matchesFilter && matchesSearch;
         });
-    }, [users, selectedFilter, searchQuery]);
+    }, [users, selectedFilter, searchQuery, hideTestAccounts]);
 
     const isMainAdmin = (u: AdminUserItem): boolean => {
         return (
@@ -350,31 +432,70 @@ export default function AdminHomeScreen() {
                 </Text>
             </View>
 
-            {/* Tarjeta del Administrador Principal */}
-            <View style={styles.welcomeCard}>
+            {/* Hero Editorial Oscuro del Administrador Principal */}
+            <View style={styles.heroDarkCard}>
                 <View style={styles.cardHeaderRow}>
-                    <View style={styles.adminBadge}>
-                        <Text style={styles.adminBadgeText}>ADMINISTRADOR PRINCIPAL</Text>
+                    <View style={styles.heroGoldBadge}>
+                        <Text style={styles.heroGoldBadgeText}>✦ ADMINISTRADOR PRINCIPAL</Text>
                     </View>
                     <View style={styles.statusIndicator}>
                         <View style={styles.statusDot} />
-                        <Text style={styles.statusText}>Sesión activa</Text>
+                        <Text style={styles.heroStatusText}>Sesión activa · Supabase RLS</Text>
                     </View>
                 </View>
 
-                <Text style={styles.adminName}>
+                <Text style={styles.heroAdminName}>
                     {profile?.full_name || 'Jairo Viñas'}
                 </Text>
-                <Text style={styles.adminEmail}>
+                <Text style={styles.heroAdminEmail}>
                     {profile?.email || 'jairo.vinas@gmail.com'}
                 </Text>
 
-                <View style={styles.cardInfoDivider} />
+                <View style={styles.heroInfoDivider} />
 
-                <Text style={styles.adminDescription}>
-                    Esta cuenta cuenta con permisos globales de administración. Los cambios
-                    de roles y configuraciones están protegidos por el backend de Supabase.
+                <Text style={styles.heroAdminDescription}>
+                    Esta cuenta posee permisos globales de administración sobre usuarios,
+                    configuración institucional, comunicaciones SMTP Zimbra, The Journal y seguridad
+                    protegida en Supabase.
                 </Text>
+
+                {/* Franja de 4 KPIs en vivo */}
+                <View
+                    style={[
+                        styles.adminKpiGrid,
+                        Platform.OS === 'web' &&
+                            ({
+                                display: 'grid',
+                                gridTemplateColumns: isDesktop
+                                    ? 'repeat(4, minmax(0, 1fr))'
+                                    : 'repeat(2, minmax(0, 1fr))',
+                                gap: 10,
+                            } as any),
+                    ]}
+                >
+                    <View style={styles.adminKpiBox}>
+                        <Text style={styles.adminKpiLabel}>CUENTAS TOTALES</Text>
+                        <Text style={styles.adminKpiValue}>{users.length}</Text>
+                    </View>
+                    <View style={styles.adminKpiBox}>
+                        <Text style={styles.adminKpiLabel}>PORTALES M09 ACTIVOS</Text>
+                        <Text style={styles.adminKpiValue}>
+                            {activePortalsCount !== null ? activePortalsCount : '—'}
+                        </Text>
+                    </View>
+                    <View style={styles.adminKpiBox}>
+                        <Text style={styles.adminKpiLabel}>SMTP ZIMBRA ACTIVO</Text>
+                        <Text style={styles.adminKpiValueGold}>
+                            {activeSmtpCount !== null ? `${activeSmtpCount} / 5` : '—'}
+                        </Text>
+                    </View>
+                    <View style={styles.adminKpiBox}>
+                        <Text style={styles.adminKpiLabel}>M09 P4 POR REVISAR</Text>
+                        <Text style={styles.adminKpiValueGold}>
+                            {pendingP4Count !== null ? pendingP4Count : '—'}
+                        </Text>
+                    </View>
+                </View>
             </View>
 
             {/* Accesos de Navegación del Panel Administrativo */}
@@ -496,14 +617,26 @@ export default function AdminHomeScreen() {
 
             {/* Barra de filtros y búsqueda */}
             <View style={styles.filterCard}>
-                <TextInput
-                    style={styles.searchInput}
-                    placeholder="Buscar por nombre o correo electrónico..."
-                    placeholderTextColor={colors.textMuted}
-                    value={searchQuery}
-                    onChangeText={setSearchQuery}
-                    autoCapitalize="none"
-                />
+                <View style={styles.searchInputWrap}>
+                    <TextInput
+                        style={[styles.searchInput, { flex: 1, marginBottom: 0 }]}
+                        placeholder="Buscar por nombre o correo electrónico..."
+                        placeholderTextColor={colors.textMuted}
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                        autoCapitalize="none"
+                    />
+                    {searchQuery.length > 0 ? (
+                        <TouchableOpacity
+                            style={styles.clearSearchBtn}
+                            onPress={() => setSearchQuery('')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Limpiar búsqueda de usuarios"
+                        >
+                            <Text style={styles.clearSearchBtnText}>✕</Text>
+                        </TouchableOpacity>
+                    ) : null}
+                </View>
 
                 <View style={styles.filterTabs}>
                     {(
@@ -541,6 +674,28 @@ export default function AdminHomeScreen() {
                             </Text>
                         </TouchableOpacity>
                     ))}
+
+                    {syntheticAccountsCount > 0 ? (
+                        <TouchableOpacity
+                            onPress={() => setHideTestAccounts((prev) => !prev)}
+                            style={[
+                                styles.filterTab,
+                                hideTestAccounts && styles.filterTabGoldActive,
+                            ]}
+                            activeOpacity={0.8}
+                        >
+                            <Text
+                                style={[
+                                    styles.filterTabText,
+                                    hideTestAccounts && styles.filterTabGoldActiveText,
+                                ]}
+                            >
+                                {hideTestAccounts
+                                    ? `✓ Ocultando pruebas (${syntheticAccountsCount})`
+                                    : `Ocultar pruebas/archivadas (${syntheticAccountsCount})`}
+                            </Text>
+                        </TouchableOpacity>
+                    ) : null}
                 </View>
             </View>
 
@@ -560,12 +715,28 @@ export default function AdminHomeScreen() {
                     </Text>
                 </View>
             ) : (
-                <View style={styles.usersList}>
+                <View
+                    style={[
+                        styles.usersList,
+                        Platform.OS === 'web' &&
+                            isDesktop &&
+                            ({
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                                gap: 14,
+                                alignItems: 'stretch',
+                            } as any),
+                    ]}
+                >
                     {filteredUsers.map((userItem) => {
                         const badge = getRoleBadgeStyle(userItem.role);
                         const isMain = isMainAdmin(userItem);
                         const isSelf = profile?.id === userItem.id;
                         const isEditing = editingUserId === userItem.id;
+                        const initials = (userItem.full_name || userItem.email || 'U')
+                            .trim()
+                            .slice(0, 2)
+                            .toUpperCase();
 
                         return (
                             <View
@@ -576,16 +747,33 @@ export default function AdminHomeScreen() {
                                 ]}
                             >
                                 <View style={styles.userCardTop}>
-                                    <View style={styles.userInfoCol}>
-                                        <Text style={styles.userName}>
-                                            {userItem.full_name || 'Sin nombre registrado'}
-                                        </Text>
-                                        <Text style={styles.userEmail}>
-                                            {userItem.email || 'Correo no disponible'}
-                                        </Text>
-                                        <Text style={styles.userDate}>
-                                            Registro: {formatDate(userItem.created_at)}
-                                        </Text>
+                                    <View style={styles.userIdentityRow}>
+                                        <View
+                                            style={[
+                                                styles.userAvatar,
+                                                isMain && styles.userAvatarMain,
+                                            ]}
+                                        >
+                                            <Text
+                                                style={[
+                                                    styles.userAvatarText,
+                                                    isMain && styles.userAvatarTextMain,
+                                                ]}
+                                            >
+                                                {initials}
+                                            </Text>
+                                        </View>
+                                        <View style={styles.userInfoCol}>
+                                            <Text style={styles.userName} numberOfLines={1}>
+                                                {userItem.full_name || 'Sin nombre registrado'}
+                                            </Text>
+                                            <Text style={styles.userEmail} numberOfLines={1}>
+                                                {userItem.email || 'Correo no disponible'}
+                                            </Text>
+                                            <Text style={styles.userDate}>
+                                                Registro: {formatDate(userItem.created_at)}
+                                            </Text>
+                                        </View>
                                     </View>
 
                                     <View style={styles.badgeCol}>
@@ -734,85 +922,177 @@ export default function AdminHomeScreen() {
                 </View>
             )}
 
-            {/* MÓDULO 2: CONFIGURACIÓN GLOBAL */}
-            <Text style={styles.sectionTitleSecondary}>Configuración Global</Text>
+            {/* CENTRO DE MÓDULOS ADMINISTRATIVOS Y EDITORIAL */}
+            <Text style={styles.sectionTitleSecondary}>Centro Editorial & Módulos del Atelier</Text>
 
-            <View style={styles.moduleCard}>
-                <View style={styles.moduleCardHeader}>
-                    <Text style={styles.moduleTitle}>Parámetros de la Plataforma</Text>
-                    <View style={styles.activeBadge}>
-                        <Text style={styles.activeBadgeText}>
-                            DISPONIBLE
+            {/* Tarjeta Escaparate: The Journal · Runway 7 NYFW */}
+            <View style={styles.adminJournalCard}>
+                <View
+                    style={[
+                        styles.adminJournalLayout,
+                        isMobile && styles.adminJournalLayoutMobile,
+                    ]}
+                >
+                    <View
+                        style={[
+                            styles.adminJournalPosterBox,
+                            isMobile && styles.adminJournalPosterBoxMobile,
+                        ]}
+                    >
+                        <Image
+                            source={RUNWAY7_POSTER}
+                            style={styles.adminJournalPosterImg}
+                            resizeMode="contain"
+                        />
+                    </View>
+                    <View style={styles.adminJournalBody}>
+                        <View style={styles.moduleCardHeader}>
+                            <Text style={styles.adminJournalEyebrow}>
+                                ✦ THE JOURNAL · EVENTOS Y PRENSA
+                            </Text>
+                            <View style={styles.activeBadge}>
+                                <Text style={styles.activeBadgeText}>PUBLICADO</Text>
+                            </View>
+                        </View>
+                        <Text style={styles.adminJournalTitle}>
+                            Runway 7 · New York Fashion Week
                         </Text>
+                        <Text style={styles.adminJournalDesc}>
+                            Administra eventos internacionales, galería oficial de campaña,
+                            artículos bilingües (ES/EN) e importación de fuentes de prensa como
+                            borradores.
+                        </Text>
+                        <View style={styles.adminJournalBtns}>
+                            <TouchableOpacity
+                                onPress={() => router.push('/(admin)/journal-admin' as any)}
+                                style={styles.adminJournalPrimaryBtn}
+                                activeOpacity={0.85}
+                            >
+                                <Text style={styles.adminJournalPrimaryBtnText}>
+                                    Administrar The Journal →
+                                </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={() => router.push('/journal' as any)}
+                                style={styles.adminJournalGhostBtn}
+                                activeOpacity={0.85}
+                            >
+                                <Text style={styles.adminJournalGhostBtnText}>
+                                    Ver en Web Pública ↗
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
                 </View>
-                <Text style={styles.moduleDescription}>
-                    Consulta y edita los datos comerciales del atelier (nombre, correo y teléfono de contacto), así como las preferencias regionales de idioma, moneda y formato de fecha.
-                </Text>
-
-                <TouchableOpacity
-                    onPress={() => router.push('/(admin)/settings')}
-                    style={styles.openSettingsButton}
-                    activeOpacity={0.85}
-                >
-                    <Text style={styles.openSettingsButtonText}>
-                        Gestionar Configuración Global →
-                    </Text>
-                </TouchableOpacity>
             </View>
 
-            {/* MÓDULO DE COMUNICACIONES Y CORREOS SMTP */}
-            <Text style={styles.sectionTitleSecondary}>Comunicaciones y Correos SMTP</Text>
-
-            <View style={styles.moduleCard}>
-                <View style={styles.moduleCardHeader}>
-                    <Text style={styles.moduleTitle}>Cuentas SMTP Zimbra e Historial</Text>
-                    <View style={styles.activeBadge}>
-                        <Text style={styles.activeBadgeText}>
-                            DISPONIBLE
-                        </Text>
+            {/* Grilla 2x2 de Módulos Administrativos */}
+            <View
+                style={[
+                    styles.adminModulesGrid,
+                    Platform.OS === 'web' &&
+                        isDesktop &&
+                        ({
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                            gap: 16,
+                            alignItems: 'stretch',
+                        } as any),
+                ]}
+            >
+                <View style={styles.moduleCard}>
+                    <View style={styles.moduleCardHeader}>
+                        <Text style={styles.moduleTitle}>Configuración Global & Mi Perfil</Text>
+                        <View style={styles.activeBadge}>
+                            <Text style={styles.activeBadgeText}>ETAPA 2 COMPLETA</Text>
+                        </View>
                     </View>
-                </View>
-                <Text style={styles.moduleDescription}>
-                    Administra las cuentas SMTP corporativas por propósito (M09 Invitaciones, M03 Cotizaciones, M08 Agenda, Contacto y Facturación), rota credenciales en Vault y consulta el historial de estados.
-                </Text>
-
-                <TouchableOpacity
-                    onPress={() => router.push('/(admin)/communications')}
-                    style={styles.openSettingsButton}
-                    activeOpacity={0.85}
-                >
-                    <Text style={styles.openSettingsButtonText}>
-                        Gestionar Comunicaciones SMTP →
+                    <Text style={styles.moduleDescription}>
+                        Identidad de marca, logotipo en brand-assets (Web y móvil), prefijos
+                        atómicos COT/PRJ, plantilla de checklist de entrega M06 y cambio de
+                        contraseña en sesión desde Mi Perfil.
                     </Text>
-                </TouchableOpacity>
-            </View>
 
-            {/* MÓDULO 3: DIRECTORIO DE CLIENTES */}
-            <Text style={styles.sectionTitleSecondary}>Directorio de Clientes</Text>
-
-            <View style={styles.moduleCard}>
-                <View style={styles.moduleCardHeader}>
-                    <Text style={styles.moduleTitle}>Fichas de Clientes</Text>
-                    <View style={styles.activeBadge}>
-                        <Text style={styles.activeBadgeText}>
-                            DISPONIBLE
+                    <TouchableOpacity
+                        onPress={() => router.push('/(admin)/settings')}
+                        style={styles.openSettingsButton}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.openSettingsButtonText}>
+                            Gestionar Configuración Global →
                         </Text>
-                    </View>
+                    </TouchableOpacity>
                 </View>
-                <Text style={styles.moduleDescription}>
-                    Consulta, registra y actualiza clientes del atelier con información de contacto, ciudad, preferencias de alta costura y notas privadas.
-                </Text>
 
-                <TouchableOpacity
-                    onPress={() => router.push('/(admin)/clients')}
-                    style={styles.openSettingsButton}
-                    activeOpacity={0.85}
-                >
-                    <Text style={styles.openSettingsButtonText}>
-                        Gestionar Directorio de Clientes →
+                <View style={styles.moduleCard}>
+                    <View style={styles.moduleCardHeader}>
+                        <Text style={styles.moduleTitle}>Comunicaciones y Correos SMTP</Text>
+                        <View style={styles.activeBadge}>
+                            <Text style={styles.activeBadgeText}>ZIMBRA ACTIVO</Text>
+                        </View>
+                    </View>
+                    <Text style={styles.moduleDescription}>
+                        Administra las 5 cuentas SMTP corporativas Zimbra (incluyendo
+                        invitaciones@bykatherinecarroll.com activa para M09), rota credenciales en
+                        Vault y revisa el historial de despachos.
                     </Text>
-                </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => router.push('/(admin)/communications')}
+                        style={styles.openSettingsButton}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.openSettingsButtonText}>
+                            Gestionar Comunicaciones SMTP →
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+
+                <View style={styles.moduleCard}>
+                    <View style={styles.moduleCardHeader}>
+                        <Text style={styles.moduleTitle}>Directorio de Clientes & Portales M09</Text>
+                        <View style={styles.activeBadge}>
+                            <Text style={styles.activeBadgeText}>M01 + M09 P4</Text>
+                        </View>
+                    </View>
+                    <Text style={styles.moduleDescription}>
+                        Consulta y administra fichas de clientas, expedientes, permisos de Doble
+                        Candado, emisión de invitaciones reales y bandeja de aprobaciones/notas P4.
+                    </Text>
+
+                    <TouchableOpacity
+                        onPress={() => router.push('/(admin)/clients')}
+                        style={styles.openSettingsButton}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.openSettingsButtonText}>
+                            Gestionar Directorio de Clientes →
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+
+                <View style={styles.moduleCard}>
+                    <View style={styles.moduleCardHeader}>
+                        <Text style={styles.moduleTitle}>Motor de Patronaje Paramétrico CAD</Text>
+                        <View style={styles.activeBadge}>
+                            <Text style={styles.activeBadgeText}>M02 ACTIVO</Text>
+                        </View>
+                    </View>
+                    <Text style={styles.moduleDescription}>
+                        Acceso directo al laboratorio CAD de alta costura, catálogo anatómico,
+                        auditoría técnica de patrones y exportaciones vectoriales DXF/SVG/PDF.
+                    </Text>
+
+                    <TouchableOpacity
+                        onPress={() => router.push('/(admin)/patterns')}
+                        style={styles.openSettingsButton}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.openSettingsButtonText}>
+                            Abrir Motor de Patronaje →
+                        </Text>
+                    </TouchableOpacity>
+                </View>
             </View>
 
             {/* Botón de Cierre de Sesión */}
@@ -1877,5 +2157,234 @@ const styles = StyleSheet.create({
         fontSize: 13,
         fontWeight: '700',
         letterSpacing: 0.5,
+    },
+    // Estilos Editorial Luxury Frente B (Hero Oscuro, KPIs, Avatares, Escaparate Journal y Grilla)
+    heroDarkCard: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 10,
+        borderWidth: 1.5,
+        borderColor: '#3D3327',
+        padding: 24,
+        marginBottom: 20,
+        gap: 6,
+    },
+    heroGoldBadge: {
+        backgroundColor: 'rgba(197, 165, 114, 0.16)',
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+    },
+    heroGoldBadgeText: {
+        color: colors.champagneGold,
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.2,
+    },
+    heroStatusText: {
+        fontSize: 11,
+        color: '#CFC5B8',
+        fontWeight: '600',
+    },
+    heroAdminName: {
+        fontFamily: typography.serif,
+        fontSize: 26,
+        color: '#FAF8F4',
+        marginTop: 6,
+    },
+    heroAdminEmail: {
+        fontSize: 13,
+        color: '#C9B99F',
+    },
+    heroInfoDivider: {
+        height: 1,
+        backgroundColor: '#342C23',
+        marginVertical: 10,
+    },
+    heroAdminDescription: {
+        fontSize: 13,
+        lineHeight: 20,
+        color: '#D8CFC2',
+        marginBottom: 8,
+    },
+    adminKpiGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginTop: 6,
+    },
+    adminKpiBox: {
+        flex: 1,
+        minWidth: 130,
+        backgroundColor: '#221E1A',
+        borderWidth: 1,
+        borderColor: '#3B3228',
+        borderRadius: 8,
+        padding: 12,
+        gap: 2,
+    },
+    adminKpiLabel: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1.1,
+        color: '#B8ADA0',
+    },
+    adminKpiValue: {
+        fontFamily: typography.serif,
+        fontSize: 22,
+        color: '#FAF8F4',
+    },
+    adminKpiValueGold: {
+        fontFamily: typography.serif,
+        fontSize: 22,
+        color: colors.champagneGold,
+    },
+    searchInputWrap: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        marginBottom: 12,
+    },
+    clearSearchBtn: {
+        width: 34,
+        height: 34,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        backgroundColor: colors.ivoryWarm,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    clearSearchBtnText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: colors.textSecondary,
+    },
+    filterTabGoldActive: {
+        backgroundColor: '#F5EFE2',
+        borderColor: colors.champagneGold,
+    },
+    filterTabGoldActiveText: {
+        color: colors.bronze,
+        fontWeight: '700',
+    },
+    userIdentityRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        flex: 1,
+        minWidth: 0,
+    },
+    userAvatar: {
+        width: 38,
+        height: 38,
+        borderRadius: 19,
+        backgroundColor: colors.ivoryWarm,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    userAvatarMain: {
+        backgroundColor: colors.atelierBlack,
+        borderColor: colors.champagneGold,
+    },
+    userAvatarText: {
+        fontFamily: typography.serif,
+        fontSize: 14,
+        fontWeight: '700',
+        color: colors.bronze,
+    },
+    userAvatarTextMain: {
+        color: colors.champagneGold,
+    },
+    adminJournalCard: {
+        backgroundColor: '#171411',
+        borderRadius: 10,
+        borderWidth: 1.5,
+        borderColor: colors.champagneGold,
+        overflow: 'hidden',
+        marginBottom: 16,
+    },
+    adminJournalLayout: {
+        flexDirection: 'row',
+        alignItems: 'stretch',
+    },
+    adminJournalLayoutMobile: {
+        flexDirection: 'column',
+    },
+    adminJournalPosterBox: {
+        width: 190,
+        height: 240,
+        backgroundColor: '#120F0D',
+        padding: 10,
+        position: 'relative',
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    adminJournalPosterBoxMobile: {
+        width: '100%',
+        height: 250,
+    },
+    adminJournalPosterImg: {
+        width: '100%',
+        height: '100%',
+    },
+    adminJournalBody: {
+        flex: 1,
+        padding: 20,
+        justifyContent: 'center',
+        gap: 8,
+    },
+    adminJournalEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.4,
+        color: colors.champagneGold,
+    },
+    adminJournalTitle: {
+        fontFamily: typography.serif,
+        fontSize: 22,
+        color: '#FAF8F4',
+    },
+    adminJournalDesc: {
+        fontSize: 13,
+        lineHeight: 19,
+        color: '#D4C9BA',
+    },
+    adminJournalBtns: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginTop: 6,
+    },
+    adminJournalPrimaryBtn: {
+        backgroundColor: colors.champagneGold,
+        borderRadius: 6,
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+    },
+    adminJournalPrimaryBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    adminJournalGhostBtn: {
+        borderWidth: 1,
+        borderColor: '#5B4E3E',
+        borderRadius: 6,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+    },
+    adminJournalGhostBtnText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#EAE2D6',
+    },
+    adminModulesGrid: {
+        gap: 14,
+        marginBottom: 8,
     },
 });
