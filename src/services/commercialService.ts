@@ -53,6 +53,7 @@ import {
     FinancialTransaction,
     AtelierFinancialOverview,
     AtelierFinancialCreationItem,
+    AtelierFinancialMovementPoint,
     M07_ERROR_NAMES,
     M07_SQLSTATE_CODES,
     M07ServiceErrorDetails,
@@ -2187,11 +2188,11 @@ export async function fetchAtelierFinancialCreationsM07(): Promise<{
             .select(`
                 id,
                 name,
-                creation_code,
                 status,
                 created_at,
                 client:clients(id, full_name, phone),
                 profile:creation_commercial_profiles(
+                    creation_code,
                     payment_status,
                     currency
                 ),
@@ -2240,7 +2241,7 @@ export async function fetchAtelierFinancialCreationsM07(): Promise<{
             return {
                 id: c.id,
                 name: c.name || 'Creación sin nombre',
-                creation_code: c.creation_code || null,
+                creation_code: profile?.creation_code || null,
                 status: c.status,
                 client_name: client?.full_name || 'Sin clienta asociada',
                 client_phone: client?.phone || null,
@@ -2258,6 +2259,47 @@ export async function fetchAtelierFinancialCreationsM07(): Promise<{
         return { data: items, error: null };
     } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Error al consultar creaciones financieras.';
+        return { data: [], error: message };
+    }
+}
+
+/**
+ * Consulta movimientos financieros vigentes (no anulados) de los últimos meses
+ * para alimentar las gráficas ejecutivas de flujo de caja y canales M07.
+ */
+export async function fetchAtelierFinancialMovementsM07(
+    monthsBack = 6
+): Promise<{ data: AtelierFinancialMovementPoint[]; error: string | null }> {
+    try {
+        const now = new Date();
+        const startDate = new Date(now.getFullYear(), now.getMonth() - Math.max(1, monthsBack - 1), 1);
+        const startIso = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-01`;
+
+        const { data, error } = await supabase
+            .from('financial_movements')
+            .select('id, creation_id, movement_type, amount, currency, payment_method, movement_date')
+            .eq('is_void', false)
+            .gte('movement_date', startIso)
+            .order('movement_date', { ascending: true });
+
+        if (error) {
+            return { data: [], error: error.message };
+        }
+
+        const points: AtelierFinancialMovementPoint[] = (data || []).map((row: any) => ({
+            id: String(row.id),
+            creation_id: String(row.creation_id),
+            movement_type: row.movement_type,
+            amount: Number(row.amount || 0),
+            currency: row.currency === 'USD' ? 'USD' : 'COP',
+            payment_method: row.payment_method || 'other',
+            movement_date: String(row.movement_date || ''),
+        }));
+
+        return { data: points, error: null };
+    } catch (err: unknown) {
+        const message =
+            err instanceof Error ? err.message : 'Error al consultar serie de movimientos financieros.';
         return { data: [], error: message };
     }
 }
