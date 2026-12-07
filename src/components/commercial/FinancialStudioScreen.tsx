@@ -46,7 +46,6 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
 }) => {
     const { role, loading: authLoading } = useAuth();
     const { width } = useWindowDimensions();
-    const isMobile = width < 720;
     const isTablet = width >= 720 && width < 1040;
     const isDesktop = width >= 1040;
 
@@ -94,7 +93,15 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
     }, []);
 
     useEffect(() => {
-        loadFinancialData();
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled) {
+                void loadFinancialData();
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
     }, [loadFinancialData]);
 
     // Filtrado reactivo de creaciones
@@ -322,7 +329,13 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                         onChangeText={setSearchQuery}
                     />
                     {searchQuery.length > 0 && (
-                        <TouchableOpacity style={localStyles.clearSearchBtn} onPress={() => setSearchQuery('')}>
+                        <TouchableOpacity
+                            style={localStyles.clearSearchBtn}
+                            onPress={() => setSearchQuery('')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Limpiar búsqueda"
+                            activeOpacity={0.8}
+                        >
                             <Text style={localStyles.clearSearchBtnText}>✕</Text>
                         </TouchableOpacity>
                     )}

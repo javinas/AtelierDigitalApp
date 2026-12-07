@@ -32,13 +32,16 @@ import {
 import { removeBrandLogo } from '../../src/services/brandLogoService';
 import {
     AtelierSettingsEditor,
+    DesignerSelfProfileSection,
     SettingsSectionTab,
 } from '../../src/components/settings';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 
+type AdminSettingsTab = SettingsSectionTab | 'profile';
+
 const ADMIN_TABS: readonly {
-    key: SettingsSectionTab;
+    key: AdminSettingsTab;
     label: string;
     subtitle: string;
 }[] = [
@@ -57,6 +60,11 @@ const ADMIN_TABS: readonly {
         label: '3. Parámetros Comerciales',
         subtitle: 'Anticipo, impuesto y términos',
     },
+    {
+        key: 'profile',
+        label: '4. Mi Perfil',
+        subtitle: 'Cuenta personal y contraseña',
+    },
 ];
 
 export default function SettingsScreen() {
@@ -73,7 +81,7 @@ export default function SettingsScreen() {
     const { width } = useWindowDimensions();
     const isDesktop = width >= 960;
 
-    const [activeTab, setActiveTab] = useState<SettingsSectionTab>('identity');
+    const [activeTab, setActiveTab] = useState<AdminSettingsTab>('identity');
     const [localDraft, setLocalDraft] = useState<AtelierSettings | null>(null);
     const [pendingUploadedLogoPath, setPendingUploadedLogoPath] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -297,25 +305,29 @@ export default function SettingsScreen() {
 
                     {/* Panel editor */}
                     <View style={styles.mainPanel}>
-                        <AtelierSettingsEditor
-                            settings={draft}
-                            onChange={handleDraftChange}
-                            onSave={handleSave}
-                            isSaving={isSaving}
-                            activeSection={activeTab}
-                            fieldErrors={fieldErrors}
-                            onClearFieldError={(field) =>
-                                setFieldErrors((prev) => ({ ...prev, [field]: '' }))
-                            }
-                            onLogoUploadedMessage={(msg, isErr) => {
-                                if (msg) setBanner({ text: msg, isError: Boolean(isErr) });
-                            }}
-                            persistedLogoPath={baseline.logo_storage_path || null}
-                            pendingUploadedLogoPath={pendingUploadedLogoPath}
-                            onPendingUploadedLogoChange={setPendingUploadedLogoPath}
-                            hasUnsavedChanges={hasUnsavedChanges}
-                            onDiscard={handleDiscard}
-                        />
+                        {activeTab === 'profile' ? (
+                            <DesignerSelfProfileSection />
+                        ) : (
+                            <AtelierSettingsEditor
+                                settings={draft}
+                                onChange={handleDraftChange}
+                                onSave={handleSave}
+                                isSaving={isSaving}
+                                activeSection={activeTab}
+                                fieldErrors={fieldErrors}
+                                onClearFieldError={(field) =>
+                                    setFieldErrors((prev) => ({ ...prev, [field]: '' }))
+                                }
+                                onLogoUploadedMessage={(msg, isErr) => {
+                                    if (msg) setBanner({ text: msg, isError: Boolean(isErr) });
+                                }}
+                                persistedLogoPath={baseline.logo_storage_path || null}
+                                pendingUploadedLogoPath={pendingUploadedLogoPath}
+                                onPendingUploadedLogoChange={setPendingUploadedLogoPath}
+                                hasUnsavedChanges={hasUnsavedChanges}
+                                onDiscard={handleDiscard}
+                            />
+                        )}
                     </View>
                 </View>
             )}

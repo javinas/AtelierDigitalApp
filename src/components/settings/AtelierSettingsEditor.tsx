@@ -263,6 +263,56 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
         onLogoUploadedMessage?.(okMsg, false);
     };
 
+    const handleNativeLogoPick = async () => {
+        setLocalLogoFeedback(null);
+        setUploadingLogo(true);
+        try {
+            const { pickNativeBrandLogoAsset } = await import('../../services/brandLogoNative');
+            const picked = await pickNativeBrandLogoAsset();
+
+            if (picked.canceled) {
+                setUploadingLogo(false);
+                return;
+            }
+
+            if (picked.error || !picked.input) {
+                setUploadingLogo(false);
+                const errMsg = picked.error || 'Archivo de logotipo no válido.';
+                setLocalLogoFeedback({ text: errMsg, isError: true });
+                onLogoUploadedMessage?.(errMsg, true);
+                return;
+            }
+
+            const safePreviousToReplace =
+                pendingUploadedLogoPath && pendingUploadedLogoPath !== persistedLogoPath
+                    ? pendingUploadedLogoPath
+                    : null;
+
+            const result = await uploadBrandLogo(picked.input, safePreviousToReplace);
+            setUploadingLogo(false);
+
+            if (result.error || !result.storagePath) {
+                const errMsg = result.error || 'No se pudo cargar el logotipo.';
+                setLocalLogoFeedback({ text: errMsg, isError: true });
+                onLogoUploadedMessage?.(errMsg, true);
+                return;
+            }
+
+            setFailedLogoUrl(null);
+            onPendingUploadedLogoChange?.(result.storagePath);
+            updateField('logo_storage_path', result.storagePath);
+            const okMsg =
+                'Logotipo cargado en brand-assets. Pulsa "Guardar Configuración" para aplicar el cambio.';
+            setLocalLogoFeedback({ text: okMsg, isError: false });
+            onLogoUploadedMessage?.(okMsg, false);
+        } catch (err: any) {
+            setUploadingLogo(false);
+            const errMsg = err?.message || 'No se pudo cargar el logotipo desde el dispositivo.';
+            setLocalLogoFeedback({ text: errMsg, isError: true });
+            onLogoUploadedMessage?.(errMsg, true);
+        }
+    };
+
     const handleRestoreDefaultLogo = () => {
         setFailedLogoUrl(null);
         updateField('logo_storage_path', null);
@@ -410,9 +460,20 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                                         </TouchableOpacity>
                                     </>
                                 ) : (
-                                    <Text style={styles.helperText}>
-                                        La carga de archivos de logotipo está habilitada desde el navegador web.
-                                    </Text>
+                                    <TouchableOpacity
+                                        style={styles.secondaryBtn}
+                                        onPress={handleNativeLogoPick}
+                                        disabled={isSaving || uploadingLogo}
+                                        activeOpacity={0.85}
+                                    >
+                                        {uploadingLogo ? (
+                                            <ActivityIndicator size="small" color={colors.atelierBlack} />
+                                        ) : (
+                                            <Text style={styles.secondaryBtnText}>
+                                                ↑ Subir nuevo logotipo
+                                            </Text>
+                                        )}
+                                    </TouchableOpacity>
                                 )}
 
                                 {settings.logo_storage_path ? (
