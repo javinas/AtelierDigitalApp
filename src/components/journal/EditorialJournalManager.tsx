@@ -23,10 +23,12 @@ import {
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import { useAuth } from '../../context/AuthContext';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { FormButton } from '../FormButton';
@@ -68,6 +70,8 @@ import {
     slugifyEditorialText,
 } from '../../utils/editorialHelpers';
 import { LOCAL_EDITORIAL_ASSET_META } from '../../data/editorialDefaults';
+
+const BRAND_LOGO = require('../../../assets/logo_transparent.png');
 
 type ManagerTab = 'events' | 'posts' | 'sources';
 
@@ -150,6 +154,10 @@ export function EditorialJournalManager({
     backLabel,
     roleLabel,
 }: EditorialJournalManagerProps) {
+    const { signOut } = useAuth();
+    const { width } = useWindowDimensions();
+    const isDesktop = width >= 920;
+    const isMobile = width < 680;
     const [activeTab, setActiveTab] = useState<ManagerTab>('events');
     const [loading, setLoading] = useState(true);
     const [schemaPending, setSchemaPending] = useState(false);
@@ -518,36 +526,96 @@ export function EditorialJournalManager({
                 />
             ) : null}
 
-            {/* Barra superior de navegación */}
-            <View style={styles.topBar}>
-                <TouchableOpacity
-                    style={styles.backBtn}
-                    onPress={() => router.push(backRoute as any)}
-                    activeOpacity={0.8}
+            {/* Cabecera Editorial de Lujo unificada con Panel de Administración */}
+            <View style={styles.topEditorialHeader}>
+                <View
+                    style={[
+                        styles.topEditorialInner,
+                        isMobile && styles.topEditorialInnerMobile,
+                    ]}
                 >
-                    <Text style={styles.backBtnText}>← {backLabel}</Text>
-                </TouchableOpacity>
-                <View style={styles.topBarRight}>
-                    <TouchableOpacity
-                        style={styles.previewBtn}
-                        onPress={() => router.push('/journal' as any)}
-                        activeOpacity={0.85}
-                    >
-                        <Text style={styles.previewBtnText}>Ver The Journal público ↗</Text>
-                    </TouchableOpacity>
-                    <View style={styles.roleBadge}>
-                        <Text style={styles.roleBadgeText}>{roleLabel}</Text>
+                    <View style={styles.topBrandCluster}>
+                        <View style={styles.topLogoMedallion}>
+                            <Image
+                                source={BRAND_LOGO}
+                                style={styles.topLogoImg}
+                                resizeMode="contain"
+                            />
+                        </View>
+                        <View style={styles.topBrandTextCol}>
+                            <Text style={styles.topEyebrowText}>
+                                ✦ BY KATHERINE CARROLL · GESTIÓN EDITORIAL ({roleLabel})
+                            </Text>
+                            <Text style={styles.topTitle}>
+                                The Journal — Eventos, Noticias y Prensa
+                            </Text>
+                            <Text style={styles.topSubtitle}>
+                                Administra pasarelas NYFW, galerías completas, artículos bilingües y fuentes oficiales
+                            </Text>
+                        </View>
+                    </View>
+
+                    <View style={styles.topActionsCluster}>
+                        <TouchableOpacity
+                            style={styles.topActionPill}
+                            onPress={() => router.push(backRoute as any)}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topActionPillText}>← {backLabel}</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={styles.topActionPill}
+                            onPress={() => router.push('/journal' as any)}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={styles.topActionPillText}>✦ Ver público ↗</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={styles.topSignOutPill}
+                            onPress={() => void signOut()}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topSignOutPillText}>⎋ Cerrar Sesión</Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
             </View>
 
-            {/* Encabezado */}
-            <View style={styles.header}>
-                <Text style={styles.eyebrow}>BY KATHERINE CARROLL · GESTIÓN EDITORIAL</Text>
-                <Text style={styles.title}>The Journal — Eventos, Noticias y Prensa</Text>
-                <Text style={styles.subtitle}>
-                    Administra eventos de pasarela, galerías fotográficas, noticias bilingües (ES/EN) y fuentes oficiales desde un solo lugar.
-                </Text>
+            {/* Banda Editorial Oscura con 3 KPIs en Vivo */}
+            <View style={styles.darkKpiBand}>
+                <View
+                    style={[
+                        styles.kpiStripGrid,
+                        Platform.OS === 'web' &&
+                            ({
+                                display: 'grid',
+                                gridTemplateColumns: isDesktop
+                                    ? 'repeat(3, minmax(0, 1fr))'
+                                    : '1fr',
+                                gap: 10,
+                            } as any),
+                    ]}
+                >
+                    <View style={styles.kpiStripBox}>
+                        <Text style={styles.kpiStripLabel}>EVENTOS PUBLICADOS</Text>
+                        <Text style={styles.kpiStripValueGold}>
+                            {events.filter((e) => e.is_published).length} / {events.length}
+                        </Text>
+                    </View>
+                    <View style={styles.kpiStripBox}>
+                        <Text style={styles.kpiStripLabel}>ARTÍCULOS & BORRADORES</Text>
+                        <Text style={styles.kpiStripValue}>
+                            {posts.filter((p) => p.publication_status === 'published').length} pub ·{' '}
+                            {posts.filter((p) => p.publication_status === 'draft').length} borrador
+                        </Text>
+                    </View>
+                    <View style={styles.kpiStripBox}>
+                        <Text style={styles.kpiStripLabel}>FUENTES DE PRENSA</Text>
+                        <Text style={styles.kpiStripValue}>
+                            {sources.filter((s) => s.is_active).length} activas ({sources.length} total)
+                        </Text>
+                    </View>
+                </View>
             </View>
 
             {/* Aviso honesto si falta migración SQL */}
@@ -619,12 +687,21 @@ export function EditorialJournalManager({
                 /* ========================================================== */
                 editingEvent ? (
                     <View style={styles.editorCard}>
-                        <View style={styles.editorHeaderRow}>
-                            <Text style={styles.editorTitle}>
-                                {editingEvent.id ? 'Editar Evento Editorial' : 'Nuevo Evento Editorial'}
-                            </Text>
-                            <TouchableOpacity onPress={() => setEditingEvent(null)}>
-                                <Text style={styles.cancelLink}>Cancelar</Text>
+                        <View style={styles.editorDarkHeader}>
+                            <View style={{ flex: 1, gap: 2 }}>
+                                <Text style={styles.editorDarkEyebrow}>
+                                    ✦ EDITOR EDITORIAL · EVENTO DE PASARELA
+                                </Text>
+                                <Text style={styles.editorDarkTitle}>
+                                    {editingEvent.id ? 'Editar Evento Editorial' : 'Nuevo Evento Editorial'}
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={styles.editorCancelPill}
+                                onPress={() => setEditingEvent(null)}
+                                activeOpacity={0.82}
+                            >
+                                <Text style={styles.editorCancelPillText}>← Volver al listado</Text>
                             </TouchableOpacity>
                         </View>
 
@@ -906,11 +983,13 @@ export function EditorialJournalManager({
                                 return (
                                     <View key={gItem.id} style={styles.galleryRow}>
                                         {thumb ? (
-                                            <Image
-                                                source={thumb}
-                                                style={styles.galleryThumb}
-                                                resizeMode="contain"
-                                            />
+                                            <View style={styles.galleryThumbFrame}>
+                                                <Image
+                                                    source={thumb}
+                                                    style={styles.previewImg}
+                                                    resizeMode="contain"
+                                                />
+                                            </View>
                                         ) : null}
                                         <View style={styles.galleryRowBody}>
                                             <TextInput
@@ -1071,62 +1150,78 @@ export function EditorialJournalManager({
                             </TouchableOpacity>
                         </View>
 
-                        {events.map((ev) => (
+                        {events.map((ev) => {
+                            const evPoster = resolveEditorialImageSource(ev.hero_image_path);
+                            return (
                             <View key={ev.id} style={styles.itemCard}>
-                                <View style={styles.itemTopRow}>
-                                    <View style={styles.badgesCluster}>
-                                        <View
-                                            style={[
-                                                styles.statePill,
-                                                ev.is_published ? styles.pillPublished : styles.pillDraft,
-                                            ]}
-                                        >
-                                            <Text style={styles.statePillText}>
-                                                {ev.is_published ? 'PUBLICADO' : 'OCULTO'}
-                                            </Text>
+                                <View style={[styles.itemMediaLayout, isMobile && styles.itemMediaLayoutMobile]}>
+                                    {evPoster ? (
+                                        <View style={[styles.itemPosterStage, isMobile && styles.itemPosterStageMobile]}>
+                                            <Image
+                                                source={evPoster}
+                                                style={styles.previewImg}
+                                                resizeMode="contain"
+                                            />
                                         </View>
-                                        {ev.is_featured ? (
-                                            <View style={styles.pillFeatured}>
-                                                <Text style={styles.pillFeaturedText}>★ DESTACADO</Text>
+                                    ) : null}
+                                    <View style={styles.itemMediaBody}>
+                                        <View style={styles.itemTopRow}>
+                                            <View style={styles.badgesCluster}>
+                                                <View
+                                                    style={[
+                                                        styles.statePill,
+                                                        ev.is_published ? styles.pillPublished : styles.pillDraft,
+                                                    ]}
+                                                >
+                                                    <Text style={styles.statePillText}>
+                                                        {ev.is_published ? 'PUBLICADO' : 'OCULTO'}
+                                                    </Text>
+                                                </View>
+                                                {ev.is_featured ? (
+                                                    <View style={styles.pillFeatured}>
+                                                        <Text style={styles.pillFeaturedText}>★ DESTACADO</Text>
+                                                    </View>
+                                                ) : null}
+                                                <Text style={styles.metaChip}>
+                                                    {EDITORIAL_EVENT_STATUS_LABELS[ev.event_status].labelEs}
+                                                </Text>
                                             </View>
-                                        ) : null}
-                                        <Text style={styles.metaChip}>
-                                            {EDITORIAL_EVENT_STATUS_LABELS[ev.event_status].labelEs}
+                                            <Text style={styles.dateMeta}>{ev.event_date || 'Sin fecha'}</Text>
+                                        </View>
+
+                                        <Text style={styles.itemTitle}>{ev.title_es}</Text>
+                                        <Text style={styles.itemSub}>{ev.subtitle_es}</Text>
+                                        <Text style={styles.itemHint}>
+                                            {ev.organizer_name} · {ev.location_address} · {ev.gallery.length} foto(s) en galería
                                         </Text>
+
+                                        <View style={styles.itemActionsRow}>
+                                            <TouchableOpacity
+                                                style={styles.editPrimaryMiniBtn}
+                                                onPress={() => setEditingEvent({ ...ev, gallery: [...ev.gallery] })}
+                                            >
+                                                <Text style={styles.editPrimaryMiniBtnText}>✎ Editar Evento</Text>
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={styles.outlineBtn}
+                                                onPress={() => handleToggleEventPublish(ev)}
+                                            >
+                                                <Text style={styles.outlineBtnText}>
+                                                    {ev.is_published ? 'Despublicar' : 'Publicar'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={[styles.outlineBtn, styles.dangerOutlineBtn]}
+                                                onPress={() => handleDeleteEvent(ev)}
+                                            >
+                                                <Text style={styles.dangerOutlineText}>Eliminar</Text>
+                                            </TouchableOpacity>
+                                        </View>
                                     </View>
-                                    <Text style={styles.dateMeta}>{ev.event_date || 'Sin fecha'}</Text>
-                                </View>
-
-                                <Text style={styles.itemTitle}>{ev.title_es}</Text>
-                                <Text style={styles.itemSub}>{ev.subtitle_es}</Text>
-                                <Text style={styles.itemHint}>
-                                    {ev.organizer_name} · {ev.location_address} · {ev.gallery.length} foto(s) en galería
-                                </Text>
-
-                                <View style={styles.itemActionsRow}>
-                                    <TouchableOpacity
-                                        style={styles.outlineBtn}
-                                        onPress={() => setEditingEvent({ ...ev, gallery: [...ev.gallery] })}
-                                    >
-                                        <Text style={styles.outlineBtnText}>Editar</Text>
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                        style={styles.outlineBtn}
-                                        onPress={() => handleToggleEventPublish(ev)}
-                                    >
-                                        <Text style={styles.outlineBtnText}>
-                                            {ev.is_published ? 'Despublicar' : 'Publicar'}
-                                        </Text>
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                        style={[styles.outlineBtn, styles.dangerOutlineBtn]}
-                                        onPress={() => handleDeleteEvent(ev)}
-                                    >
-                                        <Text style={styles.dangerOutlineText}>Eliminar</Text>
-                                    </TouchableOpacity>
                                 </View>
                             </View>
-                        ))}
+                            );
+                        })}
                     </View>
                 )
             ) : activeTab === 'posts' ? (
@@ -1135,12 +1230,21 @@ export function EditorialJournalManager({
                 /* ========================================================== */
                 editingPost ? (
                     <View style={styles.editorCard}>
-                        <View style={styles.editorHeaderRow}>
-                            <Text style={styles.editorTitle}>
-                                {editingPost.id ? 'Editar Publicación' : 'Nueva Publicación Editorial'}
-                            </Text>
-                            <TouchableOpacity onPress={() => setEditingPost(null)}>
-                                <Text style={styles.cancelLink}>Cancelar</Text>
+                        <View style={styles.editorDarkHeader}>
+                            <View style={{ flex: 1, gap: 2 }}>
+                                <Text style={styles.editorDarkEyebrow}>
+                                    ✦ EDITOR EDITORIAL · NOTICIA / PRENSA (ES & EN)
+                                </Text>
+                                <Text style={styles.editorDarkTitle}>
+                                    {editingPost.id ? 'Editar Publicación' : 'Nueva Publicación Editorial'}
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={styles.editorCancelPill}
+                                onPress={() => setEditingPost(null)}
+                                activeOpacity={0.82}
+                            >
+                                <Text style={styles.editorCancelPillText}>← Volver al listado</Text>
                             </TouchableOpacity>
                         </View>
 
@@ -1472,45 +1576,58 @@ export function EditorialJournalManager({
                             </TouchableOpacity>
                         </View>
 
-                        {posts.map((post) => (
+                        {posts.map((post) => {
+                            const coverSrc = resolveEditorialImageSource(post.cover_image_path);
+                            return (
                             <View key={post.id} style={styles.itemCard}>
-                                <View style={styles.itemTopRow}>
-                                    <View style={styles.badgesCluster}>
-                                        <View
-                                            style={[
-                                                styles.statePill,
-                                                post.publication_status === 'published'
-                                                    ? styles.pillPublished
-                                                    : styles.pillDraft,
-                                            ]}
-                                        >
-                                            <Text style={styles.statePillText}>
-                                                {post.publication_status === 'published'
-                                                    ? 'PUBLICADO'
-                                                    : post.publication_status === 'archived'
-                                                      ? 'ARCHIVADO'
-                                                      : 'BORRADOR'}
-                                            </Text>
+                                <View style={[styles.itemMediaLayout, isMobile && styles.itemMediaLayoutMobile]}>
+                                    {coverSrc ? (
+                                        <View style={[styles.itemPostThumbStage, isMobile && styles.itemPosterStageMobile]}>
+                                            <Image
+                                                source={coverSrc}
+                                                style={styles.previewImg}
+                                                resizeMode="contain"
+                                            />
                                         </View>
-                                        <Text style={styles.metaChip}>
-                                            {EDITORIAL_CATEGORY_LABELS[post.category].labelEs}
+                                    ) : null}
+                                    <View style={styles.itemMediaBody}>
+                                        <View style={styles.itemTopRow}>
+                                            <View style={styles.badgesCluster}>
+                                                <View
+                                                    style={[
+                                                        styles.statePill,
+                                                        post.publication_status === 'published'
+                                                            ? styles.pillPublished
+                                                            : styles.pillDraft,
+                                                    ]}
+                                                >
+                                                    <Text style={styles.statePillText}>
+                                                        {post.publication_status === 'published'
+                                                            ? 'PUBLICADO'
+                                                            : post.publication_status === 'archived'
+                                                              ? 'ARCHIVADO'
+                                                              : 'BORRADOR'}
+                                                    </Text>
+                                                </View>
+                                                <Text style={styles.metaChip}>
+                                                    {EDITORIAL_CATEGORY_LABELS[post.category].labelEs}
+                                                </Text>
+                                            </View>
+                                            <Text style={styles.dateMeta}>{post.published_date}</Text>
+                                        </View>
+
+                                        <Text style={styles.itemTitle}>{post.title_es}</Text>
+                                        <Text style={styles.itemSub} numberOfLines={2}>
+                                            {post.summary_es}
                                         </Text>
-                                    </View>
-                                    <Text style={styles.dateMeta}>{post.published_date}</Text>
-                                </View>
 
-                                <Text style={styles.itemTitle}>{post.title_es}</Text>
-                                <Text style={styles.itemSub} numberOfLines={2}>
-                                    {post.summary_es}
-                                </Text>
-
-                                <View style={styles.itemActionsRow}>
-                                    <TouchableOpacity
-                                        style={styles.outlineBtn}
-                                        onPress={() => setEditingPost({ ...post, gallery: [...post.gallery] })}
-                                    >
-                                        <Text style={styles.outlineBtnText}>Editar</Text>
-                                    </TouchableOpacity>
+                                        <View style={styles.itemActionsRow}>
+                                            <TouchableOpacity
+                                                style={styles.editPrimaryMiniBtn}
+                                                onPress={() => setEditingPost({ ...post, gallery: [...post.gallery] })}
+                                            >
+                                                <Text style={styles.editPrimaryMiniBtnText}>✎ Editar Artículo</Text>
+                                            </TouchableOpacity>
                                     <TouchableOpacity
                                         style={styles.outlineBtn}
                                         onPress={async () => {
@@ -1545,15 +1662,18 @@ export function EditorialJournalManager({
                                                 : 'Publicar'}
                                         </Text>
                                     </TouchableOpacity>
-                                    <TouchableOpacity
-                                        style={[styles.outlineBtn, styles.dangerOutlineBtn]}
-                                        onPress={() => handleDeletePost(post)}
-                                    >
-                                        <Text style={styles.dangerOutlineText}>Eliminar</Text>
-                                    </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={[styles.outlineBtn, styles.dangerOutlineBtn]}
+                                                onPress={() => handleDeletePost(post)}
+                                            >
+                                                <Text style={styles.dangerOutlineText}>Eliminar</Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    </View>
                                 </View>
                             </View>
-                        ))}
+                            );
+                        })}
                     </View>
                 )
             ) : (
@@ -2181,5 +2301,238 @@ const styles = StyleSheet.create({
         paddingVertical: 10,
         fontSize: 13,
         color: colors.atelierBlack,
+    },
+    // Estilos Editorial Luxury unificados con Panel de Administración
+    topEditorialHeader: {
+        backgroundColor: colors.surface,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+    },
+    topEditorialInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 14,
+    },
+    topEditorialInnerMobile: {
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+    },
+    topBrandCluster: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        flex: 1,
+        minWidth: 240,
+    },
+    topLogoMedallion: {
+        width: 54,
+        height: 54,
+        borderRadius: 12,
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1.5,
+        borderColor: colors.champagneGold,
+        padding: 6,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    topLogoImg: {
+        width: '100%',
+        height: '100%',
+    },
+    topBrandTextCol: {
+        flex: 1,
+        gap: 2,
+    },
+    topEyebrowText: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1.6,
+        color: colors.champagneGold,
+    },
+    topTitle: {
+        fontFamily: typography.serif,
+        fontSize: 22,
+        color: colors.atelierBlack,
+    },
+    topSubtitle: {
+        fontSize: 12,
+        color: colors.textSecondary,
+    },
+    topActionsCluster: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    topActionPill: {
+        backgroundColor: colors.ivoryWarm,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 999,
+        paddingHorizontal: 13,
+        paddingVertical: 8,
+    },
+    topActionPillText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    topSignOutPill: {
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+    },
+    topSignOutPillText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.champagneGold,
+    },
+    darkKpiBand: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#3D3327',
+        padding: 14,
+    },
+    kpiStripGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    kpiStripBox: {
+        flex: 1,
+        minWidth: 150,
+        backgroundColor: '#221E1A',
+        borderWidth: 1,
+        borderColor: '#3B3228',
+        borderRadius: 8,
+        padding: 12,
+        gap: 2,
+    },
+    kpiStripLabel: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1.1,
+        color: '#B8ADA0',
+    },
+    kpiStripValue: {
+        fontFamily: typography.serif,
+        fontSize: 16,
+        color: '#FAF8F4',
+    },
+    kpiStripValueGold: {
+        fontFamily: typography.serif,
+        fontSize: 20,
+        color: colors.champagneGold,
+    },
+    editorDarkHeader: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#3D3327',
+        padding: 16,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    editorDarkEyebrow: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1.5,
+        color: colors.champagneGold,
+    },
+    editorDarkTitle: {
+        fontFamily: typography.serif,
+        fontSize: 20,
+        color: '#FAF8F4',
+    },
+    editorCancelPill: {
+        borderWidth: 1,
+        borderColor: '#5B4E3E',
+        borderRadius: 999,
+        paddingHorizontal: 13,
+        paddingVertical: 7,
+    },
+    editorCancelPillText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#EAE2D6',
+    },
+    galleryThumbFrame: {
+        width: 78,
+        height: 104,
+        backgroundColor: '#171411',
+        borderRadius: 6,
+        padding: 4,
+        position: 'relative',
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    itemMediaLayout: {
+        flexDirection: 'row',
+        alignItems: 'stretch',
+        gap: 16,
+    },
+    itemMediaLayoutMobile: {
+        flexDirection: 'column',
+    },
+    itemPosterStage: {
+        width: 112,
+        height: 148,
+        backgroundColor: '#171411',
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#3B3228',
+        padding: 6,
+        position: 'relative',
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    itemPostThumbStage: {
+        width: 100,
+        height: 124,
+        backgroundColor: '#171411',
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#3B3228',
+        padding: 6,
+        position: 'relative',
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    itemPosterStageMobile: {
+        width: '100%',
+        height: 220,
+    },
+    itemMediaBody: {
+        flex: 1,
+        gap: 6,
+        justifyContent: 'center',
+    },
+    editPrimaryMiniBtn: {
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 4,
+        paddingHorizontal: 13,
+        paddingVertical: 8,
+    },
+    editPrimaryMiniBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.champagneGold,
     },
 });

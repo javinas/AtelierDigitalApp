@@ -12,6 +12,8 @@
 import React, { useState } from 'react';
 import {
     ActivityIndicator,
+    Image,
+    Platform,
     ScrollView,
     StyleSheet,
     Text,
@@ -37,6 +39,8 @@ import {
 } from '../../src/components/settings';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
+
+const BRAND_LOGO = require('../../assets/logo_transparent.png');
 
 type AdminSettingsTab = SettingsSectionTab | 'profile';
 
@@ -68,7 +72,7 @@ const ADMIN_TABS: readonly {
 ];
 
 export default function SettingsScreen() {
-    const { role } = useAuth();
+    const { role, signOut } = useAuth();
     const {
         settings: contextSettings,
         isLoading,
@@ -172,39 +176,106 @@ export default function SettingsScreen() {
         >
             <StatusBar style="dark" />
 
-            {/* Navegación y retorno */}
-            <View style={styles.topNavRow}>
-                <TouchableOpacity
-                    onPress={() => router.replace('/(admin)')}
-                    style={styles.backButton}
-                    activeOpacity={0.8}
+            {/* Cabecera Editorial de Lujo unificada con Panel de Administración */}
+            <View style={styles.topEditorialHeader}>
+                <View
+                    style={[
+                        styles.topEditorialInner,
+                        !isDesktop && styles.topEditorialInnerMobile,
+                    ]}
                 >
-                    <Text style={styles.backButtonText}>← Volver a Usuarios y Roles</Text>
-                </TouchableOpacity>
+                    <View style={styles.topBrandCluster}>
+                        <View style={styles.topLogoMedallion}>
+                            <Image
+                                source={BRAND_LOGO}
+                                style={styles.topLogoImg}
+                                resizeMode="contain"
+                            />
+                        </View>
+                        <View style={styles.topBrandTextCol}>
+                            <Text style={styles.topEyebrowText}>
+                                ✦ {draft.commercial_name.toUpperCase()} · ATELIER DIGITAL
+                            </Text>
+                            <Text style={styles.topTitle}>Configuración Global del Atelier</Text>
+                            <Text style={styles.topSubtitle}>
+                                Identidad, preferencias regionales, parámetros comerciales y Mi Perfil
+                            </Text>
+                        </View>
+                    </View>
 
-                <View style={styles.topNavRight}>
-                    <TouchableOpacity
-                        onPress={() => router.push('/(admin)/communications')}
-                        style={styles.commShortcutButton}
-                        activeOpacity={0.8}
-                    >
-                        <Text style={styles.commShortcutText}>✉ Comunicaciones y SMTP</Text>
-                    </TouchableOpacity>
-                    <View style={styles.badgeContainer}>
-                        <Text style={styles.badgeText}>ROL: ADMINISTRADOR</Text>
+                    <View style={styles.topActionsCluster}>
+                        <TouchableOpacity
+                            onPress={() => router.replace('/(admin)')}
+                            style={styles.topActionPill}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topActionPillText}>← Administración</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={() => router.push('/(admin)/journal-admin' as any)}
+                            style={styles.topActionPill}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topActionPillText}>✦ The Journal</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={() => router.push('/(admin)/communications')}
+                            style={styles.topActionPill}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topActionPillText}>✉ SMTP</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={() => void signOut()}
+                            style={styles.topSignOutPill}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topSignOutPillText}>⎋ Cerrar Sesión</Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
             </View>
 
-            {/* Encabezado Editorial */}
-            <View style={styles.header}>
-                <Text style={styles.brand}>ATELIER DIGITAL</Text>
-                <View style={styles.divider} />
-                <Text style={styles.eyebrow}>{draft.commercial_name.toUpperCase()}</Text>
-                <Text style={styles.title}>Configuración Global del Atelier</Text>
-                <Text style={styles.subtitle}>
-                    Fuente única de identidad, preferencias regionales y parámetros comerciales compartida con la diseñadora
-                </Text>
+            {/* Banda Editorial Oscura de Resumen en Vivo */}
+            <View style={styles.darkContextBand}>
+                <View
+                    style={[
+                        styles.contextGrid,
+                        Platform.OS === 'web' &&
+                            ({
+                                display: 'grid',
+                                gridTemplateColumns: isDesktop
+                                    ? 'repeat(4, minmax(0, 1fr))'
+                                    : 'repeat(2, minmax(0, 1fr))',
+                                gap: 10,
+                            } as any),
+                    ]}
+                >
+                    <View style={styles.contextBox}>
+                        <Text style={styles.contextLabel}>SEDE PÚBLICA</Text>
+                        <Text style={styles.contextValue} numberOfLines={1}>
+                            {draft.city || 'Barranquilla'}, {draft.country || 'Colombia'}
+                        </Text>
+                    </View>
+                    <View style={styles.contextBox}>
+                        <Text style={styles.contextLabel}>MONEDA & HORA</Text>
+                        <Text style={styles.contextValue} numberOfLines={1}>
+                            {draft.currency} · {draft.timezone}
+                        </Text>
+                    </View>
+                    <View style={styles.contextBox}>
+                        <Text style={styles.contextLabel}>PREFIJOS ATÓMICOS</Text>
+                        <Text style={styles.contextValueGold}>
+                            {draft.quote_number_prefix} / {draft.project_number_prefix}
+                        </Text>
+                    </View>
+                    <View style={styles.contextBox}>
+                        <Text style={styles.contextLabel}>CHECKLIST M06</Text>
+                        <Text style={styles.contextValueGold}>
+                            {draft.delivery_checklist_template.filter((i) => i.active).length} ítems activos
+                        </Text>
+                    </View>
+                </View>
             </View>
 
             {/* Banner de error de lectura del contexto */}
@@ -618,5 +689,135 @@ const styles = StyleSheet.create({
     mainPanel: {
         flex: 1,
         minWidth: 0,
+    },
+    topEditorialHeader: {
+        backgroundColor: colors.surface,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+    },
+    topEditorialInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 14,
+    },
+    topEditorialInnerMobile: {
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+    },
+    topBrandCluster: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        flex: 1,
+        minWidth: 240,
+    },
+    topLogoMedallion: {
+        width: 54,
+        height: 54,
+        borderRadius: 12,
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1.5,
+        borderColor: colors.champagneGold,
+        padding: 6,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    topLogoImg: {
+        width: '100%',
+        height: '100%',
+    },
+    topBrandTextCol: {
+        flex: 1,
+        gap: 2,
+    },
+    topEyebrowText: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1.6,
+        color: colors.champagneGold,
+    },
+    topTitle: {
+        fontFamily: typography.serif,
+        fontSize: 22,
+        color: colors.atelierBlack,
+    },
+    topSubtitle: {
+        fontSize: 12,
+        color: colors.textSecondary,
+    },
+    topActionsCluster: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    topActionPill: {
+        backgroundColor: colors.ivoryWarm,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 999,
+        paddingHorizontal: 13,
+        paddingVertical: 8,
+    },
+    topActionPillText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    topSignOutPill: {
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+    },
+    topSignOutPillText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.champagneGold,
+    },
+    darkContextBand: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#3D3327',
+        padding: 14,
+    },
+    contextGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    contextBox: {
+        flex: 1,
+        minWidth: 140,
+        backgroundColor: '#221E1A',
+        borderWidth: 1,
+        borderColor: '#3B3228',
+        borderRadius: 8,
+        padding: 12,
+        gap: 2,
+    },
+    contextLabel: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1.1,
+        color: '#B8ADA0',
+    },
+    contextValue: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#FAF8F4',
+    },
+    contextValueGold: {
+        fontFamily: typography.serif,
+        fontSize: 15,
+        color: colors.champagneGold,
     },
 });

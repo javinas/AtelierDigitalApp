@@ -14,12 +14,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
     ActivityIndicator,
+    Image,
     Modal,
+    Platform,
     ScrollView,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -55,6 +58,8 @@ import {
     validateEmailAccountInput,
 } from '../../src/services/communicationsService';
 
+const BRAND_LOGO = require('../../assets/logo_transparent.png');
+
 type ActiveTab = 'accounts' | 'logs';
 
 function formatDateTime(iso?: string | null): string {
@@ -73,7 +78,9 @@ function formatDateTime(iso?: string | null): string {
 }
 
 export default function CommunicationsScreen() {
-    const { profile } = useAuth();
+    const { profile, signOut } = useAuth();
+    const { width } = useWindowDimensions();
+    const isDesktop = width >= 960;
     const [activeTab, setActiveTab] = useState<ActiveTab>('accounts');
 
     // Estado de cuentas
@@ -305,39 +312,105 @@ export default function CommunicationsScreen() {
         >
             <StatusBar style="dark" />
 
-            {/* Navegación superior */}
-            <View style={styles.topNavRow}>
-                <TouchableOpacity
-                    onPress={() => router.replace('/(admin)')}
-                    style={styles.backButton}
-                    activeOpacity={0.8}
+            {/* Cabecera Editorial de Lujo unificada con Panel de Administración */}
+            <View style={styles.topEditorialHeader}>
+                <View
+                    style={[
+                        styles.topEditorialInner,
+                        !isDesktop && styles.topEditorialInnerMobile,
+                    ]}
                 >
-                    <Text style={styles.backButtonText}>← Volver a Administración</Text>
-                </TouchableOpacity>
+                    <View style={styles.topBrandCluster}>
+                        <View style={styles.topLogoMedallion}>
+                            <Image
+                                source={BRAND_LOGO}
+                                style={styles.topLogoImg}
+                                resizeMode="contain"
+                            />
+                        </View>
+                        <View style={styles.topBrandTextCol}>
+                            <Text style={styles.topEyebrowText}>
+                                ✦ BY KATHERINE CARROLL · BÓVEDA SMTP ZIMBRA
+                            </Text>
+                            <Text style={styles.topTitle}>Comunicaciones y Correos</Text>
+                            <Text style={styles.topSubtitle}>
+                                Cuentas corporativas por propósito, credenciales cifradas en Vault e historial
+                            </Text>
+                        </View>
+                    </View>
 
-                <View style={styles.topNavRight}>
-                    <TouchableOpacity
-                        onPress={() => router.push('/(admin)/settings')}
-                        style={styles.settingsShortcutBtn}
-                        activeOpacity={0.8}
-                    >
-                        <Text style={styles.settingsShortcutText}>⚙ Configuración Global</Text>
-                    </TouchableOpacity>
-                    <View style={styles.badgeContainer}>
-                        <Text style={styles.badgeText}>ROL: ADMINISTRADOR</Text>
+                    <View style={styles.topActionsCluster}>
+                        <TouchableOpacity
+                            onPress={() => router.replace('/(admin)')}
+                            style={styles.topActionPill}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topActionPillText}>← Administración</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={() => router.push('/(admin)/settings')}
+                            style={styles.topActionPill}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topActionPillText}>⚙ Configuración</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={() => router.push('/(admin)/journal-admin' as any)}
+                            style={styles.topActionPill}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topActionPillText}>✦ The Journal</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={() => void signOut()}
+                            style={styles.topSignOutPill}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topSignOutPillText}>⎋ Cerrar Sesión</Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
             </View>
 
-            {/* Encabezado Editorial */}
-            <View style={styles.header}>
-                <Text style={styles.brand}>ATELIER DIGITAL</Text>
-                <View style={styles.divider} />
-                <Text style={styles.eyebrow}>BY KATHERINE CARROLL</Text>
-                <Text style={styles.title}>Comunicaciones y Correos</Text>
-                <Text style={styles.subtitle}>
-                    Gestión centralizada de cuentas SMTP Zimbra por propósito, bóveda cifrada Vault e historial de estados de envío
-                </Text>
+            {/* Banda Editorial Oscura de KPIs SMTP en Vivo */}
+            <View style={styles.darkStatusBand}>
+                <View
+                    style={[
+                        styles.kpiStripGrid,
+                        Platform.OS === 'web' &&
+                            ({
+                                display: 'grid',
+                                gridTemplateColumns: isDesktop
+                                    ? 'repeat(3, minmax(0, 1fr))'
+                                    : '1fr',
+                                gap: 10,
+                            } as any),
+                    ]}
+                >
+                    <View style={styles.kpiStripBox}>
+                        <Text style={styles.kpiStripLabel}>CUENTAS ACTIVAS</Text>
+                        <Text style={styles.kpiStripValueGold}>
+                            {accounts.filter((a) => a.is_active).length} / {accounts.length || 5}
+                        </Text>
+                    </View>
+                    <View style={styles.kpiStripBox}>
+                        <Text style={styles.kpiStripLabel}>VERIFICADAS EN VAULT</Text>
+                        <Text style={styles.kpiStripValue}>
+                            {
+                                accounts.filter(
+                                    (a) => a.has_credential && a.last_verification_status === 'verified',
+                                ).length
+                            }{' '}
+                            / {accounts.length || 5}
+                        </Text>
+                    </View>
+                    <View style={styles.kpiStripBox}>
+                        <Text style={styles.kpiStripLabel}>TRANSPORTE TLS ESTRICTO</Text>
+                        <Text style={styles.kpiStripValue} numberOfLines={1}>
+                            {CANONICAL_ZIMBRA_HOST}:{CANONICAL_ZIMBRA_PORT}
+                        </Text>
+                    </View>
+                </View>
             </View>
 
             {/* Pestañas principales */}
@@ -397,7 +470,20 @@ export default function CommunicationsScreen() {
                             </Text>
                         </View>
                     ) : (
-                        accounts.map((acc) => {
+                        <View
+                            style={[
+                                styles.accountsGrid,
+                                Platform.OS === 'web' &&
+                                    isDesktop &&
+                                    ({
+                                        display: 'grid',
+                                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                                        gap: 16,
+                                        alignItems: 'stretch',
+                                    } as any),
+                            ]}
+                        >
+                        {accounts.map((acc) => {
                             const meta = EMAIL_PURPOSE_META[acc.purpose];
                             const isBusy = actingAccountId === acc.id;
                             const canTest =
@@ -408,11 +494,27 @@ export default function CommunicationsScreen() {
                                 canTest && acc.last_verification_status === 'verified';
 
                             return (
-                                <View key={acc.id} style={styles.accountCard}>
+                                <View
+                                    key={acc.id}
+                                    style={[
+                                        styles.accountCard,
+                                        acc.is_active && styles.accountCardActive,
+                                    ]}
+                                >
                                     <View style={styles.accountHeader}>
                                         <View style={styles.accountHeaderLeft}>
-                                            <View style={styles.modulePill}>
-                                                <Text style={styles.modulePillText}>
+                                            <View
+                                                style={[
+                                                    styles.modulePill,
+                                                    acc.is_active && styles.modulePillActive,
+                                                ]}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.modulePillText,
+                                                        acc.is_active && styles.modulePillTextActive,
+                                                    ]}
+                                                >
                                                     {meta.moduleBadge}
                                                 </Text>
                                             </View>
@@ -530,7 +632,8 @@ export default function CommunicationsScreen() {
                                     </View>
                                 </View>
                             );
-                        })
+                        })}
+                        </View>
                     )}
 
                     {/* Nota de frontera con Supabase Auth */}
@@ -774,12 +877,17 @@ export default function CommunicationsScreen() {
                     >
                         {editingAccount && editForm && (
                             <>
-                                <Text style={styles.modalEyebrow}>
-                                    CONFIGURAR PROPÓSITO · {editingAccount.purpose.toUpperCase()}
-                                </Text>
-                                <Text style={styles.modalTitle}>
-                                    {EMAIL_PURPOSE_META[editingAccount.purpose].title}
-                                </Text>
+                                <View style={styles.modalDarkBanner}>
+                                    <Text style={styles.modalEyebrow}>
+                                        ✦ CONFIGURAR PROPÓSITO · {editingAccount.purpose.toUpperCase()}
+                                    </Text>
+                                    <Text style={styles.modalTitleLight}>
+                                        {EMAIL_PURPOSE_META[editingAccount.purpose].title}
+                                    </Text>
+                                    <Text style={styles.modalSubLight}>
+                                        Credencial protegida en Supabase Vault (write-only · TLS 465)
+                                    </Text>
+                                </View>
 
                                 {editErrors.general ? (
                                     <View style={styles.errorBanner}>
@@ -1055,4 +1163,167 @@ const styles = StyleSheet.create({
     modalActions: { gap: 10, marginTop: 8 },
     cancelBtn: { paddingVertical: 10, alignItems: 'center' },
     cancelBtnText: { fontSize: 13, color: colors.textSecondary, fontWeight: '600' },
+    topEditorialHeader: {
+        backgroundColor: colors.surface,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+    },
+    topEditorialInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 14,
+    },
+    topEditorialInnerMobile: {
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+    },
+    topBrandCluster: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        flex: 1,
+        minWidth: 240,
+    },
+    topLogoMedallion: {
+        width: 54,
+        height: 54,
+        borderRadius: 12,
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1.5,
+        borderColor: colors.champagneGold,
+        padding: 6,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    topLogoImg: {
+        width: '100%',
+        height: '100%',
+    },
+    topBrandTextCol: {
+        flex: 1,
+        gap: 2,
+    },
+    topEyebrowText: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1.6,
+        color: colors.champagneGold,
+    },
+    topTitle: {
+        fontFamily: typography.serif,
+        fontSize: 22,
+        color: colors.atelierBlack,
+    },
+    topSubtitle: {
+        fontSize: 12,
+        color: colors.textSecondary,
+    },
+    topActionsCluster: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    topActionPill: {
+        backgroundColor: colors.ivoryWarm,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 999,
+        paddingHorizontal: 13,
+        paddingVertical: 8,
+    },
+    topActionPillText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    topSignOutPill: {
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+    },
+    topSignOutPillText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.champagneGold,
+    },
+    darkStatusBand: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#3D3327',
+        padding: 14,
+    },
+    kpiStripGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    kpiStripBox: {
+        flex: 1,
+        minWidth: 150,
+        backgroundColor: '#221E1A',
+        borderWidth: 1,
+        borderColor: '#3B3228',
+        borderRadius: 8,
+        padding: 12,
+        gap: 2,
+    },
+    kpiStripLabel: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1.1,
+        color: '#B8ADA0',
+    },
+    kpiStripValue: {
+        fontFamily: typography.serif,
+        fontSize: 17,
+        color: '#FAF8F4',
+    },
+    kpiStripValueGold: {
+        fontFamily: typography.serif,
+        fontSize: 20,
+        color: colors.champagneGold,
+    },
+    accountsGrid: {
+        gap: 14,
+    },
+    accountCardActive: {
+        borderColor: colors.champagneGold,
+        borderWidth: 1.5,
+        backgroundColor: '#FFFEFA',
+    },
+    modulePillActive: {
+        backgroundColor: colors.atelierBlack,
+        borderColor: colors.champagneGold,
+    },
+    modulePillTextActive: {
+        color: colors.champagneGold,
+    },
+    modalDarkBanner: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#3D3327',
+        padding: 16,
+        marginBottom: 8,
+        gap: 3,
+    },
+    modalTitleLight: {
+        fontFamily: typography.serif,
+        fontSize: 20,
+        color: '#FAF8F4',
+    },
+    modalSubLight: {
+        fontSize: 11,
+        color: '#C9B99F',
+    },
 });
