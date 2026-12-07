@@ -40,6 +40,36 @@ import {
 } from '../../src/services/adminService';
 
 const RUNWAY7_POSTER = require('../../assets/journal/runway7/save-the-date-courtyard.jpg');
+const BRAND_LOGO = require('../../assets/logo_transparent.png');
+const NAV_IMG_SECURITY = require('../../assets/cards/card_security.jpg');
+const NAV_IMG_SETTINGS = require('../../assets/editorial/legal_atelier_workspace.jpg');
+const NAV_IMG_SMTP = require('../../assets/editorial/legal_editorial_archive.jpg');
+const NAV_IMG_CLIENTS = require('../../assets/cards/card_clients.jpg');
+const NAV_IMG_PATTERNS = require('../../assets/cards/card_patterns.jpg');
+const EDITORIAL_AVATARS = [
+    require('../../assets/avatars/avatar_editorial_01.jpg'),
+    require('../../assets/avatars/avatar_editorial_02.jpg'),
+    require('../../assets/avatars/avatar_editorial_03.jpg'),
+    require('../../assets/avatars/avatar_editorial_04.jpg'),
+    require('../../assets/avatars/avatar_editorial_05.jpg'),
+    require('../../assets/avatars/avatar_editorial_06.jpg'),
+];
+
+function getEditorialAvatarForUser(userId: string) {
+    let hash = 0;
+    for (let i = 0; i < userId.length; i += 1) {
+        hash = (hash * 31 + userId.charCodeAt(i)) % 997;
+    }
+    return EDITORIAL_AVATARS[Math.abs(hash) % EDITORIAL_AVATARS.length];
+}
+
+interface UserEnrichmentInfo {
+    clientId?: string;
+    phone?: string | null;
+    city?: string | null;
+    photoUrl?: string | null;
+    portalStatus?: 'active' | 'invited' | 'suspended' | 'revoked' | null;
+}
 
 function isSyntheticOrArchivedAccount(u: AdminUserItem): boolean {
     const name = (u.full_name || '').toLowerCase();
@@ -74,6 +104,8 @@ export default function AdminHomeScreen() {
     const [activePortalsCount, setActivePortalsCount] = useState<number | null>(null);
     const [activeSmtpCount, setActiveSmtpCount] = useState<number | null>(null);
     const [pendingP4Count, setPendingP4Count] = useState<number | null>(null);
+    const [userEnrichmentById, setUserEnrichmentById] = useState<Record<string, UserEnrichmentInfo>>({});
+    const [failedPhotoIds, setFailedPhotoIds] = useState<Record<string, boolean>>({});
 
     // Filtros y búsqueda
     const [searchQuery, setSearchQuery] = useState<string>('');
@@ -310,20 +342,25 @@ export default function AdminHomeScreen() {
         let active = true;
         const loadAdminKpis = async () => {
             try {
-                const [portalsRes, smtpRes, p4Res] = await Promise.all([
-                    supabase
-                        .from('client_portal_access')
-                        .select('id', { count: 'exact', head: true })
-                        .eq('status', 'active'),
-                    supabase
-                        .from('atelier_email_accounts')
-                        .select('id', { count: 'exact', head: true })
-                        .eq('is_active', true),
-                    supabase
-                        .from('client_portal_interactions')
-                        .select('id', { count: 'exact', head: true })
-                        .eq('status', 'pending_review'),
-                ]);
+                const [portalsRes, smtpRes, p4Res, portalRowsRes, clientsRowsRes] =
+                    await Promise.all([
+                        supabase
+                            .from('client_portal_access')
+                            .select('id', { count: 'exact', head: true })
+                            .eq('status', 'active'),
+                        supabase
+                            .from('atelier_email_accounts')
+                            .select('id', { count: 'exact', head: true })
+                            .eq('is_active', true),
+                        supabase
+                            .from('client_portal_interactions')
+                            .select('id', { count: 'exact', head: true })
+                            .eq('status', 'pending_review'),
+                        supabase
+                            .from('client_portal_access')
+                            .select('auth_user_id, client_id, status'),
+                        supabase.from('clients').select('id, email, phone, city, photo_url'),
+                    ]);
                 if (!active) return;
                 setActivePortalsCount(
                     !portalsRes.error && typeof portalsRes.count === 'number'
@@ -336,6 +373,52 @@ export default function AdminHomeScreen() {
                 setPendingP4Count(
                     !p4Res.error && typeof p4Res.count === 'number' ? p4Res.count : 0,
                 );
+
+                // Enriquecimiento solo lectura de usuarios (teléfono, ciudad, foto real y estado Portal M09)
+                const clientsById: Record<string, any> = {};
+                const clientsByEmail: Record<string, any> = {};
+                if (!clientsRowsRes.error && Array.isArray(clientsRowsRes.data)) {
+                    for (const c of clientsRowsRes.data) {
+                        clientsById[c.id] = c;
+                        if (c.email) {
+                            clientsByEmail[String(c.email).toLowerCase().trim()] = c;
+                        }
+                    }
+                }
+
+                const portalByAuthId: Record<string, any> = {};
+                const portalByClientId: Record<string, any> = {};
+                if (!portalRowsRes.error && Array.isArray(portalRowsRes.data)) {
+                    for (const p of portalRowsRes.data) {
+                        if (p.auth_user_id) portalByAuthId[p.auth_user_id] = p;
+                        if (p.client_id) portalByClientId[p.client_id] = p;
+                    }
+                }
+
+                const map: Record<string, UserEnrichmentInfo> = {};
+                for (const u of users) {
+                    const pAccess = portalByAuthId[u.id] || null;
+                    const emailKey = (u.email || '').toLowerCase().trim();
+                    const linkedClient =
+                        (pAccess?.client_id ? clientsById[pAccess.client_id] : null) ||
+                        (emailKey ? clientsByEmail[emailKey] : null);
+                    const effectivePortal =
+                        pAccess || (linkedClient?.id ? portalByClientId[linkedClient.id] : null);
+
+                    map[u.id] = {
+                        clientId: linkedClient?.id,
+                        phone: u.phone || linkedClient?.phone || null,
+                        city: linkedClient?.city || null,
+                        photoUrl:
+                            u.avatar_url ||
+                            (typeof linkedClient?.photo_url === 'string' &&
+                            linkedClient.photo_url.startsWith('https://')
+                                ? linkedClient.photo_url
+                                : null),
+                        portalStatus: effectivePortal?.status || null,
+                    };
+                }
+                setUserEnrichmentById(map);
             } catch {
                 // Degradación silenciosa sin bloquear el panel
             }
@@ -344,7 +427,7 @@ export default function AdminHomeScreen() {
         return () => {
             active = false;
         };
-    }, []);
+    }, [users]);
 
     const syntheticAccountsCount = useMemo(
         () => users.filter(isSyntheticOrArchivedAccount).length,
@@ -421,15 +504,63 @@ export default function AdminHomeScreen() {
         >
             <StatusBar style="dark" />
 
-            {/* Encabezado y Marca */}
-            <View style={styles.header}>
-                <Text style={styles.brand}>ATELIER DIGITAL</Text>
-                <View style={styles.divider} />
-                <Text style={styles.eyebrow}>BY KATHERINE CARROLL</Text>
-                <Text style={styles.title}>Panel de Administración</Text>
-                <Text style={styles.subtitle}>
-                    Centro de control de usuarios, permisos y seguridad de la plataforma
-                </Text>
+            {/* ZONA 1: Cabecera Editorial Superior de Lujo con Cerrar Sesión y accesos rápidos */}
+            <View style={styles.topEditorialHeader}>
+                <View
+                    style={[
+                        styles.topEditorialInner,
+                        isMobile && styles.topEditorialInnerMobile,
+                    ]}
+                >
+                    <View style={styles.topBrandCluster}>
+                        <View style={styles.topLogoMedallion}>
+                            <Image
+                                source={BRAND_LOGO}
+                                style={styles.topLogoImg}
+                                resizeMode="contain"
+                            />
+                        </View>
+                        <View style={styles.topBrandTextCol}>
+                            <View style={styles.topEyebrowRow}>
+                                <Text style={styles.topGoldStar}>✦</Text>
+                                <Text style={styles.topEyebrowText}>
+                                    BY KATHERINE CARROLL · ATELIER DIGITAL
+                                </Text>
+                            </View>
+                            <Text style={styles.topTitle}>Panel de Administración</Text>
+                            <Text style={styles.topSubtitle}>
+                                Gobierno de usuarios, identidad, SMTP Zimbra y The Journal
+                            </Text>
+                        </View>
+                    </View>
+
+                    <View style={styles.topActionsCluster}>
+                        <TouchableOpacity
+                            onPress={() => router.push('/' as any)}
+                            style={styles.topActionPill}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topActionPillText}>✦ Web Pública ↗</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={() => router.push('/(admin)/settings')}
+                            style={styles.topActionPill}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.topActionPillText}>⚙ Mi Perfil</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={handleSignOut}
+                            style={styles.topSignOutPill}
+                            activeOpacity={0.82}
+                            accessibilityLabel="Cerrar sesión de administrador"
+                        >
+                            <Text style={styles.topSignOutPillText}>⎋ Cerrar Sesión</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
             </View>
 
             {/* Hero Editorial Oscuro del Administrador Principal */}
@@ -498,62 +629,160 @@ export default function AdminHomeScreen() {
                 </View>
             </View>
 
-            {/* Accesos de Navegación del Panel Administrativo */}
-            <View style={styles.navBar}>
-                <View style={[styles.navItem, styles.navItemActive]}>
-                    <Text style={[styles.navItemText, styles.navItemTextActive]}>
-                        👥 Usuarios y Permisos
-                    </Text>
+            {/* ZONA 3: Navegación Visual Moderna en Tarjetas Editoriales (3×2 Desktop / 2×3 Móvil) */}
+            <View
+                style={[
+                    styles.visualNavGrid,
+                    Platform.OS === 'web' &&
+                        ({
+                            display: 'grid',
+                            gridTemplateColumns: isDesktop
+                                ? 'repeat(3, minmax(0, 1fr))'
+                                : 'repeat(2, minmax(0, 1fr))',
+                            gap: 12,
+                        } as any),
+                ]}
+            >
+                <View style={[styles.visualNavCard, styles.visualNavCardActive]}>
+                    <View style={styles.visualNavThumbWrap}>
+                        <Image
+                            source={NAV_IMG_SECURITY}
+                            style={styles.visualNavThumbImg}
+                            resizeMode="cover"
+                        />
+                        <View style={styles.visualNavThumbScrim} />
+                        <View style={styles.visualNavActivePill}>
+                            <Text style={styles.visualNavActivePillText}>✦ ACTIVO</Text>
+                        </View>
+                    </View>
+                    <View style={styles.visualNavBody}>
+                        <Text style={styles.visualNavTitleActive}>Usuarios y Permisos</Text>
+                        <Text style={styles.visualNavSubActive} numberOfLines={1}>
+                            {users.length} cuentas · Roles y seguridad
+                        </Text>
+                    </View>
                 </View>
 
                 <TouchableOpacity
                     onPress={() => router.push('/(admin)/settings')}
-                    style={styles.navItem}
-                    activeOpacity={0.8}
+                    style={styles.visualNavCard}
+                    activeOpacity={0.86}
                 >
-                    <Text style={styles.navItemText}>
-                        ⚙️ Configuración Global
-                    </Text>
+                    <View style={styles.visualNavThumbWrap}>
+                        <Image
+                            source={NAV_IMG_SETTINGS}
+                            style={styles.visualNavThumbImg}
+                            resizeMode="cover"
+                        />
+                        <View style={styles.visualNavThumbScrim} />
+                        <View style={styles.visualNavTag}>
+                            <Text style={styles.visualNavTagText}>ETAPA 2</Text>
+                        </View>
+                    </View>
+                    <View style={styles.visualNavBody}>
+                        <Text style={styles.visualNavTitle}>Configuración Global →</Text>
+                        <Text style={styles.visualNavSub} numberOfLines={1}>
+                            Logo, prefijos COT/PRJ y Mi Perfil
+                        </Text>
+                    </View>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                     onPress={() => router.push('/(admin)/journal-admin' as any)}
-                    style={styles.navItem}
-                    activeOpacity={0.8}
+                    style={styles.visualNavCard}
+                    activeOpacity={0.86}
                 >
-                    <Text style={styles.navItemText}>
-                        📰 The Journal
-                    </Text>
+                    <View style={styles.visualNavThumbWrap}>
+                        <Image
+                            source={RUNWAY7_POSTER}
+                            style={styles.visualNavThumbImg}
+                            resizeMode="cover"
+                        />
+                        <View style={styles.visualNavThumbScrim} />
+                        <View style={styles.visualNavGoldTag}>
+                            <Text style={styles.visualNavGoldTagText}>RUNWAY 7</Text>
+                        </View>
+                    </View>
+                    <View style={styles.visualNavBody}>
+                        <Text style={styles.visualNavTitle}>The Journal →</Text>
+                        <Text style={styles.visualNavSub} numberOfLines={1}>
+                            Eventos NYFW, galería y prensa
+                        </Text>
+                    </View>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                     onPress={() => router.push('/(admin)/communications')}
-                    style={styles.navItem}
-                    activeOpacity={0.8}
+                    style={styles.visualNavCard}
+                    activeOpacity={0.86}
                 >
-                    <Text style={styles.navItemText}>
-                        ✉️ Comunicaciones SMTP
-                    </Text>
+                    <View style={styles.visualNavThumbWrap}>
+                        <Image
+                            source={NAV_IMG_SMTP}
+                            style={styles.visualNavThumbImg}
+                            resizeMode="cover"
+                        />
+                        <View style={styles.visualNavThumbScrim} />
+                        <View style={styles.visualNavTag}>
+                            <Text style={styles.visualNavTagText}>
+                                ZIMBRA {activeSmtpCount !== null ? `${activeSmtpCount}/5` : ''}
+                            </Text>
+                        </View>
+                    </View>
+                    <View style={styles.visualNavBody}>
+                        <Text style={styles.visualNavTitle}>Comunicaciones SMTP →</Text>
+                        <Text style={styles.visualNavSub} numberOfLines={1}>
+                            Cuentas, Vault y envíos M09
+                        </Text>
+                    </View>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                     onPress={() => router.push('/(admin)/clients')}
-                    style={styles.navItem}
-                    activeOpacity={0.8}
+                    style={styles.visualNavCard}
+                    activeOpacity={0.86}
                 >
-                    <Text style={styles.navItemText}>
-                        📇 Directorio de Clientes
-                    </Text>
+                    <View style={styles.visualNavThumbWrap}>
+                        <Image
+                            source={NAV_IMG_CLIENTS}
+                            style={styles.visualNavThumbImg}
+                            resizeMode="cover"
+                        />
+                        <View style={styles.visualNavThumbScrim} />
+                        <View style={styles.visualNavTag}>
+                            <Text style={styles.visualNavTagText}>M01 + M09</Text>
+                        </View>
+                    </View>
+                    <View style={styles.visualNavBody}>
+                        <Text style={styles.visualNavTitle}>Directorio de Clientes →</Text>
+                        <Text style={styles.visualNavSub} numberOfLines={1}>
+                            Fichas, expedientes y Portales
+                        </Text>
+                    </View>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                     onPress={() => router.push('/(admin)/patterns')}
-                    style={styles.navItem}
-                    activeOpacity={0.8}
+                    style={styles.visualNavCard}
+                    activeOpacity={0.86}
                 >
-                    <Text style={styles.navItemText}>
-                        📐 Motor de Patronaje
-                    </Text>
+                    <View style={styles.visualNavThumbWrap}>
+                        <Image
+                            source={NAV_IMG_PATTERNS}
+                            style={styles.visualNavThumbImg}
+                            resizeMode="cover"
+                        />
+                        <View style={styles.visualNavThumbScrim} />
+                        <View style={styles.visualNavTag}>
+                            <Text style={styles.visualNavTagText}>M02 CAD</Text>
+                        </View>
+                    </View>
+                    <View style={styles.visualNavBody}>
+                        <Text style={styles.visualNavTitle}>Motor de Patronaje →</Text>
+                        <Text style={styles.visualNavSub} numberOfLines={1}>
+                            Taller paramétrico y exportaciones
+                        </Text>
+                    </View>
                 </TouchableOpacity>
             </View>
 
@@ -733,10 +962,20 @@ export default function AdminHomeScreen() {
                         const isMain = isMainAdmin(userItem);
                         const isSelf = profile?.id === userItem.id;
                         const isEditing = editingUserId === userItem.id;
-                        const initials = (userItem.full_name || userItem.email || 'U')
-                            .trim()
-                            .slice(0, 2)
-                            .toUpperCase();
+                        const isSynthetic = isSyntheticOrArchivedAccount(userItem);
+                        const extra = userEnrichmentById[userItem.id] || {};
+                        const resolvedPhotoUri =
+                            !failedPhotoIds[userItem.id] && extra.photoUrl ? extra.photoUrl : null;
+                        const portalMeta =
+                            extra.portalStatus === 'active'
+                                ? { label: '● Portal M09 Activo', bg: '#E8F5E9', color: '#2E7D32' }
+                                : extra.portalStatus === 'invited'
+                                  ? { label: '◐ Invitación Pendiente', bg: '#FFF8E1', color: '#9A6C14' }
+                                  : extra.portalStatus === 'suspended'
+                                    ? { label: '⊘ Portal Suspendido', bg: '#FBE9E7', color: '#B71C1C' }
+                                    : extra.portalStatus === 'revoked'
+                                      ? { label: '✕ Portal Revocado', bg: '#F5EFEF', color: '#7A2E2E' }
+                                      : null;
 
                         return (
                             <View
@@ -748,21 +987,45 @@ export default function AdminHomeScreen() {
                             >
                                 <View style={styles.userCardTop}>
                                     <View style={styles.userIdentityRow}>
+                                        {/* ZONA 2: Foto real del usuario o Avatar Editorial By Katherine Carroll */}
                                         <View
                                             style={[
-                                                styles.userAvatar,
-                                                isMain && styles.userAvatarMain,
+                                                styles.userAvatarRich,
+                                                isMain && styles.userAvatarRichMain,
                                             ]}
                                         >
-                                            <Text
-                                                style={[
-                                                    styles.userAvatarText,
-                                                    isMain && styles.userAvatarTextMain,
-                                                ]}
-                                            >
-                                                {initials}
-                                            </Text>
+                                            {resolvedPhotoUri ? (
+                                                <Image
+                                                    source={{ uri: resolvedPhotoUri }}
+                                                    style={styles.userAvatarPhoto}
+                                                    resizeMode="cover"
+                                                    onError={() =>
+                                                        setFailedPhotoIds((prev) => ({
+                                                            ...prev,
+                                                            [userItem.id]: true,
+                                                        }))
+                                                    }
+                                                />
+                                            ) : userItem.role === 'admin' ? (
+                                                <View style={styles.userAvatarBrandSeal}>
+                                                    <Image
+                                                        source={BRAND_LOGO}
+                                                        style={styles.userAvatarBrandLogo}
+                                                        resizeMode="contain"
+                                                    />
+                                                </View>
+                                            ) : (
+                                                <Image
+                                                    source={getEditorialAvatarForUser(userItem.id)}
+                                                    style={styles.userAvatarPhoto}
+                                                    resizeMode="cover"
+                                                />
+                                            )}
+                                            <View style={styles.userAvatarBrandDot}>
+                                                <Text style={styles.userAvatarBrandDotText}>✦</Text>
+                                            </View>
                                         </View>
+
                                         <View style={styles.userInfoCol}>
                                             <Text style={styles.userName} numberOfLines={1}>
                                                 {userItem.full_name || 'Sin nombre registrado'}
@@ -772,6 +1035,11 @@ export default function AdminHomeScreen() {
                                             </Text>
                                             <Text style={styles.userDate}>
                                                 Registro: {formatDate(userItem.created_at)}
+                                                {userItem.updated_at &&
+                                                formatDate(userItem.updated_at) !==
+                                                    formatDate(userItem.created_at)
+                                                    ? ` · Act.: ${formatDate(userItem.updated_at)}`
+                                                    : ''}
                                             </Text>
                                         </View>
                                     </View>
@@ -800,7 +1068,70 @@ export default function AdminHomeScreen() {
                                                 </Text>
                                             </View>
                                         )}
+
+                                        {isSynthetic && !isMain && (
+                                            <View style={styles.syntheticTag}>
+                                                <Text style={styles.syntheticTagText}>
+                                                    PRUEBA
+                                                </Text>
+                                            </View>
+                                        )}
                                     </View>
+                                </View>
+
+                                {/* Franja de información enriquecida del usuario */}
+                                <View style={styles.userMetaChipsRow}>
+                                    <View style={styles.userMetaChip}>
+                                        <Text style={styles.userMetaChipText}>
+                                            📞 {extra.phone ? extra.phone : 'Sin teléfono'}
+                                        </Text>
+                                    </View>
+
+                                    {extra.city ? (
+                                        <View style={styles.userMetaChip}>
+                                            <Text style={styles.userMetaChipText}>
+                                                📍 {extra.city}
+                                            </Text>
+                                        </View>
+                                    ) : null}
+
+                                    {portalMeta ? (
+                                        <View
+                                            style={[
+                                                styles.userMetaChip,
+                                                {
+                                                    backgroundColor: portalMeta.bg,
+                                                    borderColor: 'transparent',
+                                                },
+                                            ]}
+                                        >
+                                            <Text
+                                                style={[
+                                                    styles.userMetaChipText,
+                                                    { color: portalMeta.color, fontWeight: '700' },
+                                                ]}
+                                            >
+                                                {portalMeta.label}
+                                            </Text>
+                                        </View>
+                                    ) : null}
+
+                                    {extra.clientId ? (
+                                        <TouchableOpacity
+                                            style={styles.userMetaLinkChip}
+                                            onPress={() =>
+                                                router.push({
+                                                    pathname: '/(admin)/clients',
+                                                    params: { client_id: extra.clientId },
+                                                } as any)
+                                            }
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={styles.userMetaLinkText}>
+                                                Ver Ficha →
+                                            </Text>
+                                        </TouchableOpacity>
+                                    ) : null}
                                 </View>
 
                                 {/* Opciones de edición de rol */}
@@ -2386,5 +2717,321 @@ const styles = StyleSheet.create({
     adminModulesGrid: {
         gap: 14,
         marginBottom: 8,
+    },
+    // ZONA 1: Cabecera Editorial Superior con Logo y Cerrar Sesión
+    topEditorialHeader: {
+        backgroundColor: colors.surface,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        paddingHorizontal: 20,
+        paddingVertical: 16,
+        marginBottom: 18,
+    },
+    topEditorialInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 14,
+    },
+    topEditorialInnerMobile: {
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+    },
+    topBrandCluster: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        flex: 1,
+        minWidth: 240,
+    },
+    topLogoMedallion: {
+        width: 58,
+        height: 58,
+        borderRadius: 12,
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1.5,
+        borderColor: colors.champagneGold,
+        padding: 6,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    topLogoImg: {
+        width: '100%',
+        height: '100%',
+    },
+    topBrandTextCol: {
+        flex: 1,
+        gap: 2,
+    },
+    topEyebrowRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+    },
+    topGoldStar: {
+        color: colors.champagneGold,
+        fontSize: 11,
+    },
+    topEyebrowText: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1.8,
+        color: colors.champagneGold,
+    },
+    topTitle: {
+        fontFamily: typography.serif,
+        fontSize: 24,
+        color: colors.atelierBlack,
+    },
+    topSubtitle: {
+        fontSize: 12,
+        color: colors.textSecondary,
+    },
+    topActionsCluster: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    topActionPill: {
+        backgroundColor: colors.ivoryWarm,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 999,
+        paddingHorizontal: 13,
+        paddingVertical: 8,
+    },
+    topActionPillText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    topSignOutPill: {
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+    },
+    topSignOutPillText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.champagneGold,
+    },
+    // ZONA 3: Tarjetas Visuales Modernas de Navegación
+    visualNavGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+        marginBottom: 22,
+    },
+    visualNavCard: {
+        flex: 1,
+        minWidth: 155,
+        backgroundColor: colors.surface,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        overflow: 'hidden',
+        shadowColor: '#000',
+        shadowOpacity: 0.04,
+        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 3 },
+    },
+    visualNavCardActive: {
+        backgroundColor: colors.atelierBlack,
+        borderColor: colors.champagneGold,
+        borderWidth: 1.5,
+    },
+    visualNavThumbWrap: {
+        width: '100%',
+        height: 68,
+        position: 'relative',
+        overflow: 'hidden',
+        backgroundColor: '#171411',
+    },
+    visualNavThumbImg: {
+        width: '100%',
+        height: '100%',
+    },
+    visualNavThumbScrim: {
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        backgroundColor: 'rgba(23, 20, 17, 0.36)',
+    },
+    visualNavActivePill: {
+        position: 'absolute',
+        left: 8,
+        bottom: 8,
+        backgroundColor: colors.champagneGold,
+        borderRadius: 4,
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+    },
+    visualNavActivePillText: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 1,
+        color: colors.atelierBlack,
+    },
+    visualNavTag: {
+        position: 'absolute',
+        left: 8,
+        bottom: 8,
+        backgroundColor: 'rgba(23, 20, 17, 0.82)',
+        borderRadius: 4,
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+    },
+    visualNavTagText: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 0.9,
+        color: colors.ivoryWarm,
+    },
+    visualNavGoldTag: {
+        position: 'absolute',
+        left: 8,
+        bottom: 8,
+        backgroundColor: colors.champagneGold,
+        borderRadius: 4,
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+    },
+    visualNavGoldTagText: {
+        fontSize: 9,
+        fontWeight: '700',
+        letterSpacing: 0.9,
+        color: colors.atelierBlack,
+    },
+    visualNavBody: {
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        gap: 2,
+    },
+    visualNavTitle: {
+        fontFamily: typography.serif,
+        fontSize: 14,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    visualNavTitleActive: {
+        fontFamily: typography.serif,
+        fontSize: 14,
+        fontWeight: '700',
+        color: colors.champagneGold,
+    },
+    visualNavSub: {
+        fontSize: 11,
+        color: colors.textSecondary,
+    },
+    visualNavSubActive: {
+        fontSize: 11,
+        color: '#D4C9BA',
+    },
+    // ZONA 2: Avatares fotográficos By Katherine Carroll y metadatos enriquecidos
+    userAvatarRich: {
+        width: 54,
+        height: 54,
+        borderRadius: 27,
+        borderWidth: 2,
+        borderColor: colors.champagneGold,
+        backgroundColor: colors.atelierBlack,
+        position: 'relative',
+        overflow: 'visible',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    userAvatarRichMain: {
+        borderColor: colors.champagneGold,
+        borderWidth: 2.5,
+    },
+    userAvatarPhoto: {
+        width: 50,
+        height: 50,
+        borderRadius: 25,
+    },
+    userAvatarBrandSeal: {
+        width: 50,
+        height: 50,
+        borderRadius: 25,
+        backgroundColor: colors.atelierBlack,
+        padding: 7,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    userAvatarBrandLogo: {
+        width: '100%',
+        height: '100%',
+    },
+    userAvatarBrandDot: {
+        position: 'absolute',
+        right: -2,
+        bottom: -2,
+        width: 18,
+        height: 18,
+        borderRadius: 9,
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    userAvatarBrandDotText: {
+        fontSize: 9,
+        color: colors.champagneGold,
+        fontWeight: '700',
+    },
+    syntheticTag: {
+        backgroundColor: '#F3ECE2',
+        borderRadius: 4,
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+    },
+    syntheticTagText: {
+        fontSize: 8,
+        fontWeight: '700',
+        letterSpacing: 0.7,
+        color: colors.textMuted,
+    },
+    userMetaChipsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 6,
+        marginTop: 10,
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: '#F0E9DE',
+    },
+    userMetaChip: {
+        backgroundColor: colors.ivoryWarm,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        borderRadius: 999,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+    },
+    userMetaChipText: {
+        fontSize: 11,
+        color: colors.textSecondary,
+    },
+    userMetaLinkChip: {
+        backgroundColor: '#F5EFE2',
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+    },
+    userMetaLinkText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: colors.atelierBlack,
     },
 });
