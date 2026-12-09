@@ -5,7 +5,7 @@
 // ==============================================================================
 
 import React from 'react';
-import { Image, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Platform, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { Client } from '../../../types/client';
 import { Creation } from '../../../types/creation';
 import { MeasuredPerson } from '../../../types/personGroup';
@@ -65,13 +65,82 @@ export const DossierOverviewTab: React.FC<DossierOverviewTabProps> = ({
     onOpenCreation,
     onOpenCad,
 }) => {
+    const { width: windowWidth } = useWindowDimensions();
+    const isTwoCol = windowWidth >= 860;
+
+    const journeySteps = [
+        {
+            num: '01',
+            label: 'Medidas',
+            done: sessionMetrics.total > 0,
+            sub: sessionMetrics.total > 0 ? `${sessionMetrics.total} sesión(es)` : 'Pendiente',
+            tab: 'sessions' as DossierTab,
+        },
+        {
+            num: '02',
+            label: 'Patronaje CAD',
+            done: patternStats.patternsCount > 0,
+            sub: patternStats.patternsCount > 0 ? `${patternStats.activePatternsCount} vigente(s)` : 'Sin patrones',
+            tab: 'patterns' as DossierTab,
+        },
+        {
+            num: '03',
+            label: 'Creaciones',
+            done: creations.length > 0,
+            sub: creations.length > 0 ? `${creations.length} prenda(s)` : 'Sin prendas',
+            tab: 'creations' as DossierTab,
+        },
+        {
+            num: '04',
+            label: 'Portal M09',
+            done: Boolean(client.email),
+            sub: client.email ? 'Gestionar acceso' : 'Sin correo',
+            tab: 'portal' as DossierTab,
+        },
+    ];
+
     return (
         <View style={styles.tabContentSection}>
             <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionHeaderTitle}>ARQUITECTURA RELACIONAL DE LA CLIENTA</Text>
-                <Text style={styles.sectionHeaderSubtitle}>
-                    Clienta → Sesiones de Medidas → Patrones CAD → Creaciones → Linaje Inmutable
-                </Text>
+                <View>
+                    <Text style={styles.sectionHeaderTitle}>Resumen Ejecutivo & Trazabilidad</Text>
+                    <Text style={styles.sectionHeaderSubtitle}>
+                        Ruta de Alta Costura: Medidas → Patronaje CAD → Creaciones → Portal Privado M09.
+                    </Text>
+                </View>
+            </View>
+
+            {/* Franja Visual del Ciclo M01 -> M09 */}
+            <View
+                style={[
+                    ovStyles.journeyGrid,
+                    Platform.OS === 'web' &&
+                        ({
+                            display: 'grid',
+                            gridTemplateColumns: isTwoCol
+                                ? 'repeat(4, minmax(0, 1fr))'
+                                : 'repeat(2, minmax(0, 1fr))',
+                            gap: 10,
+                        } as any),
+                ]}
+            >
+                {journeySteps.map((step) => (
+                    <TouchableOpacity
+                        key={step.num}
+                        style={[ovStyles.journeyCard, step.done && ovStyles.journeyCardDone]}
+                        onPress={() => onSelectTab(step.tab)}
+                        activeOpacity={0.85}
+                    >
+                        <View style={ovStyles.journeyTopRow}>
+                            <Text style={[ovStyles.journeyNum, step.done && ovStyles.journeyNumDone]}>
+                                {step.num}
+                            </Text>
+                            <View style={[ovStyles.journeyDot, step.done && ovStyles.journeyDotDone]} />
+                        </View>
+                        <Text style={ovStyles.journeyTitle}>{step.label}</Text>
+                        <Text style={ovStyles.journeySub}>{step.sub} →</Text>
+                    </TouchableOpacity>
+                ))}
             </View>
 
             {/* Resumen de Medidas / Resumen Institucional (H-01) */}
@@ -368,4 +437,61 @@ export const DossierOverviewTab: React.FC<DossierOverviewTabProps> = ({
         </View>
     );
 };
+
+const ovStyles = StyleSheet.create({
+    journeyGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginBottom: 6,
+    },
+    journeyCard: {
+        flex: 1,
+        minWidth: 145,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#E5DAC8',
+        paddingVertical: 12,
+        paddingHorizontal: 14,
+        gap: 4,
+    },
+    journeyCardDone: {
+        borderColor: '#C9A46C',
+        backgroundColor: '#FCF9F3',
+    },
+    journeyTopRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    journeyNum: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 1.2,
+        color: '#9A8E80',
+    },
+    journeyNumDone: {
+        color: '#8A6A4A',
+    },
+    journeyDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 999,
+        backgroundColor: '#DCD2C3',
+    },
+    journeyDotDone: {
+        backgroundColor: '#2E7D55',
+    },
+    journeyTitle: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    journeySub: {
+        fontSize: 11.5,
+        color: '#7A7066',
+        fontWeight: '600',
+    },
+});
 

@@ -1,15 +1,23 @@
 // ==============================================================================
-// COMPONENTE: CABECERA EDITORIAL Y SELECTOR DE PESTAÑAS DEL EXPEDIENTE
+// COMPONENTE: CABECERA EDITORIAL OBSIDIAN & GOLD Y SELECTOR DE 6 PESTAÑAS
 // Archivo: src/components/clients/dossier/DossierClientHeader.tsx
 // Atelier Digital · By Katherine Carroll
 // ==============================================================================
 
-import React from 'react';
-import { Image, Text, TouchableOpacity, View } from 'react-native';
-import { colors } from '../../../theme/colors';
+import React, { useMemo } from 'react';
+import {
+    Image,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
+    useWindowDimensions,
+} from 'react-native';
 import { Client } from '../../../types/client';
+import { typography } from '../../../theme/typography';
 import { getEditorialAvatarSource } from '../../../utils/clientAvatarHelper';
-import { styles } from './clientDossierStyles';
 
 export type DossierTab = 'overview' | 'sessions' | 'creations' | 'patterns' | 'persons_groups' | 'portal';
 
@@ -53,24 +61,48 @@ export const DossierClientHeader: React.FC<DossierClientHeaderProps> = ({
         }
     },
 }) => {
+    const { width: windowWidth } = useWindowDimensions();
+    const isDesktopOrLandscapeTablet = windowWidth >= 880;
+    const isMobile = windowWidth < 640;
+
+    // Convertir preferencias separadas por coma en chips editoriales limpios
+    const styleChips = useMemo(() => {
+        if (!client.style_preferences) return [];
+        return client.style_preferences
+            .split(/[,;•\n]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 8);
+    }, [client.style_preferences]);
+
+    const tabs: { id: DossierTab; label: string }[] = [
+        { id: 'overview', label: 'Resumen General' },
+        { id: 'sessions', label: `Sesiones de Medidas (${sessionsCount})` },
+        { id: 'creations', label: `Creaciones (${creationsCount})` },
+        { id: 'patterns', label: `Patrones (${patternGroupsCount})` },
+        { id: 'persons_groups', label: isInstitutional ? `Personas y Grupos (${personsCount})` : 'Personas y Grupos' },
+        { id: 'portal', label: 'Portal de Clienta' },
+    ];
+
     return (
         <>
-            {/* 1. Cabecera Editorial y Título de Trazabilidad */}
-            <View style={styles.dossierHeaderCard}>
-                <View style={styles.dossierSuperRow}>
-                    <View style={styles.dossierBadge}>
-                        <Text style={styles.dossierBadgeText}>MÓDULO 02 · PATRONAJE Y MEDIDAS</Text>
-                    </View>
+            {/* 1. HERO CARD OBSIDIAN & CHAMPAGNE GOLD */}
+            <View style={[heroStyles.heroCard, isMobile && heroStyles.heroCardMobile]}>
+                {/* Fila superior: insignia editorial + estado */}
+                <View style={heroStyles.topEyebrowRow}>
+                    <Text style={heroStyles.eyebrowText}>
+                        ✦ {isInstitutional ? 'EXPEDIENTE INSTITUCIONAL · ATELIER DE AUTOR' : 'EXPEDIENTE INTEGRAL · ALTA COSTURA'}
+                    </Text>
                     <View
                         style={[
-                            styles.clientStatusTag,
-                            client.status === 'archived' ? styles.statusArchived : styles.statusActive,
+                            heroStyles.statusPill,
+                            client.status === 'archived' ? heroStyles.statusPillArchived : heroStyles.statusPillActive,
                         ]}
                     >
                         <Text
                             style={[
-                                styles.clientStatusText,
-                                client.status === 'archived' ? styles.statusTextArchived : styles.statusTextActive,
+                                heroStyles.statusPillText,
+                                client.status === 'archived' ? heroStyles.statusTextArchived : heroStyles.statusTextActive,
                             ]}
                         >
                             {client.status === 'archived' ? 'ARCHIVADA' : 'CLIENTA ACTIVA'}
@@ -78,183 +110,360 @@ export const DossierClientHeader: React.FC<DossierClientHeaderProps> = ({
                     </View>
                 </View>
 
-                <View style={styles.clientIdentityRow}>
-                    <View style={styles.avatarMonogram}>
+                {/* Bloque de Identidad: Retrato circular enmarcado en oro + datos + chips de estilo */}
+                <View style={[heroStyles.identityRow, isMobile && heroStyles.identityRowMobile]}>
+                    <View style={heroStyles.portraitRing}>
                         <Image
                             source={
                                 client.photo_url
                                     ? { uri: client.photo_url }
                                     : getEditorialAvatarSource(client.id || client.full_name)
                             }
-                            style={styles.avatarImage}
+                            style={heroStyles.portraitImage}
                             resizeMode="cover"
                         />
                     </View>
-                    <View style={styles.identityTextWrap}>
-                        <Text style={styles.clientFullName}>{client.full_name}</Text>
-                        <View style={styles.contactDetailsRow}>
-                            {client.city ? <Text style={styles.contactItem}>📍 {client.city}</Text> : null}
-                            {client.phone ? <Text style={styles.contactItem}>📞 {client.phone}</Text> : null}
-                            {client.email ? <Text style={styles.contactItem}>✉️ {client.email}</Text> : null}
+
+                    <View style={heroStyles.identityInfoCol}>
+                        <Text style={heroStyles.clientName}>{client.full_name}</Text>
+
+                        <View style={heroStyles.metaRow}>
+                            {client.city ? <Text style={heroStyles.metaText}>{client.city}</Text> : null}
+                            {client.city && (client.phone || client.email) ? (
+                                <Text style={heroStyles.metaDot}>·</Text>
+                            ) : null}
+                            {client.phone ? <Text style={heroStyles.metaText}>{client.phone}</Text> : null}
+                            {client.phone && client.email ? <Text style={heroStyles.metaDot}>·</Text> : null}
+                            {client.email ? <Text style={heroStyles.metaText}>{client.email}</Text> : null}
+                            <Text style={heroStyles.metaDot}>·</Text>
+                            <Text style={heroStyles.metaText}>Registrada: {formatDate(client.created_at)}</Text>
                         </View>
-                        <Text style={styles.registrationDate}>
-                            Registrada en Atelier: {formatDate(client.created_at)}
-                        </Text>
+
+                        {styleChips.length > 0 && (
+                            <View style={heroStyles.styleChipsRow}>
+                                {styleChips.map((chip) => (
+                                    <View key={chip} style={heroStyles.styleChip}>
+                                        <Text style={heroStyles.styleChipText}>{chip}</Text>
+                                    </View>
+                                ))}
+                            </View>
+                        )}
+
+                        {client.internal_notes ? (
+                            <Text style={heroStyles.privateNoteInline} numberOfLines={2}>
+                                🔒 Nota privada: {client.internal_notes}
+                            </Text>
+                        ) : null}
                     </View>
                 </View>
 
-                {/* Preferencias de Estilo y Notas Confidenciales */}
-                {(client.style_preferences || client.internal_notes) && (
-                    <View style={styles.notesContainer}>
-                        {client.style_preferences ? (
-                            <View style={styles.noteItem}>
-                                <Text style={styles.noteLabel}>PREFERENCIAS DE ESTILO & SILUETA:</Text>
-                                <Text style={styles.noteValue}>{client.style_preferences}</Text>
-                            </View>
-                        ) : null}
-                        {client.internal_notes ? (
-                            <View style={styles.noteItem}>
-                                <Text style={styles.noteLabel}>NOTAS PRIVADAS CONFIDENCIALES:</Text>
-                                <Text style={styles.noteValue}>{client.internal_notes}</Text>
-                            </View>
-                        ) : null}
-                    </View>
-                )}
-
-                {/* RESUMEN DE LA CLIENTA / INSTITUCIÓN (Ontología Canónica) */}
-                <View style={styles.summarySectionBox}>
-                    <Text style={styles.summarySectionBoxTitle}>
-                        {isInstitutional ? 'RESUMEN DEL CLIENTE INSTITUCIONAL' : 'RESUMEN DE LA CLIENTA'}
-                    </Text>
-                    <View style={styles.summaryGrid}>
-                        <View style={styles.summaryGridItem}>
-                            <Text style={styles.summaryGridKey}>
-                                {isInstitutional ? 'INSTITUCIÓN:' : 'CLIENTA:'}
-                            </Text>
-                            <Text style={styles.summaryGridValBold}>{client.full_name}</Text>
-                        </View>
-                        {isInstitutional && (
-                            <>
-                                <View style={styles.summaryGridItem}>
-                                    <Text style={styles.summaryGridKey}>Personas registradas:</Text>
-                                    <Text style={styles.summaryGridValBold}>{personsCount}</Text>
-                                    <Text style={styles.summaryGridSubText}>Sujetos medidos</Text>
-                                </View>
-                                <View style={styles.summaryGridItem}>
-                                    <Text style={styles.summaryGridKey}>Jornadas grupales:</Text>
-                                    <Text style={styles.summaryGridValBold}>{campaignsCount}</Text>
-                                    <Text style={styles.summaryGridSubText}>Campañas</Text>
-                                </View>
-                            </>
-                        )}
-                        <View style={styles.summaryGridItem}>
-                            <Text style={styles.summaryGridKey}>
-                                {isInstitutional ? 'Sesiones totales:' : 'Sesiones de medidas:'}
-                            </Text>
-                            <Text style={styles.summaryGridValBold}>{sessionMetrics.total}</Text>
-                            {isInstitutional ? (
-                                <Text style={styles.summaryGridSubText}>
-                                    {sessionMetrics.completed} fin · {sessionMetrics.draft} borrador
-                                </Text>
-                            ) : (
-                                <Text style={styles.summaryGridSubText}>
-                                    {sessionMetrics.completed} finalizadas
-                                </Text>
-                            )}
-                        </View>
-                        <View style={styles.summaryGridItem}>
-                            <Text style={styles.summaryGridKey}>Creaciones:</Text>
-                            <Text style={styles.summaryGridVal}>{creationsCount}</Text>
-                        </View>
-                        <View style={styles.summaryGridItem}>
-                            <Text style={styles.summaryGridKey}>Patrones CAD:</Text>
-                            <Text style={styles.summaryGridValBold}>{patternStats.patternsCount}</Text>
-                            <Text style={styles.summaryGridSubText}>Patrón lógico</Text>
-                        </View>
-                        <View style={styles.summaryGridItem}>
-                            <Text style={styles.summaryGridKey}>Ejecuciones:</Text>
-                            <Text style={styles.summaryGridVal}>{patternStats.totalExecutionsCount}</Text>
-                            <Text style={styles.summaryGridSubText}>Registros técnicos</Text>
-                        </View>
-                        <View style={styles.summaryGridItem}>
-                            <Text style={styles.summaryGridKey}>Patrones vigentes:</Text>
-                            <Text style={[styles.summaryGridValBold, { color: colors.champagneGold }]}>
-                                {patternStats.activePatternsCount}
-                            </Text>
-                            <Text style={styles.summaryGridSubText}>Versión aprobada</Text>
-                        </View>
-                    </View>
-                    <View style={styles.summaryMicroLegend}>
-                        <Text style={styles.summaryMicroLegendText}>
-                            ℹ️ Las ejecuciones corresponden a cálculos y revisiones técnicas del patrón. No representan patrones independientes.
+                {/* Franja de 4 KPIs de vidrio oscuro Obsidian */}
+                <View
+                    style={[
+                        heroStyles.kpiGrid,
+                        Platform.OS === 'web' &&
+                            ({
+                                display: 'grid',
+                                gridTemplateColumns: isDesktopOrLandscapeTablet
+                                    ? 'repeat(4, minmax(0, 1fr))'
+                                    : 'repeat(2, minmax(0, 1fr))',
+                                gap: 12,
+                            } as any),
+                    ]}
+                >
+                    <TouchableOpacity
+                        style={heroStyles.kpiGlassBox}
+                        onPress={() => onTabChange('sessions')}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={heroStyles.kpiLabel}>SESIONES DE MEDIDAS</Text>
+                        <Text style={heroStyles.kpiValue}>{sessionMetrics.total}</Text>
+                        <Text style={heroStyles.kpiSub}>
+                            {sessionMetrics.completed > 0
+                                ? `${sessionMetrics.completed} finalizada${sessionMetrics.completed === 1 ? '' : 's'}`
+                                : `${sessionMetrics.draft} borrador${sessionMetrics.draft === 1 ? '' : 'es'}`}
                         </Text>
-                    </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={heroStyles.kpiGlassBox}
+                        onPress={() => onTabChange('creations')}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={heroStyles.kpiLabel}>CREACIONES</Text>
+                        <Text style={heroStyles.kpiValue}>{creationsCount}</Text>
+                        <Text style={heroStyles.kpiSub}>
+                            {creationsCount === 0 ? 'En atelier' : `${creationsCount} prenda${creationsCount === 1 ? '' : 's'} activa${creationsCount === 1 ? '' : 's'}`}
+                        </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={heroStyles.kpiGlassBox}
+                        onPress={() => onTabChange('patterns')}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={heroStyles.kpiLabel}>PATRONES VIGENTES</Text>
+                        <Text style={heroStyles.kpiValueGold}>{patternStats.activePatternsCount}</Text>
+                        <Text style={heroStyles.kpiSub}>
+                            {patternStats.patternsCount} CAD · {patternStats.totalExecutionsCount} ejecuciones
+                        </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={heroStyles.kpiGlassBox}
+                        onPress={() => onTabChange(isInstitutional ? 'persons_groups' : 'portal')}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={heroStyles.kpiLabel}>
+                            {isInstitutional ? 'SUJETOS MEDIDOS' : 'PORTAL M09'}
+                        </Text>
+                        <Text style={heroStyles.kpiValue}>
+                            {isInstitutional ? personsCount : client.email ? 'Listo' : 'Sin correo'}
+                        </Text>
+                        <Text style={heroStyles.kpiSub}>
+                            {isInstitutional
+                                ? `${campaignsCount} jornada${campaignsCount === 1 ? '' : 's'} grupal${campaignsCount === 1 ? '' : 'es'}`
+                                : client.email
+                                ? 'Gestionar invitación →'
+                                : 'Agrega correo en Ficha'}
+                        </Text>
+                    </TouchableOpacity>
                 </View>
             </View>
 
-            {/* 2. Selector de Pestañas del Expediente */}
-            <View style={styles.tabsRow}>
-                <TouchableOpacity
-                    style={[styles.tabButton, activeTab === 'overview' && styles.tabButtonActive]}
-                    onPress={() => onTabChange('overview')}
-                    activeOpacity={0.8}
+            {/* 2. BARRA MODERNA DE 6 PESTAÑAS (SCROLL HORIZONTAL EN TABLETA/MÓVIL) */}
+            <View style={heroStyles.tabsBarShell}>
+                <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={heroStyles.tabsBarInner}
                 >
-                    <Text style={[styles.tabButtonText, activeTab === 'overview' && styles.tabButtonTextActive]}>
-                        Resumen General
-                    </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={[styles.tabButton, activeTab === 'sessions' && styles.tabButtonActive]}
-                    onPress={() => onTabChange('sessions')}
-                    activeOpacity={0.8}
-                >
-                    <Text style={[styles.tabButtonText, activeTab === 'sessions' && styles.tabButtonTextActive]}>
-                        Sesiones de Medidas ({sessionsCount})
-                    </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={[styles.tabButton, activeTab === 'creations' && styles.tabButtonActive]}
-                    onPress={() => onTabChange('creations')}
-                    activeOpacity={0.8}
-                >
-                    <Text style={[styles.tabButtonText, activeTab === 'creations' && styles.tabButtonTextActive]}>
-                        Creaciones ({creationsCount})
-                    </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={[styles.tabButton, activeTab === 'patterns' && styles.tabButtonActive]}
-                    onPress={() => onTabChange('patterns')}
-                    activeOpacity={0.8}
-                >
-                    <Text style={[styles.tabButtonText, activeTab === 'patterns' && styles.tabButtonTextActive]}>
-                        Patrones ({patternGroupsCount})
-                    </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={[styles.tabButton, activeTab === 'persons_groups' && styles.tabButtonActive]}
-                    onPress={() => onTabChange('persons_groups')}
-                    activeOpacity={0.8}
-                >
-                    <Text style={[styles.tabButtonText, activeTab === 'persons_groups' && styles.tabButtonTextActive]}>
-                        Personas y Grupos
-                    </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={[styles.tabButton, activeTab === 'portal' && styles.tabButtonActive]}
-                    onPress={() => onTabChange('portal')}
-                    activeOpacity={0.8}
-                >
-                    <Text style={[styles.tabButtonText, activeTab === 'portal' && styles.tabButtonTextActive]}>
-                        Portal de Clienta
-                    </Text>
-                </TouchableOpacity>
+                    {tabs.map((tab) => {
+                        const isActive = activeTab === tab.id;
+                        return (
+                            <TouchableOpacity
+                                key={tab.id}
+                                style={[heroStyles.tabPill, isActive && heroStyles.tabPillActive]}
+                                onPress={() => onTabChange(tab.id)}
+                                activeOpacity={0.82}
+                            >
+                                <Text
+                                    style={[
+                                        heroStyles.tabPillText,
+                                        isActive && heroStyles.tabPillTextActive,
+                                    ]}
+                                >
+                                    {tab.label}
+                                </Text>
+                            </TouchableOpacity>
+                        );
+                    })}
+                </ScrollView>
             </View>
         </>
     );
 };
 
+const heroStyles = StyleSheet.create({
+    heroCard: {
+        backgroundColor: '#171411',
+        borderRadius: 18,
+        padding: 22,
+        marginBottom: 16,
+        borderWidth: 1,
+        borderColor: 'rgba(201, 164, 108, 0.42)',
+        gap: 18,
+        ...Platform.select({
+            web: { boxShadow: '0 14px 36px rgba(23, 20, 17, 0.16)' },
+            default: { elevation: 5 },
+        }),
+    },
+    heroCardMobile: {
+        padding: 16,
+    },
+    topEyebrowRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    eyebrowText: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 1.6,
+        color: '#DFBD83',
+    },
+    statusPill: {
+        paddingVertical: 4,
+        paddingHorizontal: 11,
+        borderRadius: 999,
+        borderWidth: 1,
+    },
+    statusPillActive: {
+        backgroundColor: 'rgba(52, 211, 153, 0.14)',
+        borderColor: 'rgba(52, 211, 153, 0.45)',
+    },
+    statusPillArchived: {
+        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+        borderColor: 'rgba(255, 255, 255, 0.2)',
+    },
+    statusPillText: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 0.9,
+    },
+    statusTextActive: {
+        color: '#6EE7B7',
+    },
+    statusTextArchived: {
+        color: '#C2B7AA',
+    },
+    identityRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 18,
+    },
+    identityRowMobile: {
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+        gap: 12,
+    },
+    portraitRing: {
+        width: 78,
+        height: 78,
+        borderRadius: 999,
+        padding: 3,
+        borderWidth: 1.5,
+        borderColor: '#DFBD83',
+        backgroundColor: '#241F1A',
+        overflow: 'hidden',
+    },
+    portraitImage: {
+        width: '100%',
+        height: '100%',
+        borderRadius: 999,
+    },
+    identityInfoCol: {
+        flex: 1,
+        gap: 7,
+    },
+    clientName: {
+        fontFamily: typography.serif,
+        fontSize: 28,
+        fontWeight: '700',
+        color: '#FAF7F2',
+        lineHeight: 33,
+    },
+    metaRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 7,
+    },
+    metaText: {
+        fontSize: 12.5,
+        color: '#C2B7AA',
+    },
+    metaDot: {
+        fontSize: 12.5,
+        color: '#7A6D5E',
+    },
+    styleChipsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 7,
+        marginTop: 2,
+    },
+    styleChip: {
+        backgroundColor: 'rgba(201, 164, 108, 0.13)',
+        borderWidth: 1,
+        borderColor: 'rgba(201, 164, 108, 0.34)',
+        borderRadius: 999,
+        paddingVertical: 4,
+        paddingHorizontal: 10,
+    },
+    styleChipText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#E8D5B5',
+    },
+    privateNoteInline: {
+        fontSize: 11.5,
+        color: '#A59889',
+        fontStyle: 'italic',
+        marginTop: 2,
+    },
+    kpiGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+    },
+    kpiGlassBox: {
+        flex: 1,
+        minWidth: 145,
+        backgroundColor: 'rgba(255, 255, 255, 0.04)',
+        borderWidth: 1,
+        borderColor: 'rgba(201, 164, 108, 0.2)',
+        borderRadius: 12,
+        paddingVertical: 13,
+        paddingHorizontal: 15,
+        gap: 3,
+    },
+    kpiLabel: {
+        fontSize: 9.5,
+        fontWeight: '800',
+        letterSpacing: 1.1,
+        color: '#A59889',
+    },
+    kpiValue: {
+        fontSize: 22,
+        fontWeight: '800',
+        color: '#FAF7F2',
+        marginTop: 2,
+    },
+    kpiValueGold: {
+        fontSize: 22,
+        fontWeight: '800',
+        color: '#DFBD83',
+        marginTop: 2,
+    },
+    kpiSub: {
+        fontSize: 11,
+        color: '#9A8E80',
+    },
+    tabsBarShell: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#E5DAC8',
+        marginBottom: 18,
+        ...Platform.select({
+            web: { boxShadow: '0 4px 12px rgba(23, 20, 17, 0.04)' },
+            default: { elevation: 1 },
+        }),
+    },
+    tabsBarInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 6,
+        gap: 6,
+    },
+    tabPill: {
+        paddingVertical: 9,
+        paddingHorizontal: 15,
+        borderRadius: 9,
+    },
+    tabPillActive: {
+        backgroundColor: '#171411',
+    },
+    tabPillText: {
+        fontSize: 12.5,
+        fontWeight: '600',
+        color: '#5C5248',
+    },
+    tabPillTextActive: {
+        color: '#FCF6BA',
+        fontWeight: '700',
+    },
+});
