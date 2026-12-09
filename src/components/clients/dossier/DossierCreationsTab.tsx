@@ -52,7 +52,7 @@ export const DossierCreationsTab: React.FC<DossierCreationsTabProps> = ({
     onCreationDeleted,
 }) => {
     const { role } = useAuth();
-    const isAdmin = role === 'admin';
+    const canDeleteUnstarted = role === 'admin' || role === 'designer';
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -547,7 +547,7 @@ export const DossierCreationsTab: React.FC<DossierCreationsTabProps> = ({
                                 ) : null}
 
                                 <View style={styles.cardItemFooter}>
-                                    {isAdmin && !activePattern && (c.status === 'draft' || c.status === 'active') && (
+                                    {canDeleteUnstarted && !activePattern && (c.status === 'draft' || c.status === 'active') && (
                                         confirmDeleteId === c.id ? (
                                             <View
                                                 style={{
