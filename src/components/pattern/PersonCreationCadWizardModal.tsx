@@ -35,6 +35,7 @@ import { createCreation } from '../../services/creationService';
 import { savePatternExecution, STANDARD_EASE_PROFILES } from '../../services/patternService';
 import { executePatternEngine, PATTERN_ENGINE_VERSION } from '../../engine/pattern/engine';
 import { GARMENT_IMAGES } from './GarmentSelectionGrid';
+import { AtelierFastMeasurementCaptureModal } from './AtelierFastMeasurementCaptureModal';
 import {
     BABY_EXCLUSION_MESSAGE,
     CAD_GARMENTS_CATALOG,
@@ -97,6 +98,7 @@ export const PersonCreationCadWizardModal: React.FC<PersonCreationCadWizardModal
     const [creationNotes, setCreationNotes] = useState<string>('');
     const [isGenerating, setIsGenerating] = useState<boolean>(false);
     const [generationError, setGenerationError] = useState<string | null>(null);
+    const [showCompleteMeasuresModal, setShowCompleteMeasuresModal] = useState<boolean>(false);
 
     // Resultado de éxito
     const [createdCreation, setCreatedCreation] = useState<Creation | null>(null);
@@ -185,7 +187,24 @@ export const PersonCreationCadWizardModal: React.FC<PersonCreationCadWizardModal
         setGenerationError(null);
 
         try {
-            // 1. Crear la Creación vinculada a client_id, person_id (o null si titular) y session_id
+            // 1. Ejecutar el Motor CAD Paramétrico determinístico ANTES de crear la ficha (evita creaciones huérfanas)
+            const easeProfile = STANDARD_EASE_PROFILES.find((e) => e.code === 'regular') || STANDARD_EASE_PROFILES[0];
+            const engineResult = executePatternEngine({
+                garmentType: diagnostic.prenda.baseGarmentType,
+                measurementsMm: diagnostic.resolvedMeasurementsMm,
+                ease: easeProfile,
+                designParameters: {
+                    seam_allowance_default_mm: 10,
+                    hem_allowance_mm: 35,
+                },
+            });
+
+            if (!engineResult.success) {
+                const firstErr = engineResult.validationResult.errors[0] || 'Error en el cálculo geométrico del motor CAD.';
+                throw new Error(firstErr);
+            }
+
+            // 2. Crear la Creación vinculada a client_id, person_id (o null si titular) y session_id
             const creationTitle = creationName.trim() || `${diagnostic.prenda.name} — ${subjectName}`;
             const { data: newCreation, error: creationErr } = await createCreation({
                 client_id: client.id,
@@ -203,24 +222,11 @@ export const PersonCreationCadWizardModal: React.FC<PersonCreationCadWizardModal
                 throw new Error(creationErr || 'No se pudo crear la ficha de Creación en el atelier.');
             }
 
-            // 2. Ejecutar el Motor CAD Paramétrico determinístico
-            const easeProfile = STANDARD_EASE_PROFILES.find((e) => e.code === 'regular') || STANDARD_EASE_PROFILES[0];
-            const engineResult = executePatternEngine({
-                garmentType: diagnostic.prenda.baseGarmentType,
-                measurementsMm: diagnostic.resolvedMeasurementsMm,
-                ease: easeProfile,
-                designParameters: {
-                    seam_allowance_default_mm: 10,
-                    hem_allowance_mm: 35,
-                },
-            });
-
-            if (!engineResult.success) {
-                const firstErr = engineResult.validationResult.errors[0] || 'Error en el cálculo geométrico del motor CAD.';
-                throw new Error(firstErr);
-            }
-
             // 3. Persistir la Ejecución Técnica del Patrón (Linaje: 1 patrón lógico con su primera ejecución)
+            const mergedSnapshot: Record<string, number> = {
+                ...diagnostic.resolvedMeasurementsMm,
+                ...(engineResult.resolvedMeasurementsMm || {}),
+            };
             const saveRes = await savePatternExecution({
                 clientId: client.id,
                 sessionId: currentSession.id,
@@ -228,7 +234,7 @@ export const PersonCreationCadWizardModal: React.FC<PersonCreationCadWizardModal
                 garmentType: diagnostic.prenda.baseGarmentType,
                 versionLabel: 'v1.0.0',
                 engineVersion: PATTERN_ENGINE_VERSION,
-                measurementSnapshot: diagnostic.resolvedMeasurementsMm,
+                measurementSnapshot: mergedSnapshot,
                 easeProfileSnapshot: easeProfile,
                 designParameters: { seam_allowance_default_mm: 10, hem_allowance_mm: 35 },
                 geometryResult: engineResult.geometryResult,
@@ -256,7 +262,8 @@ export const PersonCreationCadWizardModal: React.FC<PersonCreationCadWizardModal
     };
 
     return (
-        <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+        <>
+        <Modal visible={visible && !showCompleteMeasuresModal} transparent animationType="fade" onRequestClose={onClose}>
             <View style={styles.modalOverlay}>
                 <View style={styles.modalCard}>
                     {/* ENCABEZADO EDITORIAL */}
@@ -556,7 +563,7 @@ export const PersonCreationCadWizardModal: React.FC<PersonCreationCadWizardModal
                                                         ⚠️ MEDIDAS FALTANTES OBLIGATORIAS ({diagnostic.medidasFaltantes.length}):
                                                     </Text>
                                                     <Text style={styles.missingDesc}>
-                                                        El motor CAD requiere estas cotas anatómicas exactas para trazar las pinzas y costadillos sin generar deformaciones geométricas:
+                                                        El motor CAD y la validación técnica exigen estas medidas corporales registradas en la sesión para trazar el patrón sin deformaciones:
                                                     </Text>
                                                     <View style={styles.measuresTagsWrap}>
                                                         {diagnostic.medidasFaltantes.map((m) => (
@@ -564,6 +571,28 @@ export const PersonCreationCadWizardModal: React.FC<PersonCreationCadWizardModal
                                                                 <Text style={styles.measureTagMissingText}>✕ {m.name}</Text>
                                                             </View>
                                                         ))}
+                                                    </View>
+                                                    <View style={styles.missingActionRow}>
+                                                        <Text style={styles.missingActionHint}>
+                                                            {currentSession?.status === 'draft'
+                                                                ? 'Tu sesión está en borrador: completa las cotas faltantes y vuelve aquí automáticamente.'
+                                                                : currentSession
+                                                                ? `La sesión v${currentSession.version_number} es inmutable: crearemos v${currentSession.version_number + 1} precargada con tus medidas para agregar solo las faltantes.`
+                                                                : 'Registra las medidas del sujeto para habilitar el cálculo CAD.'}
+                                                        </Text>
+                                                        <TouchableOpacity
+                                                            style={styles.completeMeasuresBtn}
+                                                            onPress={() => setShowCompleteMeasuresModal(true)}
+                                                            activeOpacity={0.85}
+                                                        >
+                                                            <Text style={styles.completeMeasuresBtnText}>
+                                                                {currentSession?.status === 'draft'
+                                                                    ? '📐 Reanudar Borrador y Completar'
+                                                                    : currentSession
+                                                                    ? `📐 Completar medidas (Crear v${currentSession.version_number + 1})`
+                                                                    : '📐 Capturar Medidas Ahora'}
+                                                            </Text>
+                                                        </TouchableOpacity>
                                                     </View>
                                                 </View>
                                             )}
@@ -667,6 +696,40 @@ export const PersonCreationCadWizardModal: React.FC<PersonCreationCadWizardModal
                 </View>
             </View>
         </Modal>
+
+        {/* MODAL DIRECTO PARA COMPLETAR MEDIDAS FALTANTES SIN SALIR DEL ASISTENTE */}
+        <AtelierFastMeasurementCaptureModal
+            visible={visible && showCompleteMeasuresModal}
+            client={client}
+            person={person}
+            existingDraftSession={currentSession?.status === 'draft' ? currentSession : null}
+            prefillFromSession={currentSession && currentSession.status !== 'draft' ? currentSession : null}
+            focusMeasureCode={diagnostic.medidasFaltantes[0]?.code || null}
+            highlightMissingCodes={diagnostic.medidasFaltantes.map((m) => m.code)}
+            onClose={() => setShowCompleteMeasuresModal(false)}
+            onProceedToCad={() => setShowCompleteMeasuresModal(false)}
+            onSessionSaved={async (savedSession) => {
+                setShowCompleteMeasuresModal(false);
+                setGenerationError(null);
+                setAvailableSessions((prev) => {
+                    const filtered = prev.filter((s) => s.id !== savedSession.id);
+                    return [savedSession, ...filtered];
+                });
+                setSelectedSessionId(savedSession.id);
+                try {
+                    const allSessions = await fetchClientMeasurementSessions(client.id, true);
+                    const subjectSessions = person
+                        ? allSessions.filter((s) => s.person_id === person.id)
+                        : allSessions.filter((s) => !s.person_id);
+                    if (subjectSessions.length > 0) {
+                        setAvailableSessions(subjectSessions);
+                    }
+                } catch {
+                    // Conservamos la sesión recién guardada en estado local
+                }
+            }}
+        />
+        </>
     );
 };
 
@@ -710,13 +773,16 @@ const styles = StyleSheet.create({
     modalTitle: {
         fontFamily: typography.serif,
         fontSize: 20,
+        lineHeight: 28,
         fontWeight: '700',
         color: colors.atelierBlack,
+        marginBottom: 4,
     },
     modalSubtitle: {
         fontSize: 12,
+        lineHeight: 18,
         color: '#666',
-        marginTop: 4,
+        marginTop: 2,
     },
     boldText: {
         fontWeight: '700',
@@ -1113,6 +1179,38 @@ const styles = StyleSheet.create({
         fontSize: 11,
         color: '#B91C1C',
         fontWeight: '600',
+    },
+    missingActionRow: {
+        marginTop: 12,
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: '#FECACA',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    missingActionHint: {
+        flex: 1,
+        minWidth: 220,
+        fontSize: 11,
+        lineHeight: 16,
+        color: '#7F1D1D',
+    },
+    completeMeasuresBtn: {
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+        borderRadius: 6,
+        alignItems: 'center',
+    },
+    completeMeasuresBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#F5E7CE',
     },
     formBox: {
         backgroundColor: '#FFFFFF',

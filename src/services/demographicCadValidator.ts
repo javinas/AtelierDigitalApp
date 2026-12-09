@@ -611,14 +611,23 @@ export function prepareCadGenerationDiagnostic(params: {
         }
     }
 
-    const requiredCodes = pkg?.required || [];
+    // Requisitos obligatorios alineados con public.pattern_templates (verificación independiente en BD)
+    const DB_EXTRA_REQUIRED_BY_GARMENT: Partial<Record<GarmentType, string[]>> = {
+        bodice: ['ancho_pecho', 'ancho_hombros', 'profundidad_sisa'],
+        dress: ['profundidad_cintura_cadera'],
+        skirt: ['profundidad_cintura_cadera'],
+    };
+    const requiredCodes = Array.from(
+        new Set([...(pkg?.required || []), ...(DB_EXTRA_REQUIRED_BY_GARMENT[baseGarmentType] || [])])
+    );
     const validMeasures: { code: string; name: string; valueMm: number; source: string }[] = [];
     const missingMeasures: { code: string; name: string }[] = [];
     const resolvedMeasurementsMm: Record<string, number> = { ...measurementsMm };
 
     for (const code of requiredCodes) {
         const val = measurementsMm[code];
-        const name = MEASUREMENT_MAP[code]?.name || code;
+        const catalogMeta = MEASUREMENT_MAP[code];
+        const name = catalogMeta?.name || code;
 
         if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
             validMeasures.push({
@@ -630,18 +639,22 @@ export function prepareCadGenerationDiagnostic(params: {
             continue;
         }
 
-        // Probar si tiene fallback calculable en el paquete de la prenda
-        const fallback = pkg?.calculableFallbacks?.[code];
-        const calcVal = fallback ? fallback.calculate(measurementsMm) : null;
-        if (typeof calcVal === 'number' && Number.isFinite(calcVal) && calcVal > 0) {
-            resolvedMeasurementsMm[code] = calcVal;
-            validMeasures.push({
-                code,
-                name,
-                valueMm: calcVal,
-                source: 'calculated',
-            });
-            continue;
+        // El trigger independiente de BD exige persistencia real en measurement_values
+        // para toda medida corporal (scope === 'body'); solo medidas de diseño admiten fallback calculado.
+        const isBodyMeasure = !catalogMeta || catalogMeta.scope === 'body';
+        if (!isBodyMeasure) {
+            const fallback = pkg?.calculableFallbacks?.[code];
+            const calcVal = fallback ? fallback.calculate(measurementsMm) : null;
+            if (typeof calcVal === 'number' && Number.isFinite(calcVal) && calcVal > 0) {
+                resolvedMeasurementsMm[code] = calcVal;
+                validMeasures.push({
+                    code,
+                    name,
+                    valueMm: calcVal,
+                    source: 'calculated',
+                });
+                continue;
+            }
         }
 
         missingMeasures.push({ code, name });
