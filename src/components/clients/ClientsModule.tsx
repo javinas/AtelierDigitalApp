@@ -14,10 +14,11 @@
 // 6. Acceso directo al Expediente Integral de Alta Costura (ClientDossierView).
 // ==============================================================================
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Image,
+    Linking,
     Modal,
     Platform,
     ScrollView,
@@ -31,7 +32,6 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../context/AuthContext';
-import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { FormInput } from '../FormInput';
 import { FormButton } from '../FormButton';
@@ -51,9 +51,22 @@ import {
 } from '../../services/clientService';
 import {
     CLIENTS_EMPTY_STATE_IMAGE,
-    getClientInitials,
     getEditorialAvatarSource,
 } from '../../utils/clientAvatarHelper';
+import {
+    CLIENT_COUNTRY_CATALOG,
+    COUTURE_STYLE_CHIPS,
+    OTHER_CITY_SENTINEL,
+    OTHER_COUNTRY_CODE,
+    buildClientWhatsAppUrl,
+    composeStoredLocation,
+    composeStoredPhone,
+    formatLocalPhoneDigits,
+    getCountryByCode,
+    isTestOrDemoClientRecord,
+    parseStoredLocation,
+    parseStoredPhone,
+} from '../../data/clientDirectoryCatalog';
 
 interface ClientsModuleProps {
     onBack: () => void;
@@ -92,6 +105,7 @@ export function ClientsModule({
     const [loading, setLoading] = useState<boolean>(true);
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [statusFilter, setStatusFilter] = useState<ClientStatus | 'all'>('all');
+    const [hideTestClients, setHideTestClients] = useState<boolean>(true);
 
     // Estados de notificaciones
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -105,8 +119,16 @@ export function ClientsModule({
     // Campos del formulario
     const [fullName, setFullName] = useState<string>('');
     const [email, setEmail] = useState<string>('');
-    const [phone, setPhone] = useState<string>('');
-    const [city, setCity] = useState<string>('');
+    const [phoneDialCode, setPhoneDialCode] = useState<string>('+57');
+    const [phoneCountryCode, setPhoneCountryCode] = useState<string>('CO');
+    const [phoneLocal, setPhoneLocal] = useState<string>('');
+    const [customDialCode, setCustomDialCode] = useState<string>('+');
+    const [countryCode, setCountryCode] = useState<string>('CO');
+    const [customCountry, setCustomCountry] = useState<string>('');
+    const [citySelection, setCitySelection] = useState<string>('Barranquilla');
+    const [customCity, setCustomCity] = useState<string>('');
+    const [activePicker, setActivePicker] = useState<'dial' | 'country' | 'city' | null>(null);
+    const [pickerSearch, setPickerSearch] = useState<string>('');
     const [stylePreferences, setStylePreferences] = useState<string>('');
     const [internalNotes, setInternalNotes] = useState<string>('');
     const [photoUrl, setPhotoUrl] = useState<string | null>(null);
@@ -127,11 +149,7 @@ export function ClientsModule({
     }>({ visible: false, type: 'archive', client: null });
     const [confirmActionLoading, setConfirmActionLoading] = useState<boolean>(false);
 
-    useEffect(() => {
-        loadClients();
-    }, [statusFilter]);
-
-    const loadClients = async () => {
+    const loadClients = useCallback(async () => {
         setLoading(true);
         setErrorMessage(null);
         const res = await fetchClients(statusFilter);
@@ -147,13 +165,36 @@ export function ClientsModule({
             }
         }
         setLoading(false);
-    };
+    }, [statusFilter, initialDossierClientId]);
+
+    useEffect(() => {
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled) {
+                void loadClients();
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [loadClients]);
+
+    // Conteo de registros de prueba/demostración
+    const testDemoCount = useMemo(
+        () => clients.filter((c) => isTestOrDemoClientRecord(c)).length,
+        [clients]
+    );
+
+    const visibleBaseClients = useMemo(
+        () => (hideTestClients ? clients.filter((c) => !isTestOrDemoClientRecord(c)) : clients),
+        [clients, hideTestClients]
+    );
 
     // Filtrado reactivo por texto de búsqueda
     const filteredClients = useMemo(() => {
-        if (!searchQuery.trim()) return clients;
+        if (!searchQuery.trim()) return visibleBaseClients;
         const term = searchQuery.toLowerCase().trim();
-        return clients.filter((c) => {
+        return visibleBaseClients.filter((c) => {
             const nameMatch = c.full_name?.toLowerCase().includes(term);
             const emailMatch = c.email?.toLowerCase().includes(term);
             const phoneMatch = c.phone?.toLowerCase().includes(term);
@@ -161,15 +202,120 @@ export function ClientsModule({
             const styleMatch = c.style_preferences?.toLowerCase().includes(term);
             return nameMatch || emailMatch || phoneMatch || cityMatch || styleMatch;
         });
-    }, [clients, searchQuery]);
+    }, [visibleBaseClients, searchQuery]);
 
     // Contadores para pestañas
     const counts = useMemo(() => {
-        const total = clients.length;
-        const active = clients.filter((c) => c.status === 'active').length;
-        const archived = clients.filter((c) => c.status === 'archived').length;
+        const total = visibleBaseClients.length;
+        const active = visibleBaseClients.filter((c) => c.status === 'active').length;
+        const archived = visibleBaseClients.filter((c) => c.status === 'archived').length;
         return { total, active, archived };
-    }, [clients]);
+    }, [visibleBaseClients]);
+
+    // País y teléfono activos en el formulario
+    const selectedCountryObj = useMemo(() => getCountryByCode(countryCode), [countryCode]);
+    const selectedPhoneCountryObj = useMemo(
+        () => getCountryByCode(phoneCountryCode),
+        [phoneCountryCode]
+    );
+    const effectiveDialCode =
+        phoneCountryCode === OTHER_COUNTRY_CODE ? customDialCode : phoneDialCode;
+    const composedPhonePreview = useMemo(
+        () => composeStoredPhone(effectiveDialCode, phoneLocal),
+        [effectiveDialCode, phoneLocal]
+    );
+    const phoneDigitsCount = useMemo(() => phoneLocal.replace(/\D/g, '').length, [phoneLocal]);
+    const isPhoneLengthValid = useMemo(() => {
+        if (phoneDigitsCount === 0) return true;
+        if (selectedPhoneCountryObj) {
+            return (
+                phoneDigitsCount >= selectedPhoneCountryObj.minDigits &&
+                phoneDigitsCount <= selectedPhoneCountryObj.maxDigits
+            );
+        }
+        return phoneDigitsCount >= 7 && phoneDigitsCount <= 12;
+    }, [phoneDigitsCount, selectedPhoneCountryObj]);
+
+    // Validación en vivo de correo + detección de duplicado en directorio
+    const trimmedEmail = email.trim().toLowerCase();
+    const isEmailSyntaxValid =
+        !trimmedEmail || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
+    const duplicateEmailClient = useMemo(() => {
+        if (!trimmedEmail || !isEmailSyntaxValid) return null;
+        return (
+            clients.find(
+                (c) =>
+                    c.id !== selectedClientId &&
+                    (c.email || '').trim().toLowerCase() === trimmedEmail
+            ) || null
+        );
+    }, [clients, selectedClientId, trimmedEmail, isEmailSyntaxValid]);
+
+    // Listas filtradas para selectores desplegables
+    const filteredCountryOptions = useMemo(() => {
+        const q = pickerSearch.trim().toLowerCase();
+        if (!q) return CLIENT_COUNTRY_CATALOG;
+        return CLIENT_COUNTRY_CATALOG.filter(
+            (c) =>
+                c.name.toLowerCase().includes(q) ||
+                c.dialCode.includes(q) ||
+                c.code.toLowerCase().includes(q)
+        );
+    }, [pickerSearch]);
+
+    const filteredCityOptions = useMemo(() => {
+        const list = selectedCountryObj?.cities || [];
+        const q = pickerSearch.trim().toLowerCase();
+        if (!q) return list;
+        return list.filter((cityName) => cityName.toLowerCase().includes(q));
+    }, [selectedCountryObj, pickerSearch]);
+
+    const handleToggleStyleChip = (chip: string) => {
+        const currentTokens = stylePreferences
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+        const existsIdx = currentTokens.findIndex(
+            (t) => t.toLowerCase() === chip.toLowerCase()
+        );
+        if (existsIdx >= 0) {
+            currentTokens.splice(existsIdx, 1);
+            setStylePreferences(currentTokens.join(', '));
+        } else {
+            currentTokens.push(chip);
+            setStylePreferences(currentTokens.join(', '));
+        }
+    };
+
+    const handleSelectCountry = (nextCode: string) => {
+        setCountryCode(nextCode);
+        setActivePicker(null);
+        setPickerSearch('');
+        if (nextCode === OTHER_COUNTRY_CODE) {
+            setCitySelection(OTHER_CITY_SENTINEL);
+            return;
+        }
+        const country = getCountryByCode(nextCode);
+        if (country) {
+            setCitySelection(country.cities[0] || OTHER_CITY_SENTINEL);
+            setCustomCity('');
+            // Si el teléfono todavía está vacío, sincronizar automáticamente el indicativo
+            if (!phoneLocal.trim()) {
+                setPhoneCountryCode(country.code);
+                setPhoneDialCode(country.dialCode);
+            }
+        }
+    };
+
+    const handleOpenWhatsApp = (client: Client) => {
+        const url = buildClientWhatsAppUrl(client.phone, client.full_name);
+        if (!url) return;
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            window.open(url, '_blank', 'noopener,noreferrer');
+        } else {
+            void Linking.openURL(url);
+        }
+    };
 
     // Apertura del formulario para crear cliente
     const handleOpenCreate = () => {
@@ -177,8 +323,16 @@ export function ClientsModule({
         setSelectedClientId(null);
         setFullName('');
         setEmail('');
-        setPhone('');
-        setCity('');
+        setPhoneCountryCode('CO');
+        setPhoneDialCode('+57');
+        setCustomDialCode('+');
+        setPhoneLocal('');
+        setCountryCode('CO');
+        setCustomCountry('');
+        setCitySelection('Barranquilla');
+        setCustomCity('');
+        setActivePicker(null);
+        setPickerSearch('');
         setStylePreferences('');
         setInternalNotes('');
         setPhotoUrl(null);
@@ -195,8 +349,23 @@ export function ClientsModule({
         setSelectedClientId(client.id);
         setFullName(client.full_name || '');
         setEmail(client.email || '');
-        setPhone(client.phone || '');
-        setCity(client.city || '');
+
+        const parsedPhone = parseStoredPhone(client.phone);
+        setPhoneCountryCode(parsedPhone.countryCode);
+        setPhoneDialCode(parsedPhone.dialCode);
+        setCustomDialCode(
+            parsedPhone.countryCode === OTHER_COUNTRY_CODE ? parsedPhone.dialCode : '+'
+        );
+        setPhoneLocal(parsedPhone.localNumber);
+
+        const parsedLoc = parseStoredLocation(client.city);
+        setCountryCode(parsedLoc.countryCode);
+        setCitySelection(parsedLoc.citySelection);
+        setCustomCountry(parsedLoc.customCountry);
+        setCustomCity(parsedLoc.customCity);
+        setActivePicker(null);
+        setPickerSearch('');
+
         setStylePreferences(client.style_preferences || '');
         setInternalNotes(client.internal_notes || '');
         setPhotoUrl(client.photo_url || null);
@@ -304,7 +473,7 @@ export function ClientsModule({
                 setPhotoUrl(null);
                 setPhotoStatusMessage(null);
             }
-        } catch (err: any) {
+        } catch {
             setErrorMessage('No fue posible eliminar la fotografía.');
         }
     };
@@ -313,13 +482,30 @@ export function ClientsModule({
         setErrorMessage(null);
         setSuccessMessage(null);
 
+        if (phoneDigitsCount > 0 && !isPhoneLengthValid) {
+            const msg = selectedPhoneCountryObj
+                ? `El número para ${selectedPhoneCountryObj.name} (${selectedPhoneCountryObj.dialCode}) debe tener entre ${selectedPhoneCountryObj.minDigits} y ${selectedPhoneCountryObj.maxDigits} dígitos.`
+                : 'Ingresa un número telefónico válido (entre 7 y 12 dígitos).';
+            setFieldErrors((prev) => ({ ...prev, phone: msg }));
+            setErrorMessage(msg);
+            return;
+        }
+
+        const formattedPhone = composeStoredPhone(effectiveDialCode, phoneLocal);
+        const formattedCity = composeStoredLocation({
+            countryCode,
+            citySelection,
+            customCountry,
+            customCity,
+        });
+
         const clientData = {
             full_name: fullName,
-            email: email.trim() ? email : null,
-            phone: phone.trim() ? phone : null,
-            city: city.trim() ? city : null,
-            style_preferences: stylePreferences.trim() ? stylePreferences : null,
-            internal_notes: internalNotes.trim() ? internalNotes : null,
+            email: email.trim() ? email.trim() : null,
+            phone: formattedPhone ? formattedPhone : null,
+            city: formattedCity ? formattedCity : null,
+            style_preferences: stylePreferences.trim() ? stylePreferences.trim() : null,
+            internal_notes: internalNotes.trim() ? internalNotes.trim() : null,
             photo_url: photoUrl,
         };
 
@@ -589,6 +775,26 @@ export function ClientsModule({
                             </TouchableOpacity>
                         );
                     })}
+
+                    {testDemoCount > 0 && (
+                        <TouchableOpacity
+                            onPress={() => setHideTestClients((v) => !v)}
+                            style={[
+                                styles.filterPill,
+                                hideTestClients && styles.filterPillGoldActive,
+                            ]}
+                            activeOpacity={0.8}
+                        >
+                            <Text
+                                style={[
+                                    styles.filterPillText,
+                                    hideTestClients && styles.filterPillGoldActiveText,
+                                ]}
+                            >
+                                {hideTestClients ? '✓ ' : ''}OCULTAR PRUEBAS/DEMO ({testDemoCount})
+                            </Text>
+                        </TouchableOpacity>
+                    )}
                 </View>
             </View>
 
@@ -615,17 +821,32 @@ export function ClientsModule({
                         <Text style={styles.emptySubtitle}>
                             {searchQuery
                                 ? 'Intenta con otro término de búsqueda o limpia los filtros activos.'
+                                : hideTestClients && testDemoCount > 0
+                                ? `Hay ${testDemoCount} ficha(s) de prueba/demo ocultas por higiene. Registra una clienta real o muéstralas con un clic.`
                                 : 'Registra tu primera clienta para comenzar a construir su expediente de Alta Costura, registrar sus medidas anatómicas y modelar sus patrones.'}
                         </Text>
-                        {!searchQuery && (
-                            <TouchableOpacity
-                                onPress={handleOpenCreate}
-                                style={styles.emptyActionButton}
-                                activeOpacity={0.85}
-                            >
-                                <Text style={styles.emptyActionButtonText}>+ Nueva Clienta</Text>
-                            </TouchableOpacity>
-                        )}
+                        <View style={styles.emptyActionsRow}>
+                            {!searchQuery && (
+                                <TouchableOpacity
+                                    onPress={handleOpenCreate}
+                                    style={styles.emptyActionButton}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={styles.emptyActionButtonText}>+ Nueva Clienta</Text>
+                                </TouchableOpacity>
+                            )}
+                            {hideTestClients && testDemoCount > 0 && (
+                                <TouchableOpacity
+                                    onPress={() => setHideTestClients(false)}
+                                    style={styles.emptySecondaryButton}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={styles.emptySecondaryButtonText}>
+                                        Mostrar pruebas/demo ({testDemoCount})
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+                        </View>
                     </View>
                 </View>
             ) : (
@@ -635,7 +856,6 @@ export function ClientsModule({
                         const imageSource = client.photo_url
                             ? { uri: client.photo_url }
                             : getEditorialAvatarSource(client.id || client.full_name);
-                        const initials = getClientInitials(client.full_name);
 
                         return (
                             <View
@@ -719,7 +939,7 @@ export function ClientsModule({
                                     <View style={styles.stylePreferencesBox}>
                                         <Text style={styles.sectionEyebrow}>ESTILO & SILUETA</Text>
                                         <Text style={styles.stylePreferencesText} numberOfLines={3}>
-                                            "{client.style_preferences}"
+                                            «{client.style_preferences}»
                                         </Text>
                                     </View>
                                 ) : (
@@ -753,13 +973,26 @@ export function ClientsModule({
 
                                 {/* 5. ACCIONES SECUNDARIAS */}
                                 <View style={styles.secondaryActionsRow}>
-                                    <TouchableOpacity
-                                        onPress={() => handleOpenEdit(client)}
-                                        style={styles.viewDetailButton}
-                                        activeOpacity={0.8}
-                                    >
-                                        <Text style={styles.viewDetailButtonText}>Ver Ficha & Editar</Text>
-                                    </TouchableOpacity>
+                                    <View style={styles.leftSecondaryButtons}>
+                                        <TouchableOpacity
+                                            onPress={() => handleOpenEdit(client)}
+                                            style={styles.viewDetailButton}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={styles.viewDetailButtonText}>Ver Ficha & Editar</Text>
+                                        </TouchableOpacity>
+
+                                        {buildClientWhatsAppUrl(client.phone, client.full_name) ? (
+                                            <TouchableOpacity
+                                                onPress={() => handleOpenWhatsApp(client)}
+                                                style={styles.whatsAppQuickBtn}
+                                                activeOpacity={0.8}
+                                                accessibilityLabel={`Escribir por WhatsApp a ${client.full_name}`}
+                                            >
+                                                <Text style={styles.whatsAppQuickBtnText}>💬 WhatsApp</Text>
+                                            </TouchableOpacity>
+                                        ) : null}
+                                    </View>
 
                                     <View style={styles.rightSecondaryButtons}>
                                         <TouchableOpacity
@@ -798,28 +1031,36 @@ export function ClientsModule({
             >
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalCard}>
-                        {/* Cabecera del modal */}
-                        <View style={styles.modalHeader}>
-                            <View>
-                                <Text style={styles.modalEyebrow}>
-                                    {modalMode === 'create' ? 'NUEVO REGISTRO' : 'EXPEDIENTE PERSONAL'}
+                        {/* CABECERA EDITORIAL OBSIDIAN & CHAMPAGNE GOLD */}
+                        <View style={styles.modalHeaderObsidian}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.modalEyebrowObsidian}>
+                                    ✦ {modalMode === 'create' ? 'NUEVO REGISTRO · MÓDULO 01' : 'EXPEDIENTE PERSONAL · MÓDULO 01'}
                                 </Text>
-                                <Text style={styles.modalTitle}>
+                                <Text style={styles.modalTitleObsidian}>
                                     {modalMode === 'create' ? 'Registrar Nueva Clienta' : 'Editar Ficha de la Clienta'}
+                                </Text>
+                                <Text style={styles.modalSubtitleObsidian}>
+                                    Identidad, contacto internacional (E.164), ubicación y perfil de alta costura.
                                 </Text>
                             </View>
                             <TouchableOpacity
                                 onPress={() => setIsModalOpen(false)}
-                                style={styles.closeModalButton}
+                                style={styles.closeModalButtonObsidian}
+                                accessibilityLabel="Cerrar formulario"
                             >
-                                <Text style={styles.closeModalText}>✕</Text>
+                                <Text style={styles.closeModalTextObsidian}>✕</Text>
                             </TouchableOpacity>
                         </View>
 
-                        <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
-                            {/* SECCIÓN DE FOTOGRAFÍA DE ALTA COSTURA */}
+                        <ScrollView
+                            style={styles.modalScroll}
+                            contentContainerStyle={styles.modalScrollBody}
+                            showsVerticalScrollIndicator={false}
+                        >
+                            {/* BLOQUE 1: FOTOGRAFÍA & IDENTIDAD */}
                             <View style={styles.photoUploadSection}>
-                                <Text style={styles.photoSectionLabel}>FOTOGRAFÍA DE LA CLIENTA</Text>
+                                <Text style={styles.photoSectionLabel}>1 · FOTOGRAFÍA & IDENTIDAD DE LA CLIENTA</Text>
                                 <View style={styles.photoUploadRow}>
                                     <View style={styles.photoUploadPreviewWrapper}>
                                         <Image
@@ -864,7 +1105,7 @@ export function ClientsModule({
                                         )}
 
                                         <Text style={styles.photoFormatHint}>
-                                            Formatos JPG, PNG o WebP (máx. 5 MB). Si no se proporciona foto, se asignará un avatar editorial realista.
+                                            JPG, PNG o WebP (máx. 5 MB). Si no subes foto, se asigna un avatar editorial By Katherine Carroll.
                                         </Text>
 
                                         {isUploadingPhoto && (
@@ -883,9 +1124,6 @@ export function ClientsModule({
                                 </View>
                             </View>
 
-                            <View style={styles.modalDivider} />
-
-                            {/* CAMPOS DE IDENTIDAD Y CONTACTO */}
                             <FormInput
                                 label="Nombre completo de la clienta *"
                                 placeholder="ej. Valentina Restrepo Henao"
@@ -898,50 +1136,402 @@ export function ClientsModule({
                                 editable={!saving}
                             />
 
-                            <FormInput
-                                label="Correo electrónico (opcional)"
-                                placeholder="ej. valentina.restrepo@atelier.com"
-                                value={email}
-                                onChangeText={(t) => {
-                                    setEmail(t);
-                                    if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: '' }));
-                                }}
-                                error={fieldErrors.email}
-                                keyboardType="email-address"
-                                autoCapitalize="none"
-                                editable={!saving}
-                            />
+                            {/* BLOQUE 2: CONTACTO INTERNACIONAL & UBICACIÓN (2 COLUMNAS EN DESKTOP) */}
+                            <View style={styles.formSectionHeader}>
+                                <Text style={styles.formSectionEyebrow}>2 · CONTACTO INTERNACIONAL & UBICACIÓN</Text>
+                            </View>
 
-                            <FormInput
-                                label="Teléfono de contacto (opcional)"
-                                placeholder="ej. +57 310 987 6543"
-                                value={phone}
-                                onChangeText={(t) => {
-                                    setPhone(t);
-                                    if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: '' }));
-                                }}
-                                error={fieldErrors.phone}
-                                keyboardType="phone-pad"
-                                editable={!saving}
-                            />
+                            <View style={[styles.twoColRow, isMobile && styles.twoColStack]}>
+                                {/* COLUMNA A: CORREO ELECTRÓNICO + VALIDACIÓN DUPLICADOS M09 */}
+                                <View style={styles.twoColItem}>
+                                    <FormInput
+                                        label="Correo electrónico (Portal M09)"
+                                        placeholder="ej. clienta@correo.com"
+                                        value={email}
+                                        onChangeText={(t) => {
+                                            setEmail(t);
+                                            if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: '' }));
+                                        }}
+                                        error={
+                                            fieldErrors.email ||
+                                            (!isEmailSyntaxValid ? 'Formato de correo inválido.' : undefined)
+                                        }
+                                        keyboardType="email-address"
+                                        autoCapitalize="none"
+                                        editable={!saving}
+                                    />
+                                    {duplicateEmailClient ? (
+                                        <View style={styles.inlineWarningBox}>
+                                            <Text style={styles.inlineWarningText}>
+                                                ⚠ Este correo ya pertenece a «{duplicateEmailClient.full_name}». Verifica para evitar duplicados en M09.
+                                            </Text>
+                                        </View>
+                                    ) : (
+                                        <Text style={styles.fieldMicroHint}>
+                                            ✦ Habilita la invitación al Portal Privado de Clienta (M09).
+                                        </Text>
+                                    )}
+                                </View>
 
-                            <FormInput
-                                label="Ciudad de residencia (opcional)"
-                                placeholder="ej. Medellín, Colombia"
-                                value={city}
-                                onChangeText={setCity}
-                                editable={!saving}
-                            />
+                                {/* COLUMNA B: TELÉFONO CON INDICATIVO DE PAÍS (E.164) */}
+                                <View style={styles.twoColItem}>
+                                    <Text style={styles.customFieldLabel}>TELÉFONO DE CONTACTO (CON INDICATIVO)</Text>
+                                    <View style={styles.phoneCompositeRow}>
+                                        <TouchableOpacity
+                                            style={styles.dialCodeTrigger}
+                                            onPress={() => {
+                                                setPickerSearch('');
+                                                setActivePicker(activePicker === 'dial' ? null : 'dial');
+                                            }}
+                                            disabled={saving}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={styles.dialCodeTriggerText}>
+                                                {selectedPhoneCountryObj
+                                                    ? `${selectedPhoneCountryObj.flag} ${selectedPhoneCountryObj.dialCode}`
+                                                    : `🌍 ${customDialCode || '+'}`}{' '}
+                                                ▾
+                                            </Text>
+                                        </TouchableOpacity>
+
+                                        {phoneCountryCode === OTHER_COUNTRY_CODE && (
+                                            <TextInput
+                                                style={styles.customDialInput}
+                                                value={customDialCode}
+                                                onChangeText={(t) => {
+                                                    const digits = t.replace(/\D/g, '').slice(0, 4);
+                                                    setCustomDialCode(`+${digits}`);
+                                                }}
+                                                placeholder="+971"
+                                                placeholderTextColor="#9A9086"
+                                                keyboardType="phone-pad"
+                                                editable={!saving}
+                                            />
+                                        )}
+
+                                        <TextInput
+                                            style={[
+                                                styles.phoneNumberInput,
+                                                !isPhoneLengthValid && styles.inputBorderError,
+                                            ]}
+                                            value={phoneLocal}
+                                            onChangeText={(t) => {
+                                                setPhoneLocal(formatLocalPhoneDigits(t, effectiveDialCode));
+                                                if (fieldErrors.phone) setFieldErrors((p) => ({ ...p, phone: '' }));
+                                            }}
+                                            placeholder={
+                                                selectedPhoneCountryObj?.phonePlaceholder || '310 987 6543'
+                                            }
+                                            placeholderTextColor="#9A9086"
+                                            keyboardType="phone-pad"
+                                            editable={!saving}
+                                        />
+                                    </View>
+
+                                    {fieldErrors.phone ? (
+                                        <Text style={styles.fieldErrorInline}>{fieldErrors.phone}</Text>
+                                    ) : phoneDigitsCount > 0 && !isPhoneLengthValid ? (
+                                        <Text style={styles.fieldErrorInline}>
+                                            {selectedPhoneCountryObj
+                                                ? `Se esperan ${selectedPhoneCountryObj.minDigits}${selectedPhoneCountryObj.maxDigits !== selectedPhoneCountryObj.minDigits ? `-${selectedPhoneCountryObj.maxDigits}` : ''} dígitos para ${selectedPhoneCountryObj.name}.`
+                                                : 'Ingresa entre 7 y 12 dígitos.'}
+                                        </Text>
+                                    ) : composedPhonePreview ? (
+                                        <Text style={styles.fieldSuccessHint}>
+                                            ✓ WhatsApp listo: {composedPhonePreview}
+                                        </Text>
+                                    ) : (
+                                        <Text style={styles.fieldMicroHint}>
+                                            Se guarda en estándar internacional E.164.
+                                        </Text>
+                                    )}
+                                </View>
+                            </View>
+
+                            {/* SELECTOR DESPLEGABLE DE INDICATIVO TELEFÓNICO */}
+                            {activePicker === 'dial' && (
+                                <View style={styles.inlineDropdownPanel}>
+                                    <TextInput
+                                        style={styles.dropdownSearchInput}
+                                        placeholder="Buscar país o indicativo (ej. Colombia, +1, España)..."
+                                        placeholderTextColor="#8C827A"
+                                        value={pickerSearch}
+                                        onChangeText={setPickerSearch}
+                                        autoCapitalize="none"
+                                    />
+                                    <ScrollView style={styles.dropdownListScroll} nestedScrollEnabled>
+                                        {filteredCountryOptions.map((c) => {
+                                            const selected = phoneCountryCode === c.code;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={`dial-${c.code}`}
+                                                    style={[
+                                                        styles.dropdownItemRow,
+                                                        selected && styles.dropdownItemRowActive,
+                                                    ]}
+                                                    onPress={() => {
+                                                        setPhoneCountryCode(c.code);
+                                                        setPhoneDialCode(c.dialCode);
+                                                        setPhoneLocal((prev) =>
+                                                            formatLocalPhoneDigits(prev, c.dialCode)
+                                                        );
+                                                        setActivePicker(null);
+                                                        setPickerSearch('');
+                                                    }}
+                                                >
+                                                    <Text style={styles.dropdownItemMain}>
+                                                        {c.flag} {c.name}
+                                                    </Text>
+                                                    <Text style={styles.dropdownItemCode}>{c.dialCode}</Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                        <TouchableOpacity
+                                            style={styles.dropdownItemRow}
+                                            onPress={() => {
+                                                setPhoneCountryCode(OTHER_COUNTRY_CODE);
+                                                setActivePicker(null);
+                                                setPickerSearch('');
+                                            }}
+                                        >
+                                            <Text style={styles.dropdownItemMain}>🌍 Otro indicativo manual</Text>
+                                            <Text style={styles.dropdownItemCode}>+...</Text>
+                                        </TouchableOpacity>
+                                    </ScrollView>
+                                </View>
+                            )}
+
+                            {/* FILA 2: PAÍS + CIUDAD EN CASCADA */}
+                            <View style={[styles.twoColRow, isMobile && styles.twoColStack]}>
+                                {/* COLUMNA A: PAÍS PRINCIPAL */}
+                                <View style={styles.twoColItem}>
+                                    <Text style={styles.customFieldLabel}>PAÍS DE RESIDENCIA</Text>
+                                    <TouchableOpacity
+                                        style={styles.selectorTrigger}
+                                        onPress={() => {
+                                            setPickerSearch('');
+                                            setActivePicker(activePicker === 'country' ? null : 'country');
+                                        }}
+                                        disabled={saving}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Text style={styles.selectorTriggerText} numberOfLines={1}>
+                                            {selectedCountryObj
+                                                ? `${selectedCountryObj.flag} ${selectedCountryObj.name}`
+                                                : '🌍 Otro país'}
+                                        </Text>
+                                        <Text style={styles.selectorChevron}>▾</Text>
+                                    </TouchableOpacity>
+
+                                    {countryCode === OTHER_COUNTRY_CODE && (
+                                        <TextInput
+                                            style={styles.customInlineInput}
+                                            placeholder="Escribe el país (ej. Suiza, Emiratos Árabes)"
+                                            placeholderTextColor="#9A9086"
+                                            value={customCountry}
+                                            onChangeText={setCustomCountry}
+                                            editable={!saving}
+                                        />
+                                    )}
+                                </View>
+
+                                {/* COLUMNA B: CIUDAD EN CASCADA SEGÚN PAÍS */}
+                                <View style={styles.twoColItem}>
+                                    <Text style={styles.customFieldLabel}>
+                                        CIUDAD {selectedCountryObj ? `(${selectedCountryObj.name.toUpperCase()})` : ''}
+                                    </Text>
+                                    {countryCode === OTHER_COUNTRY_CODE ? (
+                                        <TextInput
+                                            style={styles.customInlineInputTop}
+                                            placeholder="Escribe la ciudad de residencia"
+                                            placeholderTextColor="#9A9086"
+                                            value={customCity}
+                                            onChangeText={setCustomCity}
+                                            editable={!saving}
+                                        />
+                                    ) : (
+                                        <>
+                                            <TouchableOpacity
+                                                style={styles.selectorTrigger}
+                                                onPress={() => {
+                                                    setPickerSearch('');
+                                                    setActivePicker(activePicker === 'city' ? null : 'city');
+                                                }}
+                                                disabled={saving}
+                                                activeOpacity={0.85}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.selectorTriggerText,
+                                                        !citySelection && styles.selectorPlaceholderText,
+                                                    ]}
+                                                    numberOfLines={1}
+                                                >
+                                                    {citySelection === OTHER_CITY_SENTINEL
+                                                        ? `✏️ Otra ciudad${customCity ? `: ${customCity}` : ''}`
+                                                        : citySelection || 'Selecciona una ciudad...'}
+                                                </Text>
+                                                <Text style={styles.selectorChevron}>▾</Text>
+                                            </TouchableOpacity>
+
+                                            {citySelection === OTHER_CITY_SENTINEL && (
+                                                <TextInput
+                                                    style={styles.customInlineInput}
+                                                    placeholder="Escribe el nombre de la ciudad..."
+                                                    placeholderTextColor="#9A9086"
+                                                    value={customCity}
+                                                    onChangeText={setCustomCity}
+                                                    editable={!saving}
+                                                />
+                                            )}
+                                        </>
+                                    )}
+                                </View>
+                            </View>
+
+                            {/* SELECTOR DESPLEGABLE DE PAÍSES PRINCIPALES */}
+                            {activePicker === 'country' && (
+                                <View style={styles.inlineDropdownPanel}>
+                                    <TextInput
+                                        style={styles.dropdownSearchInput}
+                                        placeholder="Buscar país principal..."
+                                        placeholderTextColor="#8C827A"
+                                        value={pickerSearch}
+                                        onChangeText={setPickerSearch}
+                                        autoCapitalize="none"
+                                    />
+                                    <ScrollView style={styles.dropdownListScroll} nestedScrollEnabled>
+                                        {filteredCountryOptions.map((c) => {
+                                            const selected = countryCode === c.code;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={`country-${c.code}`}
+                                                    style={[
+                                                        styles.dropdownItemRow,
+                                                        selected && styles.dropdownItemRowActive,
+                                                    ]}
+                                                    onPress={() => handleSelectCountry(c.code)}
+                                                >
+                                                    <Text style={styles.dropdownItemMain}>
+                                                        {c.flag} {c.name}
+                                                    </Text>
+                                                    <Text style={styles.dropdownItemCode}>
+                                                        {c.cities.length} ciudades
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                        <TouchableOpacity
+                                            style={styles.dropdownItemRow}
+                                            onPress={() => handleSelectCountry(OTHER_COUNTRY_CODE)}
+                                        >
+                                            <Text style={styles.dropdownItemMain}>🌍 Otro país (escribir manual)</Text>
+                                            <Text style={styles.dropdownItemCode}>Libre</Text>
+                                        </TouchableOpacity>
+                                    </ScrollView>
+                                </View>
+                            )}
+
+                            {/* SELECTOR DESPLEGABLE DE CIUDADES EN CASCADA */}
+                            {activePicker === 'city' && selectedCountryObj && (
+                                <View style={styles.inlineDropdownPanel}>
+                                    <TextInput
+                                        style={styles.dropdownSearchInput}
+                                        placeholder={`Buscar ciudad en ${selectedCountryObj.name}...`}
+                                        placeholderTextColor="#8C827A"
+                                        value={pickerSearch}
+                                        onChangeText={setPickerSearch}
+                                        autoCapitalize="none"
+                                    />
+                                    <ScrollView style={styles.dropdownListScroll} nestedScrollEnabled>
+                                        {filteredCityOptions.map((cityName) => {
+                                            const selected = citySelection === cityName;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={`city-${cityName}`}
+                                                    style={[
+                                                        styles.dropdownItemRow,
+                                                        selected && styles.dropdownItemRowActive,
+                                                    ]}
+                                                    onPress={() => {
+                                                        setCitySelection(cityName);
+                                                        setCustomCity('');
+                                                        setActivePicker(null);
+                                                        setPickerSearch('');
+                                                    }}
+                                                >
+                                                    <Text style={styles.dropdownItemMain}>📍 {cityName}</Text>
+                                                    <Text style={styles.dropdownItemCode}>
+                                                        {selectedCountryObj.name}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                        <TouchableOpacity
+                                            style={styles.dropdownItemRow}
+                                            onPress={() => {
+                                                setCitySelection(OTHER_CITY_SENTINEL);
+                                                setActivePicker(null);
+                                                setPickerSearch('');
+                                            }}
+                                        >
+                                            <Text style={styles.dropdownItemMain}>
+                                                ✏️ Otra ciudad en {selectedCountryObj.name}...
+                                            </Text>
+                                            <Text style={styles.dropdownItemCode}>Manual</Text>
+                                        </TouchableOpacity>
+                                    </ScrollView>
+                                </View>
+                            )}
+
+                            {/* BLOQUE 3: ESTILO, SILUETA & NOTAS PRIVADAS */}
+                            <View style={styles.formSectionHeader}>
+                                <Text style={styles.formSectionEyebrow}>3 · ESTILO DE ALTA COSTURA & NOTAS</Text>
+                            </View>
 
                             <FormInput
                                 label="Preferencias de estilo y silueta (opcional)"
-                                placeholder="ej. Siluetas estructuradas de alta costura, escotes limpios y entalle anatómico perfecto."
+                                placeholder="ej. Alta Costura, Silueta Estructurada, escotes limpios y entalle anatómico..."
                                 value={stylePreferences}
                                 onChangeText={setStylePreferences}
                                 multiline
-                                numberOfLines={3}
+                                numberOfLines={2}
                                 editable={!saving}
                             />
+
+                            {/* CHIPS RÁPIDOS DE ESTILO Y SILUETA (1 CLIC) */}
+                            <View style={styles.styleChipsSection}>
+                                <Text style={styles.styleChipsHint}>ETIQUETAS RÁPIDAS (TOCA PARA AGREGAR O QUITAR):</Text>
+                                <View style={styles.styleChipsWrap}>
+                                    {COUTURE_STYLE_CHIPS.map((chip) => {
+                                        const isActive = stylePreferences
+                                            .split(',')
+                                            .map((s) => s.trim().toLowerCase())
+                                            .includes(chip.toLowerCase());
+                                        return (
+                                            <TouchableOpacity
+                                                key={chip}
+                                                onPress={() => handleToggleStyleChip(chip)}
+                                                style={[
+                                                    styles.styleChipBtn,
+                                                    isActive && styles.styleChipBtnActive,
+                                                ]}
+                                                disabled={saving}
+                                                activeOpacity={0.82}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.styleChipText,
+                                                        isActive && styles.styleChipTextActive,
+                                                    ]}
+                                                >
+                                                    {isActive ? '✓ ' : '+ '}{chip}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </View>
+                            </View>
 
                             <FormInput
                                 label="Notas privadas del Atelier (opcional)"
@@ -949,7 +1539,7 @@ export function ClientsModule({
                                 value={internalNotes}
                                 onChangeText={setInternalNotes}
                                 multiline
-                                numberOfLines={3}
+                                numberOfLines={2}
                                 editable={!saving}
                             />
 
@@ -958,8 +1548,8 @@ export function ClientsModule({
                                 <FormButton
                                     title={
                                         modalMode === 'create'
-                                            ? 'Guardar Clienta'
-                                            : 'Guardar Cambios'
+                                            ? '✦ Guardar Clienta en el Atelier'
+                                            : '✦ Guardar Cambios de Ficha'
                                     }
                                     onPress={handleSave}
                                     variant="primary"
@@ -1568,17 +2158,65 @@ const styles = StyleSheet.create({
     },
     modalCard: {
         backgroundColor: '#FFFFFF',
-        borderRadius: 16,
+        borderRadius: 18,
         width: '100%',
-        maxWidth: 620,
-        maxHeight: '90%',
-        padding: 24,
+        maxWidth: 740,
+        maxHeight: '92%',
+        overflow: 'hidden',
         borderWidth: 1,
-        borderColor: '#E6D9C8',
+        borderColor: '#D9C8AE',
         ...Platform.select({
-            web: { boxShadow: '0 10px 30px rgba(0,0,0,0.15)' },
-            default: { elevation: 6 },
+            web: { boxShadow: '0 18px 46px rgba(23,20,17,0.28)' },
+            default: { elevation: 8 },
         }),
+    },
+    modalHeaderObsidian: {
+        backgroundColor: '#171411',
+        paddingHorizontal: 24,
+        paddingVertical: 20,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        gap: 14,
+        borderBottomWidth: 2,
+        borderBottomColor: '#C9A46C',
+    },
+    modalEyebrowObsidian: {
+        fontSize: 10,
+        fontWeight: '800',
+        color: '#DFBD83',
+        letterSpacing: 1.6,
+        marginBottom: 4,
+    },
+    modalTitleObsidian: {
+        fontSize: 22,
+        fontWeight: '700',
+        color: '#FAF7F2',
+        fontFamily: typography.serif,
+    },
+    modalSubtitleObsidian: {
+        fontSize: 12,
+        color: '#B8ADA0',
+        marginTop: 4,
+    },
+    closeModalButtonObsidian: {
+        width: 34,
+        height: 34,
+        borderRadius: 999,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        borderWidth: 1,
+        borderColor: 'rgba(223,189,131,0.35)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    closeModalTextObsidian: {
+        fontSize: 16,
+        color: '#FAF7F2',
+        fontWeight: '700',
+    },
+    modalScrollBody: {
+        padding: 24,
+        paddingBottom: 14,
     },
     modalHeader: {
         flexDirection: 'row',
@@ -1781,6 +2419,299 @@ const styles = StyleSheet.create({
     confirmSubmitBtnText: {
         fontSize: 13,
         color: '#FFFFFF',
+        fontWeight: '700',
+    },
+
+    // Nuevos estilos M01: Higiene Directorio, WhatsApp, Campos Internacionales & Chips
+    filterPillGoldActive: {
+        backgroundColor: '#FAF3E6',
+        borderColor: '#C9A46C',
+    },
+    filterPillGoldActiveText: {
+        color: '#7A5828',
+        fontWeight: '800',
+    },
+    emptyActionsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        gap: 10,
+        marginTop: 4,
+    },
+    emptySecondaryButton: {
+        paddingVertical: 11,
+        paddingHorizontal: 18,
+        borderRadius: 10,
+        backgroundColor: 'rgba(255,255,255,0.92)',
+        borderWidth: 1,
+        borderColor: '#C9A46C',
+    },
+    emptySecondaryButtonText: {
+        color: '#171411',
+        fontSize: 13,
+        fontWeight: '700',
+    },
+    leftSecondaryButtons: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    whatsAppQuickBtn: {
+        paddingVertical: 5,
+        paddingHorizontal: 10,
+        borderRadius: 6,
+        backgroundColor: '#EDF7F0',
+        borderWidth: 1,
+        borderColor: '#B8DEC4',
+    },
+    whatsAppQuickBtnText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#1E6B3C',
+    },
+    formSectionHeader: {
+        marginTop: 8,
+        marginBottom: 12,
+        paddingTop: 12,
+        borderTopWidth: 1,
+        borderTopColor: '#EFE7DB',
+    },
+    formSectionEyebrow: {
+        fontSize: 10.5,
+        fontWeight: '800',
+        letterSpacing: 1.2,
+        color: '#8A6A4A',
+    },
+    twoColRow: {
+        flexDirection: 'row',
+        gap: 14,
+        alignItems: 'flex-start',
+        marginBottom: 12,
+    },
+    twoColStack: {
+        flexDirection: 'column',
+    },
+    twoColItem: {
+        flex: 1,
+        width: '100%',
+    },
+    customFieldLabel: {
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 0.9,
+        color: '#2B241D',
+        marginBottom: 7,
+    },
+    phoneCompositeRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+    dialCodeTrigger: {
+        height: 46,
+        paddingHorizontal: 10,
+        borderRadius: 8,
+        backgroundColor: '#171411',
+        borderWidth: 1,
+        borderColor: '#C9A46C',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    dialCodeTriggerText: {
+        fontSize: 12.5,
+        fontWeight: '700',
+        color: '#FCF6BA',
+    },
+    customDialInput: {
+        height: 46,
+        width: 64,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#DDD2C0',
+        backgroundColor: '#FAF7F2',
+        paddingHorizontal: 8,
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    phoneNumberInput: {
+        flex: 1,
+        height: 46,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#DDD2C0',
+        backgroundColor: '#FAF7F2',
+        paddingHorizontal: 12,
+        fontSize: 14,
+        color: '#171411',
+    },
+    inputBorderError: {
+        borderColor: '#C62828',
+        backgroundColor: '#FFF5F5',
+    },
+    fieldMicroHint: {
+        fontSize: 11,
+        color: '#7E746A',
+        marginTop: 4,
+    },
+    fieldSuccessHint: {
+        fontSize: 11,
+        color: '#2E6B46',
+        fontWeight: '700',
+        marginTop: 5,
+    },
+    fieldErrorInline: {
+        fontSize: 11,
+        color: '#C62828',
+        fontWeight: '600',
+        marginTop: 5,
+    },
+    inlineWarningBox: {
+        marginTop: 4,
+        backgroundColor: '#FFF7E8',
+        borderLeftWidth: 3,
+        borderLeftColor: '#C98A2E',
+        paddingVertical: 6,
+        paddingHorizontal: 9,
+        borderRadius: 6,
+    },
+    inlineWarningText: {
+        fontSize: 11,
+        color: '#7D5314',
+        fontWeight: '600',
+        lineHeight: 16,
+    },
+    selectorTrigger: {
+        height: 46,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#DDD2C0',
+        backgroundColor: '#FAF7F2',
+        paddingHorizontal: 12,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    selectorTriggerText: {
+        flex: 1,
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#171411',
+    },
+    selectorPlaceholderText: {
+        color: '#8C827A',
+        fontWeight: '400',
+    },
+    selectorChevron: {
+        fontSize: 13,
+        color: '#8A6A4A',
+        fontWeight: '700',
+    },
+    customInlineInput: {
+        marginTop: 8,
+        height: 42,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#C9A46C',
+        backgroundColor: '#FFFFFF',
+        paddingHorizontal: 12,
+        fontSize: 13.5,
+        color: '#171411',
+    },
+    customInlineInputTop: {
+        height: 46,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#DDD2C0',
+        backgroundColor: '#FAF7F2',
+        paddingHorizontal: 12,
+        fontSize: 14,
+        color: '#171411',
+    },
+    inlineDropdownPanel: {
+        marginBottom: 14,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#C9A46C',
+        backgroundColor: '#FFFFFF',
+        padding: 10,
+        ...Platform.select({
+            web: { boxShadow: '0 8px 20px rgba(23,20,17,0.12)' },
+            default: { elevation: 4 },
+        }),
+    },
+    dropdownSearchInput: {
+        height: 38,
+        borderRadius: 8,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        paddingHorizontal: 10,
+        fontSize: 13,
+        color: '#171411',
+        marginBottom: 8,
+    },
+    dropdownListScroll: {
+        maxHeight: 190,
+    },
+    dropdownItemRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingVertical: 9,
+        paddingHorizontal: 10,
+        borderRadius: 8,
+    },
+    dropdownItemRowActive: {
+        backgroundColor: '#FAF3E6',
+    },
+    dropdownItemMain: {
+        fontSize: 13.5,
+        fontWeight: '600',
+        color: '#171411',
+    },
+    dropdownItemCode: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#8A6A4A',
+    },
+    styleChipsSection: {
+        marginTop: -4,
+        marginBottom: 14,
+        gap: 8,
+    },
+    styleChipsHint: {
+        fontSize: 9.5,
+        fontWeight: '800',
+        letterSpacing: 1,
+        color: '#8A6A4A',
+    },
+    styleChipsWrap: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 7,
+    },
+    styleChipBtn: {
+        paddingVertical: 6,
+        paddingHorizontal: 11,
+        borderRadius: 999,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E2D6C3',
+    },
+    styleChipBtnActive: {
+        backgroundColor: '#171411',
+        borderColor: '#C9A46C',
+    },
+    styleChipText: {
+        fontSize: 11.5,
+        fontWeight: '600',
+        color: '#4F453B',
+    },
+    styleChipTextActive: {
+        color: '#FCF6BA',
         fontWeight: '700',
     },
 });
