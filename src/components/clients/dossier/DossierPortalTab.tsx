@@ -785,6 +785,18 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
                         <Text style={localStyles.cardTitle}>Estado de Vinculación de la Clienta</Text>
                     </View>
                     <View style={localStyles.headerRightGroup}>
+                        {!access?.auth_user_id && (
+                            <TouchableOpacity
+                                style={[
+                                    localStyles.inviteButton,
+                                    isMobile && localStyles.inviteButtonMobile,
+                                ]}
+                                onPress={openInviteModal}
+                                activeOpacity={0.85}
+                            >
+                                <Text style={localStyles.inviteButtonText}>+ Emitir Invitación</Text>
+                            </TouchableOpacity>
+                        )}
                         <TouchableOpacity
                             style={localStyles.refreshBtn}
                             onPress={handleRefreshPortalData}
@@ -943,6 +955,34 @@ export const DossierPortalTab: React.FC<DossierPortalTabProps> = ({
                     Por defecto, la clienta no tiene visibilidad sobre ningún componente hasta que Katherine Carroll
                     lo autorice expresamente sobre el registro normalizado en client_portal_permissions:
                 </Text>
+
+                {!access && (
+                    <View
+                        style={[
+                            localStyles.unlockSwitchesBanner,
+                            isMobile && localStyles.unlockSwitchesBannerMobile,
+                        ]}
+                    >
+                        <View style={localStyles.unlockSwitchesTextCol}>
+                            <Text style={localStyles.unlockSwitchesTitle}>
+                                🔒 Emite la invitación primero para habilitar estos interruptores
+                            </Text>
+                            <Text style={localStyles.unlockSwitchesSub}>
+                                Al emitir la invitación se crea el perfil de acceso Zero Trust y los 7 módulos se desbloquean al instante.
+                            </Text>
+                        </View>
+                        <TouchableOpacity
+                            style={[
+                                localStyles.inviteButton,
+                                isMobile && localStyles.inviteButtonMobile,
+                            ]}
+                            onPress={openInviteModal}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={localStyles.inviteButtonText}>+ Emitir Invitación</Text>
+                        </TouchableOpacity>
+                    </View>
+                )}
 
                 {permissionsNotice && (
                     <View style={localStyles.lifecycleNoticeBox}>
@@ -2161,6 +2201,38 @@ const localStyles = StyleSheet.create({
     warningText: {
         fontSize: 11,
         color: '#8A5D10',
+        lineHeight: 16,
+    },
+    unlockSwitchesBanner: {
+        marginTop: 12,
+        padding: 12,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#E5CFA3',
+        backgroundColor: '#FCF8EE',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    unlockSwitchesBannerMobile: {
+        flexDirection: 'column',
+        alignItems: 'stretch',
+    },
+    unlockSwitchesTextCol: {
+        flex: 1,
+        minWidth: 220,
+    },
+    unlockSwitchesTitle: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#6E4C13',
+        marginBottom: 2,
+    },
+    unlockSwitchesSub: {
+        fontSize: 11,
+        color: '#7E5E24',
         lineHeight: 16,
     },
     creationCard: {
