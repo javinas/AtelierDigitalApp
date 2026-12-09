@@ -157,10 +157,10 @@ export const GARMENT_PACKAGES: Record<GarmentType, GarmentPackageDefinition> = {
             'altura_busto',
             'separacion_busto',
             'ancho_espalda',
+            'profundidad_cintura_cadera',
             'largo_falda',
         ],
         optional: [
-            'profundidad_cintura_cadera',
             'ancho_hombros',
             'largo_brazo',
             'contorno_biceps',

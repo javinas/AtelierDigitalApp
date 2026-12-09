@@ -58,6 +58,9 @@ export interface AtelierFastMeasurementCaptureModalProps {
     client: Client;
     person: MeasuredPerson | null; // null si es la titular
     existingDraftSession?: MeasurementSession | null; // Sesión previa en borrador a reanudar
+    prefillFromSession?: MeasurementSession | null; // Sesión finalizada para precargar nueva versión vN+1
+    focusMeasureCode?: string | null; // Código de medida inicial a enfocar (ej. faltante para CAD)
+    highlightMissingCodes?: string[]; // Códigos faltantes a destacar en la lista
     onClose: () => void;
     onSessionSaved: (session: MeasurementSession) => void;
     onProceedToCad?: (session: MeasurementSession) => void;
@@ -68,6 +71,9 @@ export const AtelierFastMeasurementCaptureModal: React.FC<AtelierFastMeasurement
     client,
     person,
     existingDraftSession = null,
+    prefillFromSession = null,
+    focusMeasureCode = null,
+    highlightMissingCodes = [],
     onClose,
     onSessionSaved,
     onProceedToCad,
@@ -104,28 +110,43 @@ export const AtelierFastMeasurementCaptureModal: React.FC<AtelierFastMeasurement
         return 'woman'; // Titular por defecto en atelier
     }, [person]);
 
-    // Cargar valores iniciales si se está reanudando un borrador existente
+    const highlightMissingSet = useMemo(
+        () => new Set(highlightMissingCodes),
+        [highlightMissingCodes]
+    );
+
+    // Cargar valores iniciales si se reanuda un borrador o se precarga desde una versión finalizada
     useEffect(() => {
         if (visible) {
-            if (existingDraftSession && existingDraftSession.values) {
+            const sourceSession = existingDraftSession || prefillFromSession;
+            if (sourceSession && sourceSession.values) {
                 const initialVals: Record<string, number> = {};
-                Object.entries(existingDraftSession.values).forEach(([code, item]) => {
+                Object.entries(sourceSession.values).forEach(([code, item]) => {
                     if (item && item.value_mm > 0) {
                         initialVals[code] = item.value_mm;
                     }
                 });
                 setMeasurementsMm(initialVals);
-                setNotes(existingDraftSession.notes || '');
+                setNotes(sourceSession.notes || '');
             } else {
                 setMeasurementsMm({});
                 setNotes('');
             }
-            setActiveCategory('bust_torso');
-            setSelectedMeasureCode('contorno_busto');
+
+            if (focusMeasureCode) {
+                const targetCat = MEASURE_CATEGORIES_DEFINITION.find((c) =>
+                    c.codes.includes(focusMeasureCode)
+                );
+                setActiveCategory(targetCat ? targetCat.id : 'bust_torso');
+                setSelectedMeasureCode(focusMeasureCode);
+            } else {
+                setActiveCategory('bust_torso');
+                setSelectedMeasureCode('contorno_busto');
+            }
             setPerspective('front');
             setErrorMessage(null);
         }
-    }, [visible, existingDraftSession]);
+    }, [visible, existingDraftSession, prefillFromSession, focusMeasureCode]);
 
     // Medidas correspondientes a la categoría activa
     const currentCategoryDef = useMemo(() => {
@@ -340,6 +361,8 @@ export const AtelierFastMeasurementCaptureModal: React.FC<AtelierFastMeasurement
                             <Text style={styles.headerSubtitle}>
                                 {existingDraftSession
                                     ? `Reanudando Borrador v${existingDraftSession.version_number} · Medidas en centímetros`
+                                    : prefillFromSession
+                                    ? `Nueva Versión basada en v${prefillFromSession.version_number} · Completa las medidas faltantes en cm`
                                     : 'Nueva Sesión de Medidas · Captura anatómica en centímetros'}
                             </Text>
                         </View>
@@ -460,15 +483,24 @@ export const AtelierFastMeasurementCaptureModal: React.FC<AtelierFastMeasurement
                                                     {isCaptured && <Text style={styles.statusDotCheck}>✓</Text>}
                                                 </View>
                                                 <View style={{ flex: 1 }}>
-                                                    <Text
-                                                        style={[
-                                                            styles.measureItemName,
-                                                            isSelected && styles.measureItemNameSelected,
-                                                        ]}
-                                                        numberOfLines={1}
-                                                    >
-                                                        {item.name}
-                                                    </Text>
+                                                    <View style={styles.measureTitleRow}>
+                                                        <Text
+                                                            style={[
+                                                                styles.measureItemName,
+                                                                isSelected && styles.measureItemNameSelected,
+                                                            ]}
+                                                            numberOfLines={1}
+                                                        >
+                                                            {item.name}
+                                                        </Text>
+                                                        {highlightMissingSet.has(item.code) && !isCaptured && (
+                                                            <View style={styles.cadMissingPill}>
+                                                                <Text style={styles.cadMissingPillText}>
+                                                                    Falta para CAD
+                                                                </Text>
+                                                            </View>
+                                                        )}
+                                                    </View>
                                                     <Text style={styles.measureItemLandmark} numberOfLines={1}>
                                                         {item.anatomical_landmarks}
                                                     </Text>
@@ -1002,6 +1034,25 @@ const styles = StyleSheet.create({
         width: '100%',
         maxWidth: 880,
         maxHeight: '94%',
+    },
+    measureTitleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 6,
+    },
+    cadMissingPill: {
+        backgroundColor: '#FEF2F2',
+        borderWidth: 1,
+        borderColor: '#FCA5A5',
+        borderRadius: 999,
+        paddingHorizontal: 7,
+        paddingVertical: 1,
+    },
+    cadMissingPillText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#B91C1C',
     },
 });
 

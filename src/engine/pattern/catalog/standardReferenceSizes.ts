@@ -64,6 +64,7 @@ export const STANDARD_CATEGORIES: StandardCategoryDef[] = [
             'contorno_bajo_busto',
             'contorno_cintura',
             'contorno_cadera',
+            'profundidad_cintura_cadera',
             'ancho_hombros',
             'ancho_espalda',
             'largo_talle_delantero',
@@ -114,6 +115,7 @@ export const STANDARD_CATEGORIES: StandardCategoryDef[] = [
             'contorno_busto',
             'contorno_cintura',
             'contorno_cadera',
+            'profundidad_cintura_cadera',
             'ancho_hombros',
             'ancho_espalda',
             'largo_talle_delantero',
@@ -192,6 +194,7 @@ export const STANDARD_MEASUREMENT_FIELDS: Record<string, StandardMeasurementFiel
     largo_talle_espalda: { code: 'largo_talle_espalda', label: 'Largo Talle Espalda', section: 'length', unit: 'cm', icon: '↕️' },
     largo_brazo: { code: 'largo_brazo', label: 'Largo Brazo', section: 'length', unit: 'cm', icon: '↕️' },
     profundidad_tiro: { code: 'profundidad_tiro', label: 'Tiro', section: 'length', unit: 'cm', icon: '↕️' },
+    profundidad_cintura_cadera: { code: 'profundidad_cintura_cadera', label: 'Prof. Cintura-Cadera', section: 'length', unit: 'cm', icon: '↕️' },
     largo_entrepierna: { code: 'largo_entrepierna', label: 'Entrepierna', section: 'length', unit: 'cm', icon: '↕️' },
     largo_exterior_pierna: { code: 'largo_exterior_pierna', label: 'Largo Pierna', section: 'length', unit: 'cm', icon: '↕️' },
 };
@@ -1284,11 +1287,55 @@ const BABY_SIZES: Record<string, StandardSizeEntry> = {
     },
 };
 
+const WOMAN_WAIST_HIP_DEPTH_CM: Record<string, number> = {
+    XXS: 18.5,
+    XS: 19,
+    S: 19.5,
+    M: 20,
+    L: 20.5,
+    XL: 21,
+    '2XL': 21.5,
+    '3XL': 22,
+    '4XL': 22.5,
+};
+
+const GIRL_WAIST_HIP_DEPTH_CM: Record<string, number> = {
+    '2': 14,
+    '4': 14,
+    '6': 14.5,
+    '8': 15,
+    '10': 16,
+    '12': 17,
+    '14': 18,
+    '16': 18.5,
+};
+
+function enrichSizesWithWaistHipDepth(
+    table: Record<string, StandardSizeEntry>,
+    depths: Record<string, number>
+): Record<string, StandardSizeEntry> {
+    const out: Record<string, StandardSizeEntry> = {};
+    Object.entries(table).forEach(([key, entry]) => {
+        const depth = depths[key];
+        out[key] =
+            depth && !entry.measurementsCm.profundidad_cintura_cadera
+                ? {
+                      ...entry,
+                      measurementsCm: {
+                          ...entry.measurementsCm,
+                          profundidad_cintura_cadera: depth,
+                      },
+                  }
+                : entry;
+    });
+    return out;
+}
+
 // Diccionario agrupado de todas las tallas
 export const ALL_STANDARD_SIZES: Record<StandardCategoryKey, Record<string, StandardSizeEntry>> = {
-    woman: WOMAN_SIZES,
+    woman: enrichSizesWithWaistHipDepth(WOMAN_SIZES, WOMAN_WAIST_HIP_DEPTH_CM),
     man: MAN_SIZES,
-    girl: GIRL_SIZES,
+    girl: enrichSizesWithWaistHipDepth(GIRL_SIZES, GIRL_WAIST_HIP_DEPTH_CM),
     boy: BOY_SIZES,
     baby: BABY_SIZES,
 };
