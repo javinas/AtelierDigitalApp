@@ -565,6 +565,9 @@ export function ClientDossierView({
                                     formatDate={formatDate}
                                     onOpenCreation={onOpenCreation}
                                     onOpenCad={onOpenCad}
+                                    onCreationDeleted={(deletedId) => {
+                                        setCreations((prev) => prev.filter((item) => item.id !== deletedId));
+                                    }}
                                 />
                             )}
                             {/* PESTAÑA 4: PATRONES & LINAJE (MODULARIZADO - Paso 2.4) */}
