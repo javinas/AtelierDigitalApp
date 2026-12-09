@@ -11,16 +11,15 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
-    Image,
-    Modal,
+    Linking,
     Platform,
     ScrollView,
-    StyleSheet,
     Text,
-    TextInput,
     TouchableOpacity,
     View,
+    useWindowDimensions,
 } from 'react-native';
+import { buildClientWhatsAppUrl } from '../../data/clientDirectoryCatalog';
 import { colors } from '../../theme/colors';
 import { styles } from './dossier/clientDossierStyles';
 import { PatternDetailModal } from './dossier/PatternDetailModal';
@@ -421,161 +420,199 @@ export function ClientDossierView({
         return chain;
     }, [inspectedPattern, patterns]);
 
+    const { width: windowWidth } = useWindowDimensions();
+    const isWideHeader = windowWidth >= 760;
+    const whatsAppUrl = useMemo(
+        () => buildClientWhatsAppUrl(client.phone, client.full_name),
+        [client.phone, client.full_name]
+    );
+
+    const handleOpenWhatsApp = () => {
+        if (!whatsAppUrl) return;
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            window.open(whatsAppUrl, '_blank', 'noopener,noreferrer');
+        } else {
+            void Linking.openURL(whatsAppUrl);
+        }
+    };
+
     return (
         <View style={styles.container}>
-            {/* Barra superior de navegación */}
+            {/* Barra superior editorial de navegación */}
             <View style={styles.topBar}>
-                <TouchableOpacity onPress={onBack} style={styles.backButton} activeOpacity={0.8}>
-                    <Text style={styles.backButtonText}>← Directorio de Clientas</Text>
-                </TouchableOpacity>
+                <View style={styles.topBarInner}>
+                    <TouchableOpacity onPress={onBack} style={styles.backButton} activeOpacity={0.8}>
+                        <Text style={styles.backButtonText}>← Directorio de Clientas</Text>
+                    </TouchableOpacity>
 
-                <View style={styles.topRightActions}>
-                    {onEditClient && (
-                        <TouchableOpacity
-                            onPress={() => onEditClient(client)}
-                            style={styles.editButton}
-                            activeOpacity={0.8}
-                        >
-                            <Text style={styles.editButtonText}>Editar Ficha</Text>
-                        </TouchableOpacity>
+                    {isWideHeader && (
+                        <View style={styles.topBarBrandCenter}>
+                            <Text style={styles.topBarBrandTitle}>By Katherine Carroll</Text>
+                            <Text style={styles.topBarBrandSub}>Atelier Digital</Text>
+                        </View>
                     )}
+
+                    <View style={styles.topRightActions}>
+                        {whatsAppUrl ? (
+                            <TouchableOpacity
+                                onPress={handleOpenWhatsApp}
+                                style={styles.whatsAppTopButton}
+                                activeOpacity={0.82}
+                                accessibilityLabel={`Escribir por WhatsApp a ${client.full_name}`}
+                            >
+                                <Text style={styles.whatsAppTopButtonText}>💬 WhatsApp</Text>
+                            </TouchableOpacity>
+                        ) : null}
+
+                        {onEditClient && (
+                            <TouchableOpacity
+                                onPress={() => onEditClient(client)}
+                                style={styles.editButton}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={styles.editButtonText}>Editar Ficha</Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
                 </View>
             </View>
 
             <ScrollView contentContainerStyle={styles.scrollContent}>
-                {/* 1 y 2. Cabecera Editorial y Selector de Pestañas (MODULARIZADO - Paso 2.3) */}
-                <DossierClientHeader
-                    client={client}
-                    isInstitutional={isInstitutional}
-                    personsCount={persons.length}
-                    campaignsCount={campaigns.length}
-                    sessionMetrics={sessionMetrics}
-                    creationsCount={creations.length}
-                    patternStats={patternStats}
-                    patternGroupsCount={patternGroups.length}
-                    sessionsCount={sessions.length}
-                    activeTab={activeTab}
-                    onTabChange={setActiveTab}
-                    formatDate={formatDate}
-                />
+                <View style={styles.dossierMaxContainer}>
+                    {/* 1 y 2. Cabecera Editorial y Selector de Pestañas (MODULARIZADO - Paso 2.3) */}
+                    <DossierClientHeader
+                        client={client}
+                        isInstitutional={isInstitutional}
+                        personsCount={persons.length}
+                        campaignsCount={campaigns.length}
+                        sessionMetrics={sessionMetrics}
+                        creationsCount={creations.length}
+                        patternStats={patternStats}
+                        patternGroupsCount={patternGroups.length}
+                        sessionsCount={sessions.length}
+                        activeTab={activeTab}
+                        onTabChange={setActiveTab}
+                        formatDate={formatDate}
+                    />
 
-                {loading ? (
-                    <View style={styles.loadingContainer}>
-                        <ActivityIndicator size="large" color={colors.champagneGold} />
-                        <Text style={styles.loadingText}>Cargando trazabilidad técnica de clienta...</Text>
-                    </View>
-                ) : (
-                    <>
-                        {/* PESTAÑA 1: RESUMEN GENERAL (MODULARIZADO - Paso 2.7) */}
-                        {activeTab === 'overview' && (
-                            <DossierOverviewTab
-                                client={client}
-                                isInstitutional={isInstitutional}
-                                persons={persons}
-                                campaigns={campaigns}
-                                sessionMetrics={sessionMetrics}
-                                latestTitularSession={latestTitularSession}
-                                creations={creations}
-                                patternGroups={patternGroups}
-                                patternStats={patternStats}
-                                personMap={personMap}
-                                getCreationPhoto={getCreationPhoto}
-                                getGarmentLabel={getGarmentLabel}
-                                getStatusStyle={getStatusStyle}
-                                formatDate={formatDate}
-                                onSelectTab={setActiveTab}
-                                onViewSessionDetails={(s) => setSelectedSessionForView(s)}
-                                onInspectPattern={handleInspectPattern}
-                                onOpenCreation={onOpenCreation}
-                                onOpenCad={onOpenCad}
-                            />
-                        )}
-                        {/* PESTAÑA 2: SESIONES DE MEDIDAS (MODULARIZADO - Paso 2.6) */}
-                        {activeTab === 'sessions' && (
-                            <DossierSessionsTab
-                                client={client}
-                                sessions={sessions}
-                                persons={persons}
-                                patterns={patterns}
-                                creationMap={creationMap}
-                                personMap={personMap}
-                                isInstitutional={isInstitutional}
-                                selectedSubjectFilter={selectedSubjectFilter}
-                                onSubjectFilterChange={setSelectedSubjectFilter}
-                                formatDate={formatDate}
-                                onOpenFastCapture={handleOpenFastCapture}
-                                onViewSessionDetails={(s) => setSelectedSessionForView(s)}
-                                onStartComparison={handleStartComparison}
-                                onOpenCadWizard={handleOpenCadWizard}
-                                onViewDerivedPatterns={(sessId) => {
-                                    setFilterSessionId(sessId);
-                                    setActiveTab('patterns');
-                                }}
-                                onGoToPersonsGroups={() => setActiveTab('persons_groups')}
-                                onOpenCad={onOpenCad}
-                            />
-                        )}
-                        {/* PESTAÑA 3: CREACIONES DE ALTA COSTURA (MODULARIZADO - Paso 2.5) */}
-                        {activeTab === 'creations' && (
-                            <DossierCreationsTab
-                                client={client}
-                                creations={creations}
-                                persons={persons}
-                                patterns={patterns}
-                                sessionMap={sessionMap}
-                                personMap={personMap}
-                                getCreationPhoto={getCreationPhoto}
-                                getGarmentLabel={getGarmentLabel}
-                                formatDate={formatDate}
-                                onOpenCreation={onOpenCreation}
-                                onOpenCad={onOpenCad}
-                            />
-                        )}
-                        {/* PESTAÑA 4: PATRONES & LINAJE (MODULARIZADO - Paso 2.4) */}
-                        {activeTab === 'patterns' && (
-                            <DossierPatternsTab
-                                client={client}
-                                patternGroups={patternGroups}
-                                displayedPatterns={displayedPatterns}
-                                filterSessionId={filterSessionId}
-                                creationMap={creationMap}
-                                sessionMap={sessionMap}
-                                getStatusStyle={getStatusStyle}
-                                getPatternGarmentPhoto={getPatternGarmentPhoto}
-                                getGarmentLabel={getGarmentLabel}
-                                formatDate={formatDate}
-                                onClearFilterSession={() => setFilterSessionId(null)}
-                                onInspectPattern={handleInspectPattern}
-                                onOpenCad={onOpenCad}
-                            />
-                        )}
-                        {/* PESTAÑA 5: PERSONAS Y GRUPOS (Fase 1 Módulo 02) */}
-                        {activeTab === 'persons_groups' && (
-                            <View style={styles.tabContentSection}>
-                                <PersonGroupSection
+                    {loading ? (
+                        <View style={styles.loadingContainer}>
+                            <ActivityIndicator size="large" color={colors.champagneGold} />
+                            <Text style={styles.loadingText}>Cargando trazabilidad técnica de clienta...</Text>
+                        </View>
+                    ) : (
+                        <>
+                            {/* PESTAÑA 1: RESUMEN GENERAL (MODULARIZADO - Paso 2.7) */}
+                            {activeTab === 'overview' && (
+                                <DossierOverviewTab
                                     client={client}
-                                    onSessionCreated={() => {
-                                        loadClientDossierData();
-                                    }}
-                                    onViewPersonHistory={(p) => {
-                                        setSelectedSubjectFilter(p.id);
-                                        setActiveTab('sessions');
-                                    }}
+                                    isInstitutional={isInstitutional}
+                                    persons={persons}
+                                    campaigns={campaigns}
+                                    sessionMetrics={sessionMetrics}
+                                    latestTitularSession={latestTitularSession}
+                                    creations={creations}
+                                    patternGroups={patternGroups}
+                                    patternStats={patternStats}
+                                    personMap={personMap}
+                                    getCreationPhoto={getCreationPhoto}
+                                    getGarmentLabel={getGarmentLabel}
+                                    getStatusStyle={getStatusStyle}
+                                    formatDate={formatDate}
+                                    onSelectTab={setActiveTab}
+                                    onViewSessionDetails={(s) => setSelectedSessionForView(s)}
+                                    onInspectPattern={handleInspectPattern}
+                                    onOpenCreation={onOpenCreation}
+                                    onOpenCad={onOpenCad}
                                 />
-                            </View>
-                        )}
-                        {/* PESTAÑA 6: PORTAL DE CLIENTA (M09-B) */}
-                        {activeTab === 'portal' && (
-                            <View style={styles.tabContentSection}>
-                                <DossierPortalTab
+                            )}
+                            {/* PESTAÑA 2: SESIONES DE MEDIDAS (MODULARIZADO - Paso 2.6) */}
+                            {activeTab === 'sessions' && (
+                                <DossierSessionsTab
+                                    client={client}
+                                    sessions={sessions}
+                                    persons={persons}
+                                    patterns={patterns}
+                                    creationMap={creationMap}
+                                    personMap={personMap}
+                                    isInstitutional={isInstitutional}
+                                    selectedSubjectFilter={selectedSubjectFilter}
+                                    onSubjectFilterChange={setSelectedSubjectFilter}
+                                    formatDate={formatDate}
+                                    onOpenFastCapture={handleOpenFastCapture}
+                                    onViewSessionDetails={(s) => setSelectedSessionForView(s)}
+                                    onStartComparison={handleStartComparison}
+                                    onOpenCadWizard={handleOpenCadWizard}
+                                    onViewDerivedPatterns={(sessId) => {
+                                        setFilterSessionId(sessId);
+                                        setActiveTab('patterns');
+                                    }}
+                                    onGoToPersonsGroups={() => setActiveTab('persons_groups')}
+                                    onOpenCad={onOpenCad}
+                                />
+                            )}
+                            {/* PESTAÑA 3: CREACIONES DE ALTA COSTURA (MODULARIZADO - Paso 2.5) */}
+                            {activeTab === 'creations' && (
+                                <DossierCreationsTab
                                     client={client}
                                     creations={creations}
+                                    persons={persons}
+                                    patterns={patterns}
+                                    sessionMap={sessionMap}
+                                    personMap={personMap}
+                                    getCreationPhoto={getCreationPhoto}
+                                    getGarmentLabel={getGarmentLabel}
                                     formatDate={formatDate}
+                                    onOpenCreation={onOpenCreation}
+                                    onOpenCad={onOpenCad}
                                 />
-                            </View>
-                        )}
-                    </>
-                )}
+                            )}
+                            {/* PESTAÑA 4: PATRONES & LINAJE (MODULARIZADO - Paso 2.4) */}
+                            {activeTab === 'patterns' && (
+                                <DossierPatternsTab
+                                    client={client}
+                                    patternGroups={patternGroups}
+                                    displayedPatterns={displayedPatterns}
+                                    filterSessionId={filterSessionId}
+                                    creationMap={creationMap}
+                                    sessionMap={sessionMap}
+                                    getStatusStyle={getStatusStyle}
+                                    getPatternGarmentPhoto={getPatternGarmentPhoto}
+                                    getGarmentLabel={getGarmentLabel}
+                                    formatDate={formatDate}
+                                    onClearFilterSession={() => setFilterSessionId(null)}
+                                    onInspectPattern={handleInspectPattern}
+                                    onOpenCad={onOpenCad}
+                                />
+                            )}
+                            {/* PESTAÑA 5: PERSONAS Y GRUPOS (Fase 1 Módulo 02) */}
+                            {activeTab === 'persons_groups' && (
+                                <View style={styles.tabContentSection}>
+                                    <PersonGroupSection
+                                        client={client}
+                                        onSessionCreated={() => {
+                                            loadClientDossierData();
+                                        }}
+                                        onViewPersonHistory={(p) => {
+                                            setSelectedSubjectFilter(p.id);
+                                            setActiveTab('sessions');
+                                        }}
+                                    />
+                                </View>
+                            )}
+                            {/* PESTAÑA 6: PORTAL DE CLIENTA (M09-B) */}
+                            {activeTab === 'portal' && (
+                                <View style={styles.tabContentSection}>
+                                    <DossierPortalTab
+                                        client={client}
+                                        creations={creations}
+                                        formatDate={formatDate}
+                                    />
+                                </View>
+                            )}
+                        </>
+                    )}
+                </View>
             </ScrollView>
 
             {/* MODALES DE MEDIDAS, INSPECTOR, COMPARADOR Y WIZARDS (MODULARIZADO - Paso 2.8) */}
@@ -642,7 +679,7 @@ export function ClientDossierView({
                 onClose={() => setInspectedPattern(null)}
             />
 
-            </View>
+        </View>
     );
 }
-
+

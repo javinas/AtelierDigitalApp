@@ -724,82 +724,191 @@ export const DossierModals: React.FC<DossierModalsProps> = ({
                                         </View>
                                     ) : null}
 
-                                    {/* 3. CUERPO PRINCIPAL (TABLA O ESTUDIO PANORÁMICO 2 COLUMNAS) */}
-                                    {inspectorViewMode === 'grid' ? (
-                                        <View style={{ flex: 1 }}>
-                                            {/* Selector de Categorías Anatómicas */}
-                                            <View style={styles.inspectorCategoryBar}>
-                                                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.inspectorPillsScroll}>
-                                                    {[
-                                                        { id: 'all', label: 'Todas las medidas' },
-                                                        { id: 'torso_body', label: 'Torso y Busto' },
-                                                        { id: 'arms_sleeves', label: 'Brazos y Mangas' },
-                                                        { id: 'legs_pants', label: 'Piernas y Falda' },
-                                                        { id: 'fit_adjustment', label: 'Ajuste y Holguras' },
-                                                        { id: 'garment_design', label: 'Diseño de Prenda' },
-                                                    ].map((cat) => (
+                                    {/* 3. CUERPO PRINCIPAL (TABLA MODERNA 3-4 COLS O ESTUDIO PANORÁMICO 2 COLUMNAS) */}
+                                    {inspectorViewMode === 'grid' ? (() => {
+                                        const qGrid = inspectorSearchQuery.trim().toLowerCase();
+                                        const visibleGridItems = filteredCatalog.filter((item) => {
+                                            const valMm = selectedSessionForView.values?.[item.code]?.value_mm;
+                                            const isFilled = typeof valMm === 'number' && valMm > 0;
+                                            if (inspectorOnlyRegistered && !isFilled) return false;
+                                            if (
+                                                qGrid &&
+                                                !item.name.toLowerCase().includes(qGrid) &&
+                                                !item.code.toLowerCase().includes(qGrid)
+                                            ) {
+                                                return false;
+                                            }
+                                            return true;
+                                        });
+                                        const gridCols = windowWidth >= 1040 ? 4 : windowWidth >= 720 ? 3 : 2;
+
+                                        return (
+                                            <View style={{ flex: 1 }}>
+                                                {/* Barra moderna de búsqueda + categorías + filtro Solo registradas */}
+                                                <View style={panoStyles.gridToolbar}>
+                                                    <View style={panoStyles.gridSearchAndToggleRow}>
+                                                        <View style={panoStyles.gridSearchBox}>
+                                                            <Text style={panoStyles.inspectorSearchIcon}>🔍</Text>
+                                                            <TextInput
+                                                                style={panoStyles.inspectorSearchInput}
+                                                                placeholder="Buscar medida (ej. busto, cintura, cadera, hombro)..."
+                                                                placeholderTextColor="#8B8075"
+                                                                value={inspectorSearchQuery}
+                                                                onChangeText={setInspectorSearchQuery}
+                                                                autoCapitalize="none"
+                                                            />
+                                                            {inspectorSearchQuery.length > 0 && (
+                                                                <TouchableOpacity
+                                                                    onPress={() => setInspectorSearchQuery('')}
+                                                                    style={panoStyles.inspectorSearchClear}
+                                                                >
+                                                                    <Text style={panoStyles.inspectorSearchClearText}>✕</Text>
+                                                                </TouchableOpacity>
+                                                            )}
+                                                        </View>
+
                                                         <TouchableOpacity
-                                                            key={cat.id}
                                                             style={[
-                                                                styles.inspectorPill,
-                                                                inspectorCategoryFilter === cat.id && styles.inspectorPillActive,
+                                                                panoStyles.gridOnlyRegBtn,
+                                                                inspectorOnlyRegistered && panoStyles.gridOnlyRegBtnActive,
                                                             ]}
-                                                            onPress={() => setInspectorCategoryFilter(cat.id)}
+                                                            onPress={() => setInspectorOnlyRegistered((v) => !v)}
+                                                            activeOpacity={0.85}
                                                         >
                                                             <Text
                                                                 style={[
-                                                                    styles.inspectorPillText,
-                                                                    inspectorCategoryFilter === cat.id && styles.inspectorPillTextActive,
+                                                                    panoStyles.gridOnlyRegText,
+                                                                    inspectorOnlyRegistered && panoStyles.gridOnlyRegTextActive,
                                                                 ]}
                                                             >
-                                                                {cat.label}
+                                                                {inspectorOnlyRegistered ? '✓ ' : ''}Solo registradas ({registeredMeasureCount})
                                                             </Text>
                                                         </TouchableOpacity>
-                                                    ))}
+                                                    </View>
+
+                                                    <ScrollView
+                                                        horizontal
+                                                        showsHorizontalScrollIndicator={false}
+                                                        contentContainerStyle={panoStyles.groupChipsRow}
+                                                    >
+                                                        {[
+                                                            { id: 'all', label: 'Todas las medidas' },
+                                                            { id: 'torso_body', label: 'Torso y Busto' },
+                                                            { id: 'arms_sleeves', label: 'Brazos y Mangas' },
+                                                            { id: 'legs_pants', label: 'Piernas y Falda' },
+                                                            { id: 'fit_adjustment', label: 'Ajuste y Holguras' },
+                                                            { id: 'garment_design', label: 'Diseño de Prenda' },
+                                                        ].map((cat) => {
+                                                            const active = inspectorCategoryFilter === cat.id;
+                                                            return (
+                                                                <TouchableOpacity
+                                                                    key={cat.id}
+                                                                    style={[panoStyles.groupChip, active && panoStyles.groupChipActive]}
+                                                                    onPress={() => setInspectorCategoryFilter(cat.id)}
+                                                                >
+                                                                    <Text
+                                                                        style={[
+                                                                            panoStyles.groupChipText,
+                                                                            active && panoStyles.groupChipTextActive,
+                                                                        ]}
+                                                                    >
+                                                                        {cat.label}
+                                                                    </Text>
+                                                                </TouchableOpacity>
+                                                            );
+                                                        })}
+                                                    </ScrollView>
+                                                </View>
+
+                                                <ScrollView style={{ flex: 1 }} contentContainerStyle={panoStyles.modernGridScrollBody}>
+                                                    {visibleGridItems.length === 0 ? (
+                                                        <View style={panoStyles.inspectorEmpty}>
+                                                            <Text style={panoStyles.inspectorEmptyText}>
+                                                                Sin medidas registradas para este filtro. Toca «Solo registradas» para ver el catálogo completo.
+                                                            </Text>
+                                                        </View>
+                                                    ) : (
+                                                        <View
+                                                            style={[
+                                                                panoStyles.modernMeasGrid,
+                                                                Platform.OS === 'web' &&
+                                                                    ({
+                                                                        display: 'grid',
+                                                                        gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
+                                                                        gap: 10,
+                                                                    } as any),
+                                                            ]}
+                                                        >
+                                                            {visibleGridItems.map((item) => {
+                                                                const valItem = selectedSessionForView.values?.[item.code];
+                                                                const valMm = valItem?.value_mm;
+                                                                const isFilled = typeof valMm === 'number' && valMm > 0;
+                                                                const valDisplay = isFilled
+                                                                    ? selectedSessionForView.unit_system === 'in'
+                                                                        ? `${(valMm / 25.4).toFixed(2)} in`
+                                                                        : `${Number((valMm / 10).toFixed(1))} cm`
+                                                                    : 'Sin dato';
+                                                                const mmText = isFilled ? `${Math.round(valMm)} mm` : '';
+                                                                const hasSpecialMeta =
+                                                                    isFilled &&
+                                                                    valItem &&
+                                                                    (valItem.source === 'calculated' ||
+                                                                        (valItem.side && valItem.side !== 'none'));
+
+                                                                return (
+                                                                    <TouchableOpacity
+                                                                        key={item.code}
+                                                                        style={[
+                                                                            panoStyles.modernMeasCard,
+                                                                            isFilled && panoStyles.modernMeasCardFilled,
+                                                                        ]}
+                                                                        onPress={() => {
+                                                                            handleSelectSidebarMeasure(item.code);
+                                                                            setInspectorViewMode('mannequin');
+                                                                        }}
+                                                                        activeOpacity={0.82}
+                                                                    >
+                                                                        <Text style={panoStyles.modernMeasName} numberOfLines={2}>
+                                                                            {item.name}
+                                                                        </Text>
+                                                                        <View style={panoStyles.modernMeasValRow}>
+                                                                            <Text
+                                                                                style={[
+                                                                                    panoStyles.modernMeasVal,
+                                                                                    !isFilled && panoStyles.modernMeasValEmpty,
+                                                                                ]}
+                                                                            >
+                                                                                {valDisplay}
+                                                                            </Text>
+                                                                            {mmText ? (
+                                                                                <Text style={panoStyles.modernMeasMm}>({mmText})</Text>
+                                                                            ) : null}
+                                                                        </View>
+                                                                        <View style={panoStyles.modernMeasFooter}>
+                                                                            {hasSpecialMeta ? (
+                                                                                <View style={panoStyles.modernMetaBadge}>
+                                                                                    <Text style={panoStyles.modernMetaBadgeText}>
+                                                                                        {valItem.source === 'calculated' ? 'Calculada' : ''}
+                                                                                        {valItem.side && valItem.side !== 'none'
+                                                                                            ? ` · ${valItem.side === 'left' ? 'Izq' : 'Der'}`
+                                                                                            : ''}
+                                                                                    </Text>
+                                                                                </View>
+                                                                            ) : (
+                                                                                <Text style={panoStyles.modernTapHint}>
+                                                                                    Ver en maniquí →
+                                                                                </Text>
+                                                                            )}
+                                                                        </View>
+                                                                    </TouchableOpacity>
+                                                                );
+                                                            })}
+                                                        </View>
+                                                    )}
                                                 </ScrollView>
                                             </View>
-
-                                            <ScrollView style={{ flex: 1, padding: 16 }}>
-                                                <View style={styles.measGrid}>
-                                                    {filteredCatalog.map((item) => {
-                                                        const valItem = selectedSessionForView.values?.[item.code];
-                                                        const valMm = valItem?.value_mm;
-                                                        const isFilled = typeof valMm === 'number' && valMm > 0;
-                                                        const valDisplay = isFilled
-                                                            ? selectedSessionForView.unit_system === 'in'
-                                                                ? `${(valMm / 25.4).toFixed(2)} in`
-                                                                : `${(valMm / 10).toFixed(1)} cm`
-                                                            : '—';
-
-                                                        return (
-                                                            <View key={item.code} style={[styles.measItem, isFilled && styles.measItemFilled]}>
-                                                                <Text style={styles.measItemName}>{item.name}</Text>
-                                                                <Text style={[styles.measItemValue, isFilled && styles.measItemValueFilled]}>
-                                                                    {valDisplay}
-                                                                </Text>
-                                                                {isFilled && valItem && (
-                                                                    <View style={styles.measItemMetaRow}>
-                                                                        {valItem.side && valItem.side !== 'none' && (
-                                                                            <View style={styles.measItemBadge}>
-                                                                                <Text style={styles.measItemBadgeText}>
-                                                                                    {valItem.side === 'left' ? 'Izq' : 'Der'}
-                                                                                </Text>
-                                                                            </View>
-                                                                        )}
-                                                                        <View style={styles.measItemBadge}>
-                                                                            <Text style={styles.measItemBadgeText}>
-                                                                                {valItem.source === 'calculated' ? 'Calculada' : 'Directa'}
-                                                                            </Text>
-                                                                        </View>
-                                                                    </View>
-                                                                )}
-                                                            </View>
-                                                        );
-                                                    })}
-                                                </View>
-                                            </ScrollView>
-                                        </View>
-                                    ) : isSideBySide ? (
+                                        );
+                                    })() : isSideBySide ? (
                                         /* ESCRITORIO & TABLETA HORIZONTAL: 2 COLUMNAS SINCRONIZADAS (58% MANIQUÍ / 42% INSPECTOR) */
                                         <View style={panoStyles.splitBodyRow}>
                                             <View style={panoStyles.mannequinPaneSide}>
@@ -1614,5 +1723,126 @@ const panoStyles = StyleSheet.create({
         color: '#5C5248',
         fontSize: 12.5,
         fontWeight: '700',
+    },
+
+    // Tabla de Cotas Moderna (3-4 columnas responsive + tap-to-mannequin)
+    gridToolbar: {
+        backgroundColor: '#FAF7F2',
+        borderBottomWidth: 1,
+        borderBottomColor: '#E5DAC8',
+        paddingHorizontal: 18,
+        paddingVertical: 12,
+        gap: 10,
+    },
+    gridSearchAndToggleRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 10,
+    },
+    gridSearchBox: {
+        flex: 1,
+        minWidth: 220,
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: '#E2D6C3',
+        paddingHorizontal: 10,
+        height: 38,
+    },
+    gridOnlyRegBtn: {
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+        borderRadius: 999,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#D6C8B3',
+    },
+    gridOnlyRegBtnActive: {
+        backgroundColor: '#171411',
+        borderColor: '#C9A46C',
+    },
+    gridOnlyRegText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#5A4F44',
+    },
+    gridOnlyRegTextActive: {
+        color: '#FCF6BA',
+    },
+    modernGridScrollBody: {
+        padding: 16,
+    },
+    modernMeasGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    modernMeasCard: {
+        flexGrow: 1,
+        minWidth: 165,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 11,
+        borderWidth: 1,
+        borderColor: '#EAE1D4',
+        padding: 13,
+        gap: 5,
+    },
+    modernMeasCardFilled: {
+        borderColor: '#DECBA8',
+        borderLeftWidth: 3,
+        borderLeftColor: '#C9A46C',
+    },
+    modernMeasName: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#5C5248',
+        lineHeight: 16,
+    },
+    modernMeasValRow: {
+        flexDirection: 'row',
+        alignItems: 'baseline',
+        gap: 5,
+        marginTop: 2,
+    },
+    modernMeasVal: {
+        fontSize: 17,
+        fontWeight: '800',
+        color: '#171411',
+    },
+    modernMeasValEmpty: {
+        fontSize: 13,
+        fontWeight: '500',
+        color: '#A59A8E',
+    },
+    modernMeasMm: {
+        fontSize: 11,
+        color: '#8A7E72',
+        fontWeight: '600',
+    },
+    modernMeasFooter: {
+        marginTop: 2,
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    modernMetaBadge: {
+        backgroundColor: '#FAF3E6',
+        borderWidth: 1,
+        borderColor: '#E2D0B0',
+        borderRadius: 999,
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+    },
+    modernMetaBadgeText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#8A6A4A',
+    },
+    modernTapHint: {
+        fontSize: 10.5,
+        fontWeight: '700',
+        color: '#9A7643',
     },
 });

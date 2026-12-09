@@ -157,10 +157,10 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
         <View style={styles.tabContentSection}>
             {/* Encabezado Editorial de Sesiones */}
             <View style={styles.sectionHeaderRow}>
-                <View>
-                    <Text style={styles.sectionHeaderTitle}>HISTORIAL DE SESIONES DE MEDIDAS ({sessions.length})</Text>
+                <View style={{ flex: 1, minWidth: 220 }}>
+                    <Text style={styles.sectionHeaderTitle}>Historial de Sesiones de Medidas</Text>
                     <Text style={styles.sectionHeaderSubtitle}>
-                        Historial anatómico inmutable, comparación de versiones y trazabilidad por sujeto.
+                        Historial anatómico inmutable, comparación de versiones y trazabilidad por sujeto ({sessions.length}).
                     </Text>
                 </View>
                 {isInstitutional ? (
@@ -304,8 +304,10 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
                     }
                     activeOpacity={0.8}
                 >
-                    <Text style={[styles.kpiLabel, { color: '#E65100' }]}>⏳ BORRADORES</Text>
-                    <Text style={[styles.kpiValue, { color: '#E65100' }]}>{currentSubjectMetrics.draft}</Text>
+                    <Text style={styles.kpiLabel}>BORRADORES</Text>
+                    <Text style={[styles.kpiValue, currentSubjectMetrics.draft > 0 && { color: '#9A6B2F' }]}>
+                        {currentSubjectMetrics.draft}
+                    </Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -318,8 +320,8 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
                     }
                     activeOpacity={0.8}
                 >
-                    <Text style={[styles.kpiLabel, { color: '#1565C0' }]}>✅ VERIFICADAS</Text>
-                    <Text style={[styles.kpiValue, { color: '#1565C0' }]}>{currentSubjectMetrics.verified}</Text>
+                    <Text style={styles.kpiLabel}>VERIFICADAS</Text>
+                    <Text style={styles.kpiValue}>{currentSubjectMetrics.verified}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -332,8 +334,10 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
                     }
                     activeOpacity={0.8}
                 >
-                    <Text style={[styles.kpiLabel, { color: '#2E7D32' }]}>🛡️ FINALIZADAS</Text>
-                    <Text style={[styles.kpiValue, { color: '#2E7D32' }]}>{currentSubjectMetrics.completed}</Text>
+                    <Text style={styles.kpiLabel}>FINALIZADAS</Text>
+                    <Text style={[styles.kpiValue, currentSubjectMetrics.completed > 0 && { color: '#2E6B46' }]}>
+                        {currentSubjectMetrics.completed}
+                    </Text>
                 </TouchableOpacity>
             </View>
 
@@ -564,45 +568,45 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
 
                                 {/* Acciones de Sesión (B2-01, B2-05, B2-06, C-01, C-04) */}
                                 <View style={styles.cardItemFooter}>
+                                    <TouchableOpacity
+                                        onPress={() => onViewSessionDetails(s)}
+                                        style={styles.cardActionSecondary}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text style={styles.cardActionSecondaryText}>Ver Medidas & Maniquí</Text>
+                                    </TouchableOpacity>
+
                                     {s.status === 'draft' && (
                                         <TouchableOpacity
                                             onPress={() => {
                                                 const targetPerson = s.person_id ? personMap.get(s.person_id) || null : null;
                                                 onOpenFastCapture(targetPerson, s);
                                             }}
-                                            style={[styles.cardActionSecondary, { borderColor: '#E65100', backgroundColor: '#FFF8F2' }]}
+                                            style={[styles.cardActionSecondary, { borderColor: '#C9A46C', backgroundColor: '#FAF4E8' }]}
                                             activeOpacity={0.8}
                                         >
-                                            <Text style={[styles.cardActionSecondaryText, { color: '#E65100', fontWeight: '700' }]}>
-                                                ✏️ Reanudar Borrador
+                                            <Text style={[styles.cardActionSecondaryText, { color: '#7A5828', fontWeight: '700' }]}>
+                                                Reanudar Borrador
                                             </Text>
                                         </TouchableOpacity>
                                     )}
-
-                                    <TouchableOpacity
-                                        onPress={() => onViewSessionDetails(s)}
-                                        style={styles.cardActionSecondary}
-                                        activeOpacity={0.8}
-                                    >
-                                        <Text style={styles.cardActionSecondaryText}>👁️ [Ver medidas]</Text>
-                                    </TouchableOpacity>
 
                                     <TouchableOpacity
                                         onPress={() => onStartComparison(s)}
                                         style={styles.cardActionCompare}
                                         activeOpacity={0.8}
                                     >
-                                        <Text style={styles.cardActionCompareText}>⚖️ Comparar</Text>
+                                        <Text style={styles.cardActionCompareText}>Comparar</Text>
                                     </TouchableOpacity>
 
                                     {/* PUENTE CAD: Iniciar creación y patronaje desde esta sesión (Componente 4) */}
                                     <TouchableOpacity
                                         onPress={() => onOpenCadWizard(s)}
-                                        style={[styles.cardActionSecondary, { borderColor: colors.accent, backgroundColor: '#FFFDF9' }]}
+                                        style={[styles.cardActionSecondary, { borderColor: '#D6C6AE', backgroundColor: '#FAF7F2' }]}
                                         activeOpacity={0.8}
                                     >
-                                        <Text style={[styles.cardActionSecondaryText, { color: colors.accent, fontWeight: '700' }]}>
-                                            ✂️ Patronaje CAD
+                                        <Text style={[styles.cardActionSecondaryText, { color: '#4F4438', fontWeight: '700' }]}>
+                                            Patronaje CAD
                                         </Text>
                                     </TouchableOpacity>
 
@@ -620,7 +624,7 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
                                                 hasPatterns && { color: colors.champagneGold, fontWeight: '700' },
                                             ]}
                                         >
-                                            ✂️ [Ver patrones derivados] ({usedByPatterns.length})
+                                            Patrones ({usedByPatterns.length})
                                         </Text>
                                     </TouchableOpacity>
 
@@ -635,7 +639,7 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
                                             style={styles.cardActionPrimary}
                                             activeOpacity={0.85}
                                         >
-                                            <Text style={styles.cardActionPrimaryText}>⚡ Usar en Taller CAD</Text>
+                                            <Text style={styles.cardActionPrimaryText}>Usar en Taller CAD</Text>
                                         </TouchableOpacity>
                                     )}
                                 </View>
