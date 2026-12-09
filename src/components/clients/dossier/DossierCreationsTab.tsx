@@ -5,8 +5,10 @@
 // ==============================================================================
 
 import React, { useMemo, useState } from 'react';
-import { Image, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { colors } from '../../../theme/colors';
+import { useAuth } from '../../../context/AuthContext';
+import { deleteCreation } from '../../../services/creationService';
 import { Client } from '../../../types/client';
 import { Creation } from '../../../types/creation';
 import { MeasuredPerson } from '../../../types/personGroup';
@@ -32,6 +34,7 @@ interface DossierCreationsTabProps {
         garmentType?: GarmentType | null;
         executionId?: string | null;
     }) => void;
+    onCreationDeleted?: (creationId: string) => void;
 }
 
 export const DossierCreationsTab: React.FC<DossierCreationsTabProps> = ({
@@ -46,7 +49,26 @@ export const DossierCreationsTab: React.FC<DossierCreationsTabProps> = ({
     formatDate,
     onOpenCreation,
     onOpenCad,
+    onCreationDeleted,
 }) => {
+    const { role } = useAuth();
+    const isAdmin = role === 'admin';
+    const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+    const [deletingId, setDeletingId] = useState<string | null>(null);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
+
+    const handleConfirmDeleteCreation = async (creationId: string) => {
+        setDeletingId(creationId);
+        setDeleteError(null);
+        const res = await deleteCreation(creationId);
+        setDeletingId(null);
+        if (!res.success) {
+            setDeleteError(res.error || 'No se pudo eliminar la creación (puede tener registros comerciales o técnicos vinculados).');
+            return;
+        }
+        setConfirmDeleteId(null);
+        onCreationDeleted?.(creationId);
+    };
     // Filtros de creaciones
     const [creationSubjectFilter, setCreationSubjectFilter] = useState<string>('all'); // 'all' | 'titular' | personId
     const [creationStatusFilter, setCreationStatusFilter] = useState<string>('all');
@@ -507,7 +529,101 @@ export const DossierCreationsTab: React.FC<DossierCreationsTabProps> = ({
 
                                 {c.notes ? <Text style={styles.cardItemNotes}>“{c.notes}”</Text> : null}
 
+                                {deleteError && confirmDeleteId === c.id ? (
+                                    <View
+                                        style={{
+                                            marginBottom: 10,
+                                            padding: 8,
+                                            borderRadius: 6,
+                                            backgroundColor: '#FEF2F2',
+                                            borderWidth: 1,
+                                            borderColor: '#FECACA',
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 11, color: '#B91C1C', fontWeight: '600' }}>
+                                            ⚠️ {deleteError}
+                                        </Text>
+                                    </View>
+                                ) : null}
+
                                 <View style={styles.cardItemFooter}>
+                                    {isAdmin && !activePattern && (c.status === 'draft' || c.status === 'active') && (
+                                        confirmDeleteId === c.id ? (
+                                            <View
+                                                style={{
+                                                    flexDirection: 'row',
+                                                    alignItems: 'center',
+                                                    flexWrap: 'wrap',
+                                                    gap: 6,
+                                                    backgroundColor: '#FEF2F2',
+                                                    borderWidth: 1,
+                                                    borderColor: '#FECACA',
+                                                    borderRadius: 6,
+                                                    paddingHorizontal: 10,
+                                                    paddingVertical: 5,
+                                                    marginRight: 'auto',
+                                                }}
+                                            >
+                                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#991B1B' }}>
+                                                    ¿Eliminar creación?
+                                                </Text>
+                                                <TouchableOpacity
+                                                    onPress={() => handleConfirmDeleteCreation(c.id)}
+                                                    disabled={deletingId === c.id}
+                                                    style={{
+                                                        backgroundColor: '#B91C1C',
+                                                        paddingHorizontal: 10,
+                                                        paddingVertical: 4,
+                                                        borderRadius: 4,
+                                                    }}
+                                                    activeOpacity={0.85}
+                                                >
+                                                    {deletingId === c.id ? (
+                                                        <ActivityIndicator size="small" color="#FFFFFF" />
+                                                    ) : (
+                                                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#FFFFFF' }}>
+                                                            Confirmar
+                                                        </Text>
+                                                    )}
+                                                </TouchableOpacity>
+                                                <TouchableOpacity
+                                                    onPress={() => {
+                                                        setConfirmDeleteId(null);
+                                                        setDeleteError(null);
+                                                    }}
+                                                    disabled={deletingId === c.id}
+                                                    style={{ paddingHorizontal: 6, paddingVertical: 4 }}
+                                                    activeOpacity={0.8}
+                                                >
+                                                    <Text style={{ fontSize: 11, fontWeight: '600', color: '#6B7280' }}>
+                                                        Cancelar
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            </View>
+                                        ) : (
+                                            <TouchableOpacity
+                                                onPress={() => {
+                                                    setDeleteError(null);
+                                                    setConfirmDeleteId(c.id);
+                                                }}
+                                                style={{
+                                                    paddingHorizontal: 10,
+                                                    paddingVertical: 7,
+                                                    borderRadius: 6,
+                                                    borderWidth: 1,
+                                                    borderColor: '#F2C6C6',
+                                                    backgroundColor: '#FFF7F7',
+                                                    marginRight: 'auto',
+                                                }}
+                                                activeOpacity={0.8}
+                                            >
+                                                <Text style={{ fontSize: 11, fontWeight: '600', color: '#9E2A2B' }}>
+                                                    🗑 Eliminar
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )
+                                    )}
+
                                     {onOpenCreation && (
                                         <TouchableOpacity
                                             onPress={() => onOpenCreation(c.id)}
