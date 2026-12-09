@@ -5,8 +5,19 @@
 // ==============================================================================
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { colors } from '../../../theme/colors';
+import {
+    Image,
+    Modal,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+    useWindowDimensions,
+} from 'react-native';
+import { typography } from '../../../theme/typography';
 import { Client } from '../../../types/client';
 import { MeasuredPerson } from '../../../types/personGroup';
 import { MeasurementSession } from '../../../types/pattern/measurement';
@@ -15,7 +26,15 @@ import { AtelierGrandAnatomicalMannequin } from '../../pattern/AtelierGrandAnato
 import { AtelierFastMeasurementCaptureModal } from '../../pattern/AtelierFastMeasurementCaptureModal';
 import { PersonCreationCadWizardModal } from '../../pattern/PersonCreationCadWizardModal';
 import { printA4MeasurementSheet } from '../../../utils/printMeasurementSheetHelper';
-import { AnatomicalPerspective, BodyDemographicType } from '../../../engine/pattern/catalog/anatomicalMapping';
+import {
+    ANATOMICAL_COTAS_MAPPING,
+    AnatomicalDisplayGroup,
+    AnatomicalPerspective,
+    BodyDemographicType,
+    DORSAL_EXCLUSIVE_COTA_CODES,
+    TORSO_EXCLUDED_COTA_CODES,
+    resolveMeasurementValueMm,
+} from '../../../engine/pattern/catalog/anatomicalMapping';
 import { styles } from './clientDossierStyles';
 
 const DEMOGRAPHIC_AVATARS: Record<string, any> = {
@@ -90,14 +109,21 @@ export const DossierModals: React.FC<DossierModalsProps> = ({
     onOpenCadWizard,
     onOpenFastCapture,
 }) => {
+    const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+    const isSideBySide = windowWidth >= 880; // Escritorio y Tableta Horizontal
+    const isCompactViewport = windowWidth < 680; // Móvil
+
     // Estados internos del Inspector Anatómico
     const [inspectorCategoryFilter, setInspectorCategoryFilter] = useState<string>('all');
     const [inspectorViewMode, setInspectorViewMode] = useState<'grid' | 'mannequin'>('grid');
     const [inspectorPerspective, setInspectorPerspective] = useState<AnatomicalPerspective>('front');
     const [inspectorSelectedCode, setInspectorSelectedCode] = useState<string | null>(null);
     const [inspectorMannequinMode, setInspectorMannequinMode] = useState<'full_body' | 'torso'>('full_body');
-    const [inspectorDensityMode, setInspectorDensityMode] = useState<'all' | 'summary'>('all');
+    const [inspectorDensityMode, setInspectorDensityMode] = useState<'all' | 'summary'>('summary');
     const [inspectorDemographic, setInspectorDemographic] = useState<BodyDemographicType>('woman');
+    const [inspectorOnlyRegistered, setInspectorOnlyRegistered] = useState<boolean>(true);
+    const [mannequinGroupFilter, setMannequinGroupFilter] = useState<AnatomicalDisplayGroup>('all');
+    const [inspectorSearchQuery, setInspectorSearchQuery] = useState<string>('');
 
     // Demografía derivada para el maniquí
     const derivedInspectorDemographic = useMemo<BodyDemographicType>(() => {
@@ -111,15 +137,25 @@ export const DossierModals: React.FC<DossierModalsProps> = ({
         return 'woman';
     }, [selectedSessionForView, personMap]);
 
+    const selectedSessionId = selectedSessionForView?.id || null;
     useEffect(() => {
-        if (selectedSessionForView) {
+        if (!selectedSessionId) return;
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (cancelled) return;
             setInspectorDemographic(derivedInspectorDemographic);
             setInspectorMannequinMode('full_body');
-            setInspectorDensityMode('all');
+            setInspectorDensityMode('summary');
             setInspectorPerspective('front');
             setInspectorSelectedCode(null);
-        }
-    }, [selectedSessionForView?.id, derivedInspectorDemographic]);
+            setInspectorOnlyRegistered(true);
+            setMannequinGroupFilter('all');
+            setInspectorSearchQuery('');
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedSessionId, derivedInspectorDemographic]);
 
     const inspectorMeasurementsMm = useMemo(() => {
         const res: Record<string, number> = {};
@@ -133,12 +169,99 @@ export const DossierModals: React.FC<DossierModalsProps> = ({
         return res;
     }, [selectedSessionForView]);
 
+    const registeredMeasureCount = useMemo(() => {
+        return Object.values(inspectorMeasurementsMm).filter((v) => typeof v === 'number' && v > 0).length;
+    }, [inspectorMeasurementsMm]);
+
+    // Lista sincronizada de cotas para el Inspector Lateral del Maniquí
+    const anatomicalGroupByCode = useMemo(() => {
+        const map = new Map<string, AnatomicalDisplayGroup>();
+        ANATOMICAL_COTAS_MAPPING.forEach((c) => map.set(c.code, c.group));
+        return map;
+    }, []);
+
+    const inspectorSidebarItems = useMemo(() => {
+        const q = inspectorSearchQuery.trim().toLowerCase();
+        return MASTER_MEASUREMENT_CATALOG.map((item) => {
+            const valMm = resolveMeasurementValueMm(inspectorMeasurementsMm, item.code);
+            const isRegistered = typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0;
+            const group = anatomicalGroupByCode.get(item.code) || null;
+            return {
+                code: item.code,
+                name: item.name,
+                category: item.category,
+                group,
+                valMm: isRegistered ? valMm : null,
+                isRegistered,
+            };
+        }).filter((row) => {
+            if (inspectorOnlyRegistered && !row.isRegistered && row.code !== inspectorSelectedCode) {
+                return false;
+            }
+            if (mannequinGroupFilter !== 'all') {
+                if (row.group && row.group !== mannequinGroupFilter) return false;
+                if (!row.group) {
+                    if (mannequinGroupFilter === 'arms' && row.category !== 'arms_sleeves') return false;
+                    if (mannequinGroupFilter === 'lower' && row.category !== 'legs_pants') return false;
+                    if (
+                        (mannequinGroupFilter === 'bust_torso' ||
+                            mannequinGroupFilter === 'waist_hip' ||
+                            mannequinGroupFilter === 'back_neck') &&
+                        row.category !== 'torso_body'
+                    ) {
+                        return false;
+                    }
+                }
+            }
+            if (q && !row.name.toLowerCase().includes(q) && !row.code.toLowerCase().includes(q)) {
+                return false;
+            }
+            return true;
+        });
+    }, [
+        inspectorMeasurementsMm,
+        anatomicalGroupByCode,
+        inspectorOnlyRegistered,
+        inspectorSelectedCode,
+        mannequinGroupFilter,
+        inspectorSearchQuery,
+    ]);
+
+    const handleSelectSidebarMeasure = (code: string) => {
+        if (inspectorSelectedCode === code) {
+            setInspectorSelectedCode(null);
+            return;
+        }
+        setInspectorSelectedCode(code);
+        // Conmutar automáticamente vista/perspectiva para que la cota elegida siempre brille en el maniquí
+        if (DORSAL_EXCLUSIVE_COTA_CODES.has(code)) {
+            setInspectorMannequinMode('full_body');
+            setInspectorPerspective('back');
+        } else if (TORSO_EXCLUDED_COTA_CODES.has(code) && inspectorMannequinMode === 'torso') {
+            setInspectorMannequinMode('full_body');
+        }
+    };
+
+    const computedStageHeight = useMemo(() => {
+        if (isSideBySide) {
+            return Math.max(460, Math.min(720, Math.round(windowHeight * 0.63)));
+        }
+        return Math.max(440, Math.min(620, Math.round(windowHeight * 0.54)));
+    }, [isSideBySide, windowHeight]);
+
     return (
         <>
-            {/* MODAL 1: VISOR DETALLADO DE MEDIDAS DE UNA SESIÓN (REDISEÑO FASE B2 — B2-05) */}
-            <Modal visible={Boolean(selectedSessionForView)} animationType="fade" transparent>
-                <View style={styles.modalOverlay}>
-                    <View style={[styles.modalCard, { maxWidth: 780 }]}>
+            {/* MODAL 1: VISOR PANORÁMICO DETALLADO DE MEDIDAS Y MANIQUÍ ANATÓMICO (M01) */}
+            <Modal visible={Boolean(selectedSessionForView)} animationType="fade" transparent onRequestClose={onCloseInspector}>
+                <View style={panoStyles.overlay}>
+                    <View
+                        style={[
+                            panoStyles.modalShell,
+                            inspectorViewMode === 'mannequin'
+                                ? { maxWidth: 1240, width: isCompactViewport ? '98%' : '95%', height: isCompactViewport ? '96%' : '93%' }
+                                : { maxWidth: 960, width: isCompactViewport ? '97%' : '92%', maxHeight: '92%' },
+                        ]}
+                    >
                         {selectedSessionForView && (() => {
                             const sessionPerson = selectedSessionForView.person_id
                                 ? personMap.get(selectedSessionForView.person_id)
@@ -158,115 +281,452 @@ export const DossierModals: React.FC<DossierModalsProps> = ({
                                 return item.category === inspectorCategoryFilter;
                             });
 
-                            return (
-                                <>
-                                    <View style={styles.modalHeader}>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                                            <View style={styles.sessionAvatarWrap}>
-                                                <Image source={avatar} style={styles.sessionAvatarImg} resizeMode="cover" />
-                                            </View>
-                                            <View style={{ marginLeft: 12, flex: 1 }}>
-                                                <Text style={styles.modalSuper}>DETALLE ANATÓMICO DE LA SESIÓN · ALTA COSTURA</Text>
-                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                                    <Text style={styles.modalTitle}>
-                                                        {sessionPerson ? sessionPerson.full_name : `${client.full_name} (Titular)`}
+                            const inspectorSidebarContent = (
+                                <View style={[panoStyles.inspectorPanel, !isSideBySide && panoStyles.inspectorPanelStacked]}>
+                                    <View style={panoStyles.inspectorPanelHead}>
+                                        <Text style={panoStyles.inspectorPanelTitle}>
+                                            INSPECTOR DE COTAS ({registeredMeasureCount} REGISTRADAS)
+                                        </Text>
+                                        <Text style={panoStyles.inspectorPanelSub}>
+                                            Toca cualquier medida para iluminarla sobre el maniquí.
+                                        </Text>
+                                    </View>
+
+                                    <View style={panoStyles.inspectorSearchWrap}>
+                                        <Text style={panoStyles.inspectorSearchIcon}>🔍</Text>
+                                        <TextInput
+                                            style={panoStyles.inspectorSearchInput}
+                                            placeholder="Buscar cota (ej. busto, cintura, brazo)..."
+                                            placeholderTextColor="#8B8075"
+                                            value={inspectorSearchQuery}
+                                            onChangeText={setInspectorSearchQuery}
+                                            autoCapitalize="none"
+                                        />
+                                        {inspectorSearchQuery.length > 0 && (
+                                            <TouchableOpacity
+                                                onPress={() => setInspectorSearchQuery('')}
+                                                style={panoStyles.inspectorSearchClear}
+                                            >
+                                                <Text style={panoStyles.inspectorSearchClearText}>✕</Text>
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
+
+                                    <ScrollView
+                                        horizontal
+                                        showsHorizontalScrollIndicator={false}
+                                        style={panoStyles.groupChipsScroll}
+                                        contentContainerStyle={panoStyles.groupChipsRow}
+                                    >
+                                        {(
+                                            [
+                                                { id: 'all', label: 'Todas' },
+                                                { id: 'bust_torso', label: 'Busto' },
+                                                { id: 'waist_hip', label: 'Cintura' },
+                                                { id: 'back_neck', label: 'Espalda' },
+                                                { id: 'arms', label: 'Brazos' },
+                                                { id: 'lower', label: 'Inferior' },
+                                            ] as const
+                                        ).map((g) => {
+                                            const active = mannequinGroupFilter === g.id;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={g.id}
+                                                    style={[panoStyles.groupChip, active && panoStyles.groupChipActive]}
+                                                    onPress={() => {
+                                                        setMannequinGroupFilter(g.id);
+                                                        if ((g.id === 'arms' || g.id === 'lower') && inspectorMannequinMode === 'torso') {
+                                                            setInspectorMannequinMode('full_body');
+                                                        }
+                                                        if (g.id === 'back_neck') {
+                                                            setInspectorMannequinMode('full_body');
+                                                            setInspectorPerspective('back');
+                                                        }
+                                                    }}
+                                                    activeOpacity={0.82}
+                                                >
+                                                    <Text style={[panoStyles.groupChipText, active && panoStyles.groupChipTextActive]}>
+                                                        {g.label}
                                                     </Text>
-                                                    {isRectification ? (
-                                                        <View style={styles.rectificationBadge}>
-                                                            <Text style={styles.rectificationBadgeText}>
-                                                                🔄 Rectificación v{selectedSessionForView.version_number}
-                                                            </Text>
-                                                        </View>
-                                                    ) : (
-                                                        <View style={styles.versionBadgeClean}>
-                                                            <Text style={styles.versionBadgeCleanText}>
-                                                                v{selectedSessionForView.version_number}
-                                                            </Text>
-                                                        </View>
-                                                    )}
-                                                    <View
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </ScrollView>
+
+                                    <ScrollView
+                                        style={isSideBySide ? panoStyles.inspectorListFlex : panoStyles.inspectorListStacked}
+                                        showsVerticalScrollIndicator={true}
+                                        nestedScrollEnabled
+                                    >
+                                        {inspectorSidebarItems.length === 0 ? (
+                                            <View style={panoStyles.inspectorEmpty}>
+                                                <Text style={panoStyles.inspectorEmptyText}>
+                                                    Sin cotas coincidentes con el filtro actual.
+                                                </Text>
+                                            </View>
+                                        ) : (
+                                            inspectorSidebarItems.map((row) => {
+                                                const isRowSelected = inspectorSelectedCode === row.code;
+                                                const cmStr =
+                                                    row.valMm !== null
+                                                        ? selectedSessionForView.unit_system === 'in'
+                                                            ? `${(row.valMm / 25.4).toFixed(2)} in`
+                                                            : `${Number((row.valMm / 10).toFixed(1))} cm`
+                                                        : 'No registrada';
+                                                const mmStr = row.valMm !== null ? `${Math.round(row.valMm)} mm` : '';
+
+                                                return (
+                                                    <TouchableOpacity
+                                                        key={row.code}
                                                         style={[
-                                                            styles.statusTag,
-                                                            selectedSessionForView.status === 'completed'
-                                                                ? { backgroundColor: '#E8F5E9' }
-                                                                : selectedSessionForView.status === 'verified'
-                                                                ? { backgroundColor: '#E3F2FD' }
-                                                                : { backgroundColor: '#FFF3E0' },
+                                                            panoStyles.measureRow,
+                                                            isRowSelected && panoStyles.measureRowSelected,
                                                         ]}
+                                                        onPress={() => handleSelectSidebarMeasure(row.code)}
+                                                        activeOpacity={0.8}
                                                     >
                                                         <Text
                                                             style={[
-                                                                styles.statusTagText,
-                                                                selectedSessionForView.status === 'completed'
-                                                                    ? { color: '#2E7D32' }
-                                                                    : selectedSessionForView.status === 'verified'
-                                                                    ? { color: '#1565C0' }
-                                                                    : { color: '#E65100' },
+                                                                panoStyles.measureRowName,
+                                                                isRowSelected && panoStyles.measureRowNameSelected,
+                                                                !row.isRegistered && panoStyles.measureRowNameMissing,
                                                             ]}
+                                                            numberOfLines={1}
                                                         >
-                                                            {selectedSessionForView.status === 'completed'
-                                                                ? '🛡️ FINALIZADA'
+                                                            {row.name}
+                                                        </Text>
+                                                        <View style={panoStyles.measureRowValWrap}>
+                                                            <Text
+                                                                style={[
+                                                                    panoStyles.measureRowVal,
+                                                                    isRowSelected && panoStyles.measureRowValSelected,
+                                                                    !row.isRegistered && panoStyles.measureRowValMissing,
+                                                                ]}
+                                                            >
+                                                                {cmStr}
+                                                            </Text>
+                                                            {mmStr ? (
+                                                                <Text
+                                                                    style={[
+                                                                        panoStyles.measureRowMm,
+                                                                        isRowSelected && panoStyles.measureRowMmSelected,
+                                                                    ]}
+                                                                >
+                                                                    ({mmStr})
+                                                                </Text>
+                                                            ) : null}
+                                                        </View>
+                                                    </TouchableOpacity>
+                                                );
+                                            })
+                                        )}
+                                    </ScrollView>
+                                </View>
+                            );
+
+                            return (
+                                <>
+                                    {/* 1. CABECERA FIJA OBSIDIAN & CHAMPAGNE GOLD */}
+                                    <View style={panoStyles.stickyHeader}>
+                                        <View style={panoStyles.headerLeftCluster}>
+                                            <View style={panoStyles.headerAvatarWrap}>
+                                                <Image source={avatar} style={panoStyles.headerAvatarImg} resizeMode="cover" />
+                                            </View>
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={panoStyles.headerEyebrow} numberOfLines={1}>
+                                                    ✦ DETALLE ANATÓMICO DE LA SESIÓN · ALTA COSTURA
+                                                </Text>
+                                                <View style={panoStyles.headerTitleRow}>
+                                                    <Text style={panoStyles.headerTitle} numberOfLines={1}>
+                                                        {sessionPerson ? sessionPerson.full_name : `${client.full_name} (Titular)`}
+                                                    </Text>
+                                                    <View style={panoStyles.headerVersionPill}>
+                                                        <Text style={panoStyles.headerVersionText}>
+                                                            {isRectification
+                                                                ? `🔄 v${selectedSessionForView.version_number}`
+                                                                : `v${selectedSessionForView.version_number}`}
+                                                        </Text>
+                                                    </View>
+                                                    <View
+                                                        style={[
+                                                            panoStyles.headerStatusPill,
+                                                            selectedSessionForView.status === 'completed'
+                                                                ? panoStyles.headerStatusDone
                                                                 : selectedSessionForView.status === 'verified'
-                                                                ? '✅ VERIFICADA'
-                                                                : '⏳ BORRADOR'}
+                                                                ? panoStyles.headerStatusVerified
+                                                                : panoStyles.headerStatusDraft,
+                                                        ]}
+                                                    >
+                                                        <Text style={panoStyles.headerStatusText}>
+                                                            {selectedSessionForView.status === 'completed'
+                                                                ? 'FINALIZADA'
+                                                                : selectedSessionForView.status === 'verified'
+                                                                ? 'VERIFICADA'
+                                                                : 'BORRADOR'}
                                                         </Text>
                                                     </View>
                                                 </View>
-                                                <Text style={styles.sessionSubMeta}>
-                                                    📅 Fecha de toma: {formatDate(selectedSessionForView.session_date)} · Sistema: {selectedSessionForView.unit_system?.toUpperCase() || 'CM'}
+                                                <Text style={panoStyles.headerMeta} numberOfLines={1}>
+                                                    Fecha: {formatDate(selectedSessionForView.session_date)} · Sistema:{' '}
+                                                    {selectedSessionForView.unit_system?.toUpperCase() || 'CM'} · {registeredMeasureCount}/
+                                                    {MASTER_MEASUREMENT_CATALOG.length} medidas registradas
                                                     {sessionPerson?.reference_id ? ` · Ref: ${sessionPerson.reference_id}` : ''}
                                                 </Text>
                                             </View>
                                         </View>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+
+                                        <View style={panoStyles.headerRightCluster}>
                                             <TouchableOpacity
-                                                onPress={() => printA4MeasurementSheet(client, sessionPerson || null, selectedSessionForView)}
-                                                style={styles.printA4Btn}
-                                                activeOpacity={0.8}
+                                                onPress={() =>
+                                                    printA4MeasurementSheet(client, sessionPerson || null, selectedSessionForView)
+                                                }
+                                                style={panoStyles.headerA4Btn}
+                                                activeOpacity={0.82}
                                             >
-                                                <Text style={styles.printA4BtnText}>🖨️ Ficha A4</Text>
+                                                <Text style={panoStyles.headerA4BtnText}>🖨️ Ficha A4</Text>
                                             </TouchableOpacity>
                                             <TouchableOpacity
                                                 onPress={onCloseInspector}
-                                                style={styles.modalCloseBtn}
+                                                style={panoStyles.headerCloseBtn}
+                                                accessibilityLabel="Cerrar visor anatómico"
                                             >
-                                                <Text style={styles.modalCloseBtnText}>✕</Text>
+                                                <Text style={panoStyles.headerCloseBtnText}>✕</Text>
                                             </TouchableOpacity>
                                         </View>
+                                    </View>
+
+                                    {/* 2. BARRA ÚNICA OBSIDIAN DE MODOS Y CONTROLES (SCROLL HORIZONTAL EN TABLETA/MÓVIL) */}
+                                    <View style={panoStyles.controlStripWrap}>
+                                        <ScrollView
+                                            horizontal
+                                            showsHorizontalScrollIndicator={false}
+                                            contentContainerStyle={panoStyles.controlStripRow}
+                                        >
+                                            {/* Alternador Tabla vs Maniquí */}
+                                            <View style={panoStyles.modeTabsGroup}>
+                                                <TouchableOpacity
+                                                    style={[
+                                                        panoStyles.modeTabBtn,
+                                                        inspectorViewMode === 'grid' && panoStyles.modeTabBtnActive,
+                                                    ]}
+                                                    onPress={() => setInspectorViewMode('grid')}
+                                                    activeOpacity={0.85}
+                                                >
+                                                    <Text
+                                                        style={[
+                                                            panoStyles.modeTabText,
+                                                            inspectorViewMode === 'grid' && panoStyles.modeTabTextActive,
+                                                        ]}
+                                                    >
+                                                        Tabla de Cotas ({registeredMeasureCount})
+                                                    </Text>
+                                                </TouchableOpacity>
+                                                <TouchableOpacity
+                                                    style={[
+                                                        panoStyles.modeTabBtn,
+                                                        inspectorViewMode === 'mannequin' && panoStyles.modeTabBtnActive,
+                                                    ]}
+                                                    onPress={() => setInspectorViewMode('mannequin')}
+                                                    activeOpacity={0.85}
+                                                >
+                                                    <Text
+                                                        style={[
+                                                            panoStyles.modeTabText,
+                                                            inspectorViewMode === 'mannequin' && panoStyles.modeTabTextActive,
+                                                        ]}
+                                                    >
+                                                        Ver en Maniquí Anatómico
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            </View>
+
+                                            {inspectorViewMode === 'mannequin' && (
+                                                <>
+                                                    <View style={panoStyles.stripDivider} />
+
+                                                    {/* Vista: Cuerpo Completo | Torso (Stockman) */}
+                                                    <View style={panoStyles.segPillGroup}>
+                                                        <TouchableOpacity
+                                                            style={[
+                                                                panoStyles.segPill,
+                                                                inspectorMannequinMode === 'full_body' && panoStyles.segPillActive,
+                                                            ]}
+                                                            onPress={() => setInspectorMannequinMode('full_body')}
+                                                        >
+                                                            <Text
+                                                                style={[
+                                                                    panoStyles.segPillText,
+                                                                    inspectorMannequinMode === 'full_body' && panoStyles.segPillTextActive,
+                                                                ]}
+                                                            >
+                                                                Cuerpo Completo
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                        <TouchableOpacity
+                                                            style={[
+                                                                panoStyles.segPill,
+                                                                inspectorMannequinMode === 'torso' && panoStyles.segPillActive,
+                                                            ]}
+                                                            onPress={() => {
+                                                                setInspectorMannequinMode('torso');
+                                                                setInspectorPerspective('front');
+                                                                if (mannequinGroupFilter === 'arms' || mannequinGroupFilter === 'lower') {
+                                                                    setMannequinGroupFilter('all');
+                                                                }
+                                                            }}
+                                                        >
+                                                            <Text
+                                                                style={[
+                                                                    panoStyles.segPillText,
+                                                                    inspectorMannequinMode === 'torso' && panoStyles.segPillTextActive,
+                                                                ]}
+                                                            >
+                                                                Torso
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    </View>
+
+                                                    {/* Perspectiva: Frontal | Espalda */}
+                                                    <View style={panoStyles.segPillGroup}>
+                                                        <TouchableOpacity
+                                                            style={[
+                                                                panoStyles.segPill,
+                                                                inspectorPerspective === 'front' && panoStyles.segPillActive,
+                                                            ]}
+                                                            onPress={() => setInspectorPerspective('front')}
+                                                        >
+                                                            <Text
+                                                                style={[
+                                                                    panoStyles.segPillText,
+                                                                    inspectorPerspective === 'front' && panoStyles.segPillTextActive,
+                                                                ]}
+                                                            >
+                                                                Frontal
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                        <TouchableOpacity
+                                                            style={[
+                                                                panoStyles.segPill,
+                                                                inspectorPerspective === 'back' && panoStyles.segPillActive,
+                                                            ]}
+                                                            onPress={() => {
+                                                                setInspectorMannequinMode('full_body');
+                                                                setInspectorPerspective('back');
+                                                            }}
+                                                        >
+                                                            <Text
+                                                                style={[
+                                                                    panoStyles.segPillText,
+                                                                    inspectorPerspective === 'back' && panoStyles.segPillTextActive,
+                                                                ]}
+                                                            >
+                                                                Espalda
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    </View>
+
+                                                    {/* Modo Visual: Resumen (5) | Todas */}
+                                                    <View style={panoStyles.segPillGroup}>
+                                                        <TouchableOpacity
+                                                            style={[
+                                                                panoStyles.segPill,
+                                                                inspectorDensityMode === 'summary' && panoStyles.segPillActive,
+                                                            ]}
+                                                            onPress={() => setInspectorDensityMode('summary')}
+                                                        >
+                                                            <Text
+                                                                style={[
+                                                                    panoStyles.segPillText,
+                                                                    inspectorDensityMode === 'summary' && panoStyles.segPillTextActive,
+                                                                ]}
+                                                            >
+                                                                Resumen (5)
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                        <TouchableOpacity
+                                                            style={[
+                                                                panoStyles.segPill,
+                                                                inspectorDensityMode === 'all' && panoStyles.segPillActive,
+                                                            ]}
+                                                            onPress={() => setInspectorDensityMode('all')}
+                                                        >
+                                                            <Text
+                                                                style={[
+                                                                    panoStyles.segPillText,
+                                                                    inspectorDensityMode === 'all' && panoStyles.segPillTextActive,
+                                                                ]}
+                                                            >
+                                                                Todas
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    </View>
+
+                                                    {/* Arquetipo Corporal: Mujer | Hombre | Niña | Niño */}
+                                                    <View style={panoStyles.segPillGroup}>
+                                                        {(
+                                                            [
+                                                                { id: 'woman', label: 'Mujer' },
+                                                                { id: 'man', label: 'Hombre' },
+                                                                { id: 'girl', label: 'Niña' },
+                                                                { id: 'boy', label: 'Niño' },
+                                                            ] as const
+                                                        ).map((arch) => (
+                                                            <TouchableOpacity
+                                                                key={arch.id}
+                                                                style={[
+                                                                    panoStyles.segPill,
+                                                                    inspectorDemographic === arch.id && panoStyles.segPillActive,
+                                                                ]}
+                                                                onPress={() => setInspectorDemographic(arch.id)}
+                                                            >
+                                                                <Text
+                                                                    style={[
+                                                                        panoStyles.segPillText,
+                                                                        inspectorDemographic === arch.id && panoStyles.segPillTextActive,
+                                                                    ]}
+                                                                >
+                                                                    {arch.label}
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        ))}
+                                                    </View>
+
+                                                    {/* Toggle Solo Registradas */}
+                                                    <TouchableOpacity
+                                                        style={[
+                                                            panoStyles.onlyRegBtn,
+                                                            inspectorOnlyRegistered && panoStyles.onlyRegBtnActive,
+                                                        ]}
+                                                        onPress={() => setInspectorOnlyRegistered((v) => !v)}
+                                                        activeOpacity={0.85}
+                                                    >
+                                                        <Text
+                                                            style={[
+                                                                panoStyles.onlyRegBtnText,
+                                                                inspectorOnlyRegistered && panoStyles.onlyRegBtnTextActive,
+                                                            ]}
+                                                        >
+                                                            {inspectorOnlyRegistered ? '✓ ' : ''}Solo registradas ({registeredMeasureCount})
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                </>
+                                            )}
+                                        </ScrollView>
                                     </View>
 
                                     {/* Notas de la Sesión si existen */}
                                     {selectedSessionForView.notes ? (
-                                        <View style={styles.inspectorNotesBox}>
-                                            <Text style={styles.inspectorNotesLabel}>OBSERVACIONES DE LA TOMA:</Text>
-                                            <Text style={styles.inspectorNotesText}>“{selectedSessionForView.notes}”</Text>
+                                        <View style={panoStyles.notesStrip}>
+                                            <Text style={panoStyles.notesStripLabel}>OBSERVACIONES:</Text>
+                                            <Text style={panoStyles.notesStripText} numberOfLines={2}>
+                                                «{selectedSessionForView.notes}»
+                                            </Text>
                                         </View>
                                     ) : null}
 
-                                    {/* Selector de Modo de Visualización: Tabla vs Maniquí */}
-                                    <View style={styles.inspectorModeToggleRow}>
-                                        <TouchableOpacity
-                                            style={[styles.inspectorModeBtn, inspectorViewMode === 'grid' && styles.inspectorModeBtnActive]}
-                                            onPress={() => setInspectorViewMode('grid')}
-                                            activeOpacity={0.85}
-                                        >
-                                            <Text style={[styles.inspectorModeBtnText, inspectorViewMode === 'grid' && styles.inspectorModeBtnTextActive]}>
-                                                📋 Tabla de Cotas ({Object.keys(selectedSessionForView.values || {}).length})
-                                            </Text>
-                                        </TouchableOpacity>
-                                        <TouchableOpacity
-                                            style={[styles.inspectorModeBtn, inspectorViewMode === 'mannequin' && styles.inspectorModeBtnActive]}
-                                            onPress={() => setInspectorViewMode('mannequin')}
-                                            activeOpacity={0.85}
-                                        >
-                                            <Text style={[styles.inspectorModeBtnText, inspectorViewMode === 'mannequin' && styles.inspectorModeBtnTextActive]}>
-                                                👤 Ver en Maniquí Anatómico
-                                            </Text>
-                                        </TouchableOpacity>
-                                    </View>
-
+                                    {/* 3. CUERPO PRINCIPAL (TABLA O ESTUDIO PANORÁMICO 2 COLUMNAS) */}
                                     {inspectorViewMode === 'grid' ? (
-                                        <>
+                                        <View style={{ flex: 1 }}>
                                             {/* Selector de Categorías Anatómicas */}
                                             <View style={styles.inspectorCategoryBar}>
                                                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.inspectorPillsScroll}>
@@ -299,7 +759,7 @@ export const DossierModals: React.FC<DossierModalsProps> = ({
                                                 </ScrollView>
                                             </View>
 
-                                            <ScrollView style={{ maxHeight: 420, padding: 14 }}>
+                                            <ScrollView style={{ flex: 1, padding: 16 }}>
                                                 <View style={styles.measGrid}>
                                                     {filteredCatalog.map((item) => {
                                                         const valItem = selectedSessionForView.values?.[item.code];
@@ -338,75 +798,128 @@ export const DossierModals: React.FC<DossierModalsProps> = ({
                                                     })}
                                                 </View>
                                             </ScrollView>
-                                        </>
-                                    ) : (
-                                        <View style={styles.inspectorMannequinContainer}>
-                                            <AtelierGrandAnatomicalMannequin
-                                                measurementsMm={inspectorMeasurementsMm}
-                                                session={selectedSessionForView}
-                                                clientName={sessionPerson?.full_name || client.full_name}
-                                                referenceProfileLabel={sessionPerson ? `Alumno / Beneficiario: ${sessionPerson.full_name}` : 'Titular'}
-                                                demographic={inspectorDemographic}
-                                                onDemographicChange={setInspectorDemographic}
-                                                perspective={inspectorPerspective}
-                                                onPerspectiveChange={setInspectorPerspective}
-                                                selectedMeasureCode={inspectorSelectedCode}
-                                                onSelectMeasureCode={(code: string | null) => setInspectorSelectedCode(code)}
-                                                viewMode={inspectorMannequinMode}
-                                                onViewModeChange={setInspectorMannequinMode}
-                                                densityMode={inspectorDensityMode}
-                                                onDensityModeChange={setInspectorDensityMode}
-                                            />
                                         </View>
+                                    ) : isSideBySide ? (
+                                        /* ESCRITORIO & TABLETA HORIZONTAL: 2 COLUMNAS SINCRONIZADAS (58% MANIQUÍ / 42% INSPECTOR) */
+                                        <View style={panoStyles.splitBodyRow}>
+                                            <View style={panoStyles.mannequinPaneSide}>
+                                                <AtelierGrandAnatomicalMannequin
+                                                    measurementsMm={inspectorMeasurementsMm}
+                                                    session={selectedSessionForView}
+                                                    clientName={sessionPerson?.full_name || client.full_name}
+                                                    referenceProfileLabel={
+                                                        sessionPerson ? `Alumno / Beneficiario: ${sessionPerson.full_name}` : 'Titular'
+                                                    }
+                                                    demographic={inspectorDemographic}
+                                                    onDemographicChange={setInspectorDemographic}
+                                                    perspective={inspectorPerspective}
+                                                    onPerspectiveChange={setInspectorPerspective}
+                                                    selectedMeasureCode={inspectorSelectedCode}
+                                                    onSelectMeasureCode={(code: string | null) => setInspectorSelectedCode(code)}
+                                                    viewMode={inspectorMannequinMode}
+                                                    onViewModeChange={setInspectorMannequinMode}
+                                                    densityMode={inspectorDensityMode}
+                                                    onDensityModeChange={setInspectorDensityMode}
+                                                    embeddedInModal={true}
+                                                    onlyRegistered={inspectorOnlyRegistered}
+                                                    selectedCategoryProp={mannequinGroupFilter}
+                                                    onSelectedCategoryChange={setMannequinGroupFilter}
+                                                    maxStageHeight={computedStageHeight}
+                                                />
+                                            </View>
+
+                                            {inspectorSidebarContent}
+                                        </View>
+                                    ) : (
+                                        /* TABLETA VERTICAL & MÓVIL: SCROLL INTERNO UNIFICADO CON CABECERA Y PIE FIJOS */
+                                        <ScrollView style={{ flex: 1 }} contentContainerStyle={panoStyles.stackedBodyScroll}>
+                                            <View style={panoStyles.mannequinPaneStacked}>
+                                                <AtelierGrandAnatomicalMannequin
+                                                    measurementsMm={inspectorMeasurementsMm}
+                                                    session={selectedSessionForView}
+                                                    clientName={sessionPerson?.full_name || client.full_name}
+                                                    referenceProfileLabel={
+                                                        sessionPerson ? `Alumno / Beneficiario: ${sessionPerson.full_name}` : 'Titular'
+                                                    }
+                                                    demographic={inspectorDemographic}
+                                                    onDemographicChange={setInspectorDemographic}
+                                                    perspective={inspectorPerspective}
+                                                    onPerspectiveChange={setInspectorPerspective}
+                                                    selectedMeasureCode={inspectorSelectedCode}
+                                                    onSelectMeasureCode={(code: string | null) => setInspectorSelectedCode(code)}
+                                                    viewMode={inspectorMannequinMode}
+                                                    onViewModeChange={setInspectorMannequinMode}
+                                                    densityMode={inspectorDensityMode}
+                                                    onDensityModeChange={setInspectorDensityMode}
+                                                    embeddedInModal={true}
+                                                    onlyRegistered={inspectorOnlyRegistered}
+                                                    selectedCategoryProp={mannequinGroupFilter}
+                                                    onSelectedCategoryChange={setMannequinGroupFilter}
+                                                    maxStageHeight={computedStageHeight}
+                                                />
+                                            </View>
+
+                                            {inspectorSidebarContent}
+                                        </ScrollView>
                                     )}
 
-                                    <View style={styles.modalFooter}>
-                                        <TouchableOpacity
-                                            onPress={() => {
-                                                const targetSession = selectedSessionForView;
-                                                onCloseInspector();
-                                                onOpenCadWizard(targetSession);
-                                            }}
-                                            style={styles.modalCadBtn}
-                                            activeOpacity={0.85}
-                                        >
-                                            <Text style={styles.modalCadBtnText}>✂️ Iniciar Creación CAD con esta Sesión</Text>
-                                        </TouchableOpacity>
-
-                                        {selectedSessionForView.status === 'draft' && (
+                                    {/* 4. PIE FIJO DE ACCIONES (SIEMPRE VISIBLE) */}
+                                    <View style={panoStyles.stickyFooter}>
+                                        <View style={panoStyles.footerLeftGroup}>
                                             <TouchableOpacity
                                                 onPress={() => {
-                                                    const draftSess = selectedSessionForView;
+                                                    const targetSession = selectedSessionForView;
                                                     onCloseInspector();
-                                                    const targetPerson = draftSess.person_id ? personMap.get(draftSess.person_id) || null : null;
-                                                    onOpenFastCapture(targetPerson, draftSess);
+                                                    onOpenCadWizard(targetSession);
                                                 }}
-                                                style={styles.modalDraftResumeBtn}
+                                                style={panoStyles.footerPrimaryBtn}
                                                 activeOpacity={0.85}
                                             >
-                                                <Text style={styles.modalDraftResumeBtnText}>✏️ Reanudar Captura</Text>
+                                                <Text style={panoStyles.footerPrimaryBtnText}>
+                                                    ✂️ Iniciar Creación CAD con esta Sesión
+                                                </Text>
                                             </TouchableOpacity>
-                                        )}
 
-                                        {hasOtherSessions && (
-                                            <TouchableOpacity
-                                                onPress={() => {
-                                                    const s = selectedSessionForView;
-                                                    onCloseInspector();
-                                                    onStartComparison(s);
-                                                }}
-                                                style={styles.modalCompareBtn}
-                                                activeOpacity={0.85}
-                                            >
-                                                <Text style={styles.modalCompareBtnText}>⚖️ Comparar con otra sesión</Text>
-                                            </TouchableOpacity>
-                                        )}
+                                            {selectedSessionForView.status === 'draft' && (
+                                                <TouchableOpacity
+                                                    onPress={() => {
+                                                        const draftSess = selectedSessionForView;
+                                                        onCloseInspector();
+                                                        const targetPerson = draftSess.person_id
+                                                            ? personMap.get(draftSess.person_id) || null
+                                                            : null;
+                                                        onOpenFastCapture(targetPerson, draftSess);
+                                                    }}
+                                                    style={panoStyles.footerSecondaryBtn}
+                                                    activeOpacity={0.85}
+                                                >
+                                                    <Text style={panoStyles.footerSecondaryBtnText}>✏️ Reanudar Captura</Text>
+                                                </TouchableOpacity>
+                                            )}
+
+                                            {hasOtherSessions && (
+                                                <TouchableOpacity
+                                                    onPress={() => {
+                                                        const s = selectedSessionForView;
+                                                        onCloseInspector();
+                                                        onStartComparison(s);
+                                                    }}
+                                                    style={panoStyles.footerSecondaryBtn}
+                                                    activeOpacity={0.85}
+                                                >
+                                                    <Text style={panoStyles.footerSecondaryBtnText}>
+                                                        ⚖️ Comparar con otra sesión
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )}
+                                        </View>
 
                                         <TouchableOpacity
                                             onPress={onCloseInspector}
-                                            style={styles.modalDoneBtn}
+                                            style={panoStyles.footerCloseBtn}
+                                            activeOpacity={0.82}
                                         >
-                                            <Text style={styles.modalDoneBtnText}>Cerrar Visor</Text>
+                                            <Text style={panoStyles.footerCloseBtnText}>Cerrar Visor</Text>
                                         </TouchableOpacity>
                                     </View>
                                 </>
@@ -618,3 +1131,488 @@ export const DossierModals: React.FC<DossierModalsProps> = ({
         </>
     );
 };
+
+// ==============================================================================
+// ESTILOS PANORÁMICOS RESPONSIVE (ESCRITORIO, TABLETA HORIZONTAL/VERTICAL Y MÓVIL)
+// ==============================================================================
+
+const panoStyles = StyleSheet.create({
+    overlay: {
+        flex: 1,
+        backgroundColor: 'rgba(17, 14, 11, 0.72)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 12,
+    },
+    modalShell: {
+        backgroundColor: '#FAF7F2',
+        borderRadius: 16,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: 'rgba(201, 164, 108, 0.45)',
+        flexDirection: 'column',
+        ...Platform.select({
+            web: { boxShadow: '0 24px 64px rgba(0, 0, 0, 0.42)' },
+            default: { elevation: 12 },
+        }),
+    },
+    stickyHeader: {
+        backgroundColor: '#171411',
+        paddingHorizontal: 20,
+        paddingVertical: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(201, 164, 108, 0.25)',
+    },
+    headerLeftCluster: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        flex: 1,
+    },
+    headerAvatarWrap: {
+        width: 44,
+        height: 44,
+        borderRadius: 999,
+        overflow: 'hidden',
+        borderWidth: 1.5,
+        borderColor: '#C9A46C',
+        backgroundColor: '#25201B',
+    },
+    headerAvatarImg: {
+        width: '100%',
+        height: '100%',
+    },
+    headerEyebrow: {
+        fontSize: 9.5,
+        fontWeight: '800',
+        letterSpacing: 1.5,
+        color: '#DFBD83',
+        marginBottom: 2,
+    },
+    headerTitleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    headerTitle: {
+        fontFamily: typography.serif,
+        fontSize: 19,
+        fontWeight: '700',
+        color: '#FAF7F2',
+    },
+    headerVersionPill: {
+        backgroundColor: 'rgba(223, 189, 131, 0.16)',
+        borderWidth: 1,
+        borderColor: 'rgba(223, 189, 131, 0.4)',
+        borderRadius: 6,
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+    },
+    headerVersionText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#FCF6BA',
+    },
+    headerStatusPill: {
+        borderRadius: 6,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+    },
+    headerStatusDone: {
+        backgroundColor: 'rgba(52, 211, 153, 0.2)',
+    },
+    headerStatusVerified: {
+        backgroundColor: 'rgba(96, 165, 250, 0.22)',
+    },
+    headerStatusDraft: {
+        backgroundColor: 'rgba(217, 155, 67, 0.24)',
+    },
+    headerStatusText: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 0.7,
+        color: '#FAF7F2',
+    },
+    headerMeta: {
+        fontSize: 11.5,
+        color: '#AFA498',
+        marginTop: 3,
+    },
+    headerRightCluster: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    headerA4Btn: {
+        paddingVertical: 7,
+        paddingHorizontal: 12,
+        borderRadius: 8,
+        backgroundColor: 'rgba(255,255,255,0.08)',
+        borderWidth: 1,
+        borderColor: 'rgba(223, 189, 131, 0.35)',
+    },
+    headerA4BtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#FAF7F2',
+    },
+    headerCloseBtn: {
+        width: 34,
+        height: 34,
+        borderRadius: 999,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        borderWidth: 1,
+        borderColor: 'rgba(223, 189, 131, 0.3)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    headerCloseBtnText: {
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#FAF7F2',
+    },
+    controlStripWrap: {
+        backgroundColor: '#1E1A16',
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(201, 164, 108, 0.22)',
+    },
+    controlStripRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingHorizontal: 18,
+        paddingVertical: 10,
+    },
+    modeTabsGroup: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+    },
+    modeTabBtn: {
+        paddingVertical: 6,
+        borderBottomWidth: 2,
+        borderBottomColor: 'transparent',
+    },
+    modeTabBtnActive: {
+        borderBottomColor: '#DFBD83',
+    },
+    modeTabText: {
+        fontSize: 12.5,
+        fontWeight: '600',
+        color: '#A59A8E',
+    },
+    modeTabTextActive: {
+        color: '#FCF6BA',
+        fontWeight: '700',
+    },
+    stripDivider: {
+        width: 1,
+        height: 20,
+        backgroundColor: 'rgba(255,255,255,0.12)',
+        marginHorizontal: 2,
+    },
+    segPillGroup: {
+        flexDirection: 'row',
+        backgroundColor: '#13100E',
+        borderRadius: 8,
+        padding: 3,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.08)',
+        gap: 2,
+    },
+    segPill: {
+        paddingVertical: 5,
+        paddingHorizontal: 9,
+        borderRadius: 6,
+    },
+    segPillActive: {
+        backgroundColor: '#DFBD83',
+    },
+    segPillText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#C2B7AA',
+    },
+    segPillTextActive: {
+        color: '#171411',
+    },
+    onlyRegBtn: {
+        paddingVertical: 6,
+        paddingHorizontal: 11,
+        borderRadius: 999,
+        backgroundColor: 'rgba(255,255,255,0.06)',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.14)',
+    },
+    onlyRegBtnActive: {
+        backgroundColor: 'rgba(52, 211, 153, 0.16)',
+        borderColor: 'rgba(52, 211, 153, 0.45)',
+    },
+    onlyRegBtnText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#C2B7AA',
+    },
+    onlyRegBtnTextActive: {
+        color: '#6EE7B7',
+    },
+    notesStrip: {
+        backgroundColor: '#F3ECE0',
+        borderBottomWidth: 1,
+        borderBottomColor: '#E5D8C5',
+        paddingHorizontal: 18,
+        paddingVertical: 7,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    notesStripLabel: {
+        fontSize: 9.5,
+        fontWeight: '800',
+        letterSpacing: 1,
+        color: '#8A6A4A',
+    },
+    notesStripText: {
+        flex: 1,
+        fontSize: 12,
+        fontStyle: 'italic',
+        color: '#3B332B',
+    },
+    splitBodyRow: {
+        flex: 1,
+        flexDirection: 'row',
+        minHeight: 0,
+    },
+    mannequinPaneSide: {
+        flex: 1.38,
+        backgroundColor: '#111014',
+        justifyContent: 'center',
+        overflow: 'hidden',
+    },
+    stackedBodyScroll: {
+        flexGrow: 1,
+    },
+    mannequinPaneStacked: {
+        backgroundColor: '#111014',
+        paddingVertical: 8,
+    },
+    inspectorPanel: {
+        flex: 1,
+        backgroundColor: '#FAF7F2',
+        borderLeftWidth: 1,
+        borderLeftColor: '#E5DAC8',
+        padding: 16,
+        minHeight: 0,
+    },
+    inspectorPanelStacked: {
+        flex: 0,
+        borderLeftWidth: 0,
+        borderTopWidth: 1,
+        borderTopColor: '#E5DAC8',
+    },
+    inspectorPanelHead: {
+        marginBottom: 10,
+    },
+    inspectorPanelTitle: {
+        fontSize: 11,
+        fontWeight: '800',
+        letterSpacing: 1.2,
+        color: '#5C4B38',
+    },
+    inspectorPanelSub: {
+        fontSize: 11.5,
+        color: '#82776C',
+        marginTop: 2,
+    },
+    inspectorSearchWrap: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: '#E2D6C3',
+        paddingHorizontal: 10,
+        height: 38,
+        marginBottom: 10,
+    },
+    inspectorSearchIcon: {
+        fontSize: 13,
+        marginRight: 6,
+    },
+    inspectorSearchInput: {
+        flex: 1,
+        fontSize: 13,
+        color: '#171411',
+    },
+    inspectorSearchClear: {
+        padding: 4,
+    },
+    inspectorSearchClearText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#82776C',
+    },
+    groupChipsScroll: {
+        maxHeight: 36,
+        marginBottom: 10,
+    },
+    groupChipsRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+    groupChip: {
+        paddingVertical: 5,
+        paddingHorizontal: 11,
+        borderRadius: 999,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#E2D6C3',
+    },
+    groupChipActive: {
+        backgroundColor: '#171411',
+        borderColor: '#C9A46C',
+    },
+    groupChipText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#5A4F44',
+    },
+    groupChipTextActive: {
+        color: '#FCF6BA',
+    },
+    inspectorListFlex: {
+        flex: 1,
+    },
+    inspectorListStacked: {
+        maxHeight: 340,
+    },
+    inspectorEmpty: {
+        padding: 24,
+        alignItems: 'center',
+    },
+    inspectorEmptyText: {
+        fontSize: 12.5,
+        color: '#82776C',
+        textAlign: 'center',
+    },
+    measureRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingVertical: 10,
+        paddingHorizontal: 12,
+        borderRadius: 9,
+        borderBottomWidth: 1,
+        borderBottomColor: '#EFE7DB',
+        gap: 10,
+    },
+    measureRowSelected: {
+        backgroundColor: '#171411',
+        borderBottomColor: 'transparent',
+        borderWidth: 1,
+        borderColor: '#DFBD83',
+        marginVertical: 2,
+    },
+    measureRowName: {
+        flex: 1,
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#171411',
+    },
+    measureRowNameSelected: {
+        color: '#FAF7F2',
+        fontWeight: '700',
+    },
+    measureRowNameMissing: {
+        color: '#9C9288',
+        fontWeight: '500',
+    },
+    measureRowValWrap: {
+        flexDirection: 'row',
+        alignItems: 'baseline',
+        gap: 5,
+    },
+    measureRowVal: {
+        fontSize: 13.5,
+        fontWeight: '800',
+        color: '#171411',
+    },
+    measureRowValSelected: {
+        color: '#FCF6BA',
+    },
+    measureRowValMissing: {
+        color: '#A89F95',
+        fontSize: 11.5,
+        fontWeight: '500',
+    },
+    measureRowMm: {
+        fontSize: 11,
+        color: '#82776C',
+    },
+    measureRowMmSelected: {
+        color: '#DFBD83',
+    },
+    stickyFooter: {
+        backgroundColor: '#FFFFFF',
+        borderTopWidth: 1,
+        borderTopColor: '#E5DAC8',
+        paddingHorizontal: 18,
+        paddingVertical: 12,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    footerLeftGroup: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    footerPrimaryBtn: {
+        backgroundColor: '#171411',
+        borderWidth: 1,
+        borderColor: '#C9A46C',
+        paddingVertical: 9,
+        paddingHorizontal: 15,
+        borderRadius: 9,
+    },
+    footerPrimaryBtnText: {
+        color: '#FCF6BA',
+        fontSize: 12.5,
+        fontWeight: '700',
+    },
+    footerSecondaryBtn: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#DDD0BC',
+        paddingVertical: 9,
+        paddingHorizontal: 13,
+        borderRadius: 9,
+    },
+    footerSecondaryBtnText: {
+        color: '#2B241D',
+        fontSize: 12.5,
+        fontWeight: '700',
+    },
+    footerCloseBtn: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#D6C8B3',
+        paddingVertical: 9,
+        paddingHorizontal: 15,
+        borderRadius: 9,
+    },
+    footerCloseBtnText: {
+        color: '#5C5248',
+        fontSize: 12.5,
+        fontWeight: '700',
+    },
+});

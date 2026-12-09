@@ -75,6 +75,11 @@ interface AtelierGrandAnatomicalMannequinProps {
     badgeVersionText?: string;
     compact?: boolean;
     compactHeight?: number;
+    embeddedInModal?: boolean;
+    onlyRegistered?: boolean;
+    selectedCategoryProp?: AnatomicalDisplayGroup;
+    onSelectedCategoryChange?: (cat: AnatomicalDisplayGroup) => void;
+    maxStageHeight?: number;
 }
 
 const REAL_MANNEQUIN_IMAGES: Record<BodyDemographicType, any> = {
@@ -111,52 +116,51 @@ export function AtelierGrandAnatomicalMannequin({
     badgeVersionText,
     compact = false,
     compactHeight = 440,
+    embeddedInModal = false,
+    onlyRegistered = false,
+    selectedCategoryProp,
+    onSelectedCategoryChange,
+    maxStageHeight,
 }: AtelierGrandAnatomicalMannequinProps) {
-    const [selectedCategory, setSelectedCategory] = useState<AnatomicalDisplayGroup>('all');
+    const [internalSelectedCategory, setInternalSelectedCategory] = useState<AnatomicalDisplayGroup>(
+        selectedCategoryProp || 'all'
+    );
+    const selectedCategory = selectedCategoryProp !== undefined ? selectedCategoryProp : internalSelectedCategory;
+    const setSelectedCategory = (cat: AnatomicalDisplayGroup) => {
+        setInternalSelectedCategory(cat);
+        onSelectedCategoryChange?.(cat);
+    };
     const [internalDemographic, setInternalDemographic] = useState<BodyDemographicType>(demographicProp || 'woman');
-    useEffect(() => {
-        if (demographicProp !== undefined) {
-            setInternalDemographic(demographicProp);
-        }
-    }, [demographicProp]);
-    const demographic = internalDemographic;
+    const demographic = demographicProp !== undefined ? demographicProp : internalDemographic;
     const setDemographic = (d: BodyDemographicType) => {
         setInternalDemographic(d);
         onDemographicChange?.(d);
     };
 
-    const [stageScale, setStageScale] = useState(1);
+    const [stageContainerWidth, setStageContainerWidth] = useState<number>(600);
+    const effectiveStageScale = useMemo(() => {
+        const widthScale = stageContainerWidth > 0 && stageContainerWidth < 600 ? stageContainerWidth / 600 : 1;
+        const heightScale = maxStageHeight && maxStageHeight > 0 && maxStageHeight < 840 ? maxStageHeight / 840 : 1;
+        return Math.min(1, widthScale, heightScale);
+    }, [stageContainerWidth, maxStageHeight]);
+    const stageScale = effectiveStageScale;
+
     const [internalViewMode, setInternalViewMode] = useState<'full_body' | 'torso'>(viewModeProp || 'torso');
-    useEffect(() => {
-        if (viewModeProp !== undefined) {
-            setInternalViewMode(viewModeProp);
-        }
-    }, [viewModeProp]);
-    const mannequinViewMode = internalViewMode;
+    const mannequinViewMode = viewModeProp !== undefined ? viewModeProp : internalViewMode;
     const setMannequinViewMode = (mode: 'full_body' | 'torso') => {
         setInternalViewMode(mode);
         onViewModeChange?.(mode);
     };
 
     const [internalDensityMode, setInternalDensityMode] = useState<'summary' | 'all'>(densityModeProp || 'all');
-    useEffect(() => {
-        if (densityModeProp !== undefined) {
-            setInternalDensityMode(densityModeProp);
-        }
-    }, [densityModeProp]);
-    const densityMode = internalDensityMode;
+    const densityMode = densityModeProp !== undefined ? densityModeProp : internalDensityMode;
     const setDensityMode = (mode: 'summary' | 'all') => {
         setInternalDensityMode(mode);
         onDensityModeChange?.(mode);
     };
 
     const [internalPerspective, setInternalPerspective] = useState<AnatomicalPerspective>(perspectiveProp || 'front');
-    useEffect(() => {
-        if (perspectiveProp !== undefined) {
-            setInternalPerspective(perspectiveProp);
-        }
-    }, [perspectiveProp]);
-    const viewPerspective = internalPerspective;
+    const viewPerspective = perspectiveProp !== undefined ? perspectiveProp : internalPerspective;
     const setViewPerspective = (persp: AnatomicalPerspective) => {
         setInternalPerspective(persp);
         onPerspectiveChange?.(persp);
@@ -167,36 +171,44 @@ export function AtelierGrandAnatomicalMannequin({
 
     // Auto-switch de perspectiva y vista según compatibilidad anatómica al seleccionar una cota
     useEffect(() => {
-        if (!selectedMeasureCode) {
-            setAutoSwitchNotice(null);
-            return;
-        }
-
-        // 1. Auto-switch perspectiva si la cota es frontal o dorsal exclusiva
-        if (FRONTAL_EXCLUSIVE_COTA_CODES.has(selectedMeasureCode) && viewPerspective === 'back') {
-            setViewPerspective('front');
-            setAutoSwitchNotice(`✦ Vista conmutada automáticamente a FRONTAL para visualizar "${selectedMeasureCode.replace(/_/g, ' ')}"`);
-        } else if (DORSAL_EXCLUSIVE_COTA_CODES.has(selectedMeasureCode) && viewPerspective === 'front') {
-            setViewPerspective('back');
-            if (mannequinViewMode === 'torso') {
-                setMannequinViewMode('full_body');
-                setAutoSwitchNotice(`✦ Vista conmutada a CUERPO COMPLETO · POSTERIOR para visualizar "${selectedMeasureCode.replace(/_/g, ' ')}"`);
-            } else {
-                setAutoSwitchNotice(`✦ Vista conmutada automáticamente a POSTERIOR para visualizar "${selectedMeasureCode.replace(/_/g, ' ')}"`);
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (cancelled) return;
+            if (!selectedMeasureCode) {
+                setAutoSwitchNotice(null);
+                return;
             }
-        }
 
-        // 2. Auto-switch modo de vista si la cota está excluida del torso (extremidades, largos)
-        if (mannequinViewMode === 'torso' && TORSO_EXCLUDED_COTA_CODES.has(selectedMeasureCode)) {
-            setMannequinViewMode('full_body');
-            setAutoSwitchNotice(`✦ Vista conmutada automáticamente a CUERPO COMPLETO para visualizar "${selectedMeasureCode.replace(/_/g, ' ')}"`);
-        }
+            // 1. Auto-switch perspectiva si la cota es frontal o dorsal exclusiva
+            if (FRONTAL_EXCLUSIVE_COTA_CODES.has(selectedMeasureCode) && viewPerspective === 'back') {
+                setViewPerspective('front');
+                setAutoSwitchNotice(`✦ Vista conmutada automáticamente a FRONTAL para visualizar "${selectedMeasureCode.replace(/_/g, ' ')}"`);
+            } else if (DORSAL_EXCLUSIVE_COTA_CODES.has(selectedMeasureCode) && viewPerspective === 'front') {
+                setViewPerspective('back');
+                if (mannequinViewMode === 'torso') {
+                    setMannequinViewMode('full_body');
+                    setAutoSwitchNotice(`✦ Vista conmutada a CUERPO COMPLETO · POSTERIOR para visualizar "${selectedMeasureCode.replace(/_/g, ' ')}"`);
+                } else {
+                    setAutoSwitchNotice(`✦ Vista conmutada automáticamente a POSTERIOR para visualizar "${selectedMeasureCode.replace(/_/g, ' ')}"`);
+                }
+            }
 
-        // 3. Reset de categoría si la cota no coincide con la pestaña actual
-        const cotaDef = ANATOMICAL_COTAS_MAPPING.find((c) => c.code === selectedMeasureCode);
-        if (cotaDef && selectedCategory !== 'all' && cotaDef.group !== selectedCategory) {
-            setSelectedCategory('all');
-        }
+            // 2. Auto-switch modo de vista si la cota está excluida del torso (extremidades, largos)
+            if (mannequinViewMode === 'torso' && TORSO_EXCLUDED_COTA_CODES.has(selectedMeasureCode)) {
+                setMannequinViewMode('full_body');
+                setAutoSwitchNotice(`✦ Vista conmutada automáticamente a CUERPO COMPLETO para visualizar "${selectedMeasureCode.replace(/_/g, ' ')}"`);
+            }
+
+            // 3. Reset de categoría si la cota no coincide con la pestaña actual
+            const cotaDef = ANATOMICAL_COTAS_MAPPING.find((c) => c.code === selectedMeasureCode);
+            if (cotaDef && selectedCategory !== 'all' && cotaDef.group !== selectedCategory) {
+                setSelectedCategory('all');
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedMeasureCode]);
 
     useEffect(() => {
@@ -267,43 +279,50 @@ export function AtelierGrandAnatomicalMannequin({
 
     const allCoordsList = useMemo(() => Object.values(screenCoordinates), [screenCoordinates]);
 
-    // Resolución automática de etiquetas anti-colisión para lado izquierdo y derecho
-    const leftResolved = useMemo(() => {
-        return resolveAntiCollisionLabelPositions(allCoordsList, 'left', STAGE_WIDTH, STAGE_HEIGHT);
-    }, [allCoordsList]);
-
-    const rightResolved = useMemo(() => {
-        return resolveAntiCollisionLabelPositions(allCoordsList, 'right', STAGE_WIDTH, STAGE_HEIGHT);
-    }, [allCoordsList]);
-
-    const allResolvedLabels = useMemo(() => [...leftResolved, ...rightResolved], [leftResolved, rightResolved]);
-
-    // Filtrado de cotas visibles según la perspectiva anatómica y el modo de vista:
-    // 1. En perspectiva frontal: muestra cotas frontales; excluye cotas dorsales exclusivas (largo_talle_espalda, etc.).
-    // 2. En perspectiva posterior: muestra silueta de espalda y cotas dorsales; excluye cotas frontales exclusivas.
-    // 3. En vista torso Stockman: fotografía frontal; excluye miembros y cotas dorsales.
-    const displayedLabels = useMemo(() => {
+    // Filtrado PREVIO al solver anti-colisión para maximizar el espacio limpio entre etiquetas reales visibles
+    const visibleCoordsForLayout = useMemo(() => {
         const effectivePerspective: AnatomicalPerspective = mannequinViewMode === 'torso' ? 'front' : viewPerspective;
-        const perspectiveFiltered = allResolvedLabels.filter((item) =>
+        let filtered = allCoordsList.filter((item) =>
             isCotaCompatibleWithPerspective(item.code, effectivePerspective)
         );
 
-        let filtered = perspectiveFiltered;
         if (mannequinViewMode === 'torso') {
-            filtered = perspectiveFiltered.filter((item) => isCotaVisibleInTorsoView(item.zone, item.code));
+            filtered = filtered.filter((item) => isCotaVisibleInTorsoView(item.zone, item.code));
         }
 
-        // Si hay una cota seleccionada válida en este maniquí pero filtrada por la perspectiva previa,
-        // garantizar que se incluya determinísticamente
+        if (onlyRegistered) {
+            filtered = filtered.filter((item) => item.isRegistered || item.code === selectedMeasureCode);
+        }
+
+        if (selectedCategory !== 'all') {
+            filtered = filtered.filter((item) => item.group === selectedCategory || item.code === selectedMeasureCode);
+        } else if (densityMode === 'summary') {
+            filtered = filtered.filter(
+                (item) => isSummaryPrimaryCota(item.code) || item.code === selectedMeasureCode
+            );
+        }
+
+        // Garantizar que una cota explícitamente seleccionada siempre aparezca en el lienzo
         if (selectedMeasureCode && !filtered.some((f) => f.code === selectedMeasureCode)) {
-            const missingSelected = allResolvedLabels.find((l) => l.code === selectedMeasureCode);
+            const missingSelected = allCoordsList.find((l) => l.code === selectedMeasureCode);
             if (missingSelected) {
                 filtered = [...filtered, missingSelected];
             }
         }
 
         return filtered;
-    }, [allResolvedLabels, mannequinViewMode, viewPerspective, selectedMeasureCode]);
+    }, [allCoordsList, mannequinViewMode, viewPerspective, onlyRegistered, selectedCategory, densityMode, selectedMeasureCode]);
+
+    // Resolución automática de etiquetas anti-colisión sobre el conjunto visible real
+    const leftResolved = useMemo(() => {
+        return resolveAntiCollisionLabelPositions(visibleCoordsForLayout, 'left', STAGE_WIDTH, STAGE_HEIGHT);
+    }, [visibleCoordsForLayout]);
+
+    const rightResolved = useMemo(() => {
+        return resolveAntiCollisionLabelPositions(visibleCoordsForLayout, 'right', STAGE_WIDTH, STAGE_HEIGHT);
+    }, [visibleCoordsForLayout]);
+
+    const displayedLabels = useMemo(() => [...leftResolved, ...rightResolved], [leftResolved, rightResolved]);
 
     // Anchuras proporcionales reactivas para silueta y guías
     const shoulderW = (demographic === 'man' ? 86 : demographic === 'girl' ? 60 : demographic === 'boy' ? 64 : 76) * proportions.shoulderScale;
@@ -560,8 +579,10 @@ export function AtelierGrandAnatomicalMannequin({
     }
 
     return (
-        <View style={styles.outerContainer}>
-            {/* ENCABEZADO EDITORIAL DE ALTA COSTURA — SIN PRENDAS EN FLUJO A */}
+        <View style={[styles.outerContainer, embeddedInModal && styles.outerContainerEmbedded]}>
+            {/* ENCABEZADO EDITORIAL DE ALTA COSTURA — SE OMITE EN MODO EMBEDDED PORQUE EL MODAL YA PROVEE CABECERA FIJA OBSIDIAN */}
+            {!embeddedInModal && (
+            <>
             <View style={styles.grandHeaderRow}>
                 <View style={styles.grandHeaderLeft}>
                     {/* NIVEL 1: PERFIL ANATÓMICO DE REFERENCIA (O MANIQUÍ ANATÓMICO MAESTRO) */}
@@ -837,6 +858,8 @@ export function AtelierGrandAnatomicalMannequin({
                     </View>
                 </View>
             </View>
+            </>
+            )}
 
             {/* AVISO EDITORIAL CUANDO SE SELECCIONA LA VISTA DE TORSO DE SASTRERÍA */}
             {mannequinViewMode === 'torso' && (
@@ -847,7 +870,8 @@ export function AtelierGrandAnatomicalMannequin({
                 </View>
             )}
 
-            {/* SELECTOR DE CATEGORÍAS ANATÓMICAS (FILTRO VISUAL Y RESALTADO) */}
+            {/* SELECTOR DE CATEGORÍAS ANATÓMICAS (EN EMBEDDED SE OCULTA SI EL INSPECTOR LATERAL YA LO CONTROLA) */}
+            {!embeddedInModal && (
             <View style={styles.categoryTabsRow}>
                 {(
                     [
@@ -880,6 +904,7 @@ export function AtelierGrandAnatomicalMannequin({
                     );
                 })}
             </View>
+            )}
 
             {/* AVISO DE CONMUTACIÓN AUTOMÁTICA DE VISTA */}
             {autoSwitchNotice && (
@@ -924,16 +949,15 @@ export function AtelierGrandAnatomicalMannequin({
             <View
                 style={[
                     styles.stageFrame,
+                    embeddedInModal && styles.stageFrameEmbedded,
                     stageScale < 1 && {
                         height: Math.round(840 * stageScale),
                     },
                 ]}
                 onLayout={(e) => {
                     const w = e.nativeEvent.layout.width;
-                    if (w > 0 && w < 600) {
-                        setStageScale(w / 600);
-                    } else if (w >= 600 && stageScale !== 1) {
-                        setStageScale(1);
+                    if (w > 0 && Math.abs(w - stageContainerWidth) > 2) {
+                        setStageContainerWidth(w);
                     }
                 }}
             >
@@ -1674,8 +1698,11 @@ export function AtelierGrandAnatomicalMannequin({
                                         isDimmed && styles.cotaDimmed,
                                     ]}
                                     onPress={() => {
-                                        const originalDef = ANATOMICAL_COTAS_MAPPING.find((c) => c.code === item.code);
-                                        if (originalDef) setInspectedCota(originalDef);
+                                        onSelectMeasureCode?.(isSelected ? null : item.code);
+                                        if (!embeddedInModal) {
+                                            const originalDef = ANATOMICAL_COTAS_MAPPING.find((c) => c.code === item.code);
+                                            if (originalDef) setInspectedCota(originalDef);
+                                        }
                                     }}
                                     activeOpacity={0.85}
                                 >
@@ -1728,7 +1755,8 @@ export function AtelierGrandAnatomicalMannequin({
             </View>
 
 
-            {/* PIE DE TALLER CON ACCIONES OPERATIVAS Y RECTIFICACIÓN HISTÓRICA */}
+            {/* PIE DE TALLER CON ACCIONES OPERATIVAS Y RECTIFICACIÓN HISTÓRICA (OMITIDO EN EMBEDDED) */}
+            {!embeddedInModal && (
             <View style={styles.grandFooter}>
                 <View style={styles.footerInfoBox}>
                     <Text style={styles.footerInfoTitle}>📐 REGISTRO ANTROPOMÉTRICO OFICIAL</Text>
@@ -1777,6 +1805,7 @@ export function AtelierGrandAnatomicalMannequin({
                     )}
                 </View>
             </View>
+            )}
 
             {/* MODAL COMPARTIDO DE GUÍA VISUAL Y FOTOGRÁFICA DE ALTA COSTURA */}
             <AtelierMeasurementGuideModal
@@ -2578,5 +2607,19 @@ const styles = StyleSheet.create({
         fontSize: 11,
         fontWeight: '700',
         color: '#F8F2E9',
+    },
+    outerContainerEmbedded: {
+        backgroundColor: '#111014',
+        borderRadius: 0,
+        borderWidth: 0,
+        padding: 12,
+        marginBottom: 0,
+        flex: 1,
+        justifyContent: 'center',
+    },
+    stageFrameEmbedded: {
+        marginVertical: 0,
+        borderWidth: 0,
+        backgroundColor: 'transparent',
     },
 });

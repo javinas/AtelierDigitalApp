@@ -920,17 +920,21 @@ export function resolveAntiCollisionLabelPositions(
     stageWidth: number = 600,
     stageHeight: number = 840
 ): ResolvedLabelLayout[] {
-    const BADGE_WIDTH = 132;
-    const BADGE_HEIGHT = 38;
-    const MIN_GAP = 42; // Distancia mínima vertical entre centros de etiquetas
-    const MIN_Y = 24;
-    const MAX_Y = stageHeight - BADGE_HEIGHT - 24;
+    const BADGE_WIDTH = 148;
+    const BADGE_HEIGHT = 48;
+    const MIN_Y = 18;
+    const MAX_Y = stageHeight - BADGE_HEIGHT - 18;
 
     const sideCoords = coordinatesList
         .filter((c) => c.side === side)
         .sort((a, b) => a.anchorY - b.anchorY);
 
     if (sideCoords.length === 0) return [];
+
+    // Distancia vertical adaptativa anti-colisión (58px holgado para resumen/categorías, garantizando cero solape incluso con 14 cotas)
+    const availableSpan = Math.max(BADGE_HEIGHT, MAX_Y - MIN_Y);
+    const maxSafeGap = sideCoords.length > 1 ? Math.floor(availableSpan / (sideCoords.length - 1)) : 58;
+    const MIN_GAP = Math.max(48, Math.min(58, maxSafeGap));
 
     // Inicializar con la posición ideal alineada al anchor Y
     const positions = sideCoords.map((c) => ({
