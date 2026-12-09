@@ -650,7 +650,7 @@ export function ClientsModule({
                         onNavigateToPattern(params);
                     } else {
                         router.push({
-                            pathname: '/(designer)/patterns',
+                            pathname: isAdmin ? '/(admin)/patterns' : '/(designer)/patterns',
                             params: {
                                 client_id: params.clientId,
                                 session_id: params.sessionId || undefined,
@@ -660,16 +660,20 @@ export function ClientsModule({
                         });
                     }
                 }}
-                onOpenCreation={(creationId) => {
-                    if (onNavigateToCreations) {
-                        onNavigateToCreations(creationId);
-                    } else {
-                        router.push({
-                            pathname: '/(designer)/creations',
-                            params: { creation_id: creationId },
-                        });
-                    }
-                }}
+                onOpenCreation={
+                    onNavigateToCreations || !isAdmin
+                        ? (creationId) => {
+                              if (onNavigateToCreations) {
+                                  onNavigateToCreations(creationId);
+                              } else {
+                                  router.push({
+                                      pathname: '/(designer)/creations',
+                                      params: { creation_id: creationId },
+                                  });
+                              }
+                          }
+                        : undefined
+                }
             />
         );
     }

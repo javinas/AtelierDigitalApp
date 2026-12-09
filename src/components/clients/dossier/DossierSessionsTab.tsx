@@ -576,7 +576,7 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
                                         <Text style={styles.cardActionSecondaryText}>Ver Medidas & Maniquí</Text>
                                     </TouchableOpacity>
 
-                                    {s.status === 'draft' && (
+                                    {s.status === 'draft' ? (
                                         <TouchableOpacity
                                             onPress={() => {
                                                 const targetPerson = s.person_id ? personMap.get(s.person_id) || null : null;
@@ -589,6 +589,19 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
                                                 Reanudar Borrador
                                             </Text>
                                         </TouchableOpacity>
+                                    ) : (
+                                        <TouchableOpacity
+                                            onPress={() => {
+                                                const targetPerson = s.person_id ? personMap.get(s.person_id) || null : null;
+                                                onOpenFastCapture(targetPerson, null);
+                                            }}
+                                            style={[styles.cardActionSecondary, { borderColor: '#D6C6AE', backgroundColor: '#FAF7F2' }]}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={[styles.cardActionSecondaryText, { color: '#5C4B38', fontWeight: '700' }]}>
+                                                + Nueva Versión (v{(s.version_number || 1) + 1})
+                                            </Text>
+                                        </TouchableOpacity>
                                     )}
 
                                     <TouchableOpacity
@@ -599,14 +612,14 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
                                         <Text style={styles.cardActionCompareText}>Comparar</Text>
                                     </TouchableOpacity>
 
-                                    {/* PUENTE CAD: Iniciar creación y patronaje desde esta sesión (Componente 4) */}
+                                    {/* PUENTE CAD: Iniciar creación y patronaje desde esta sesión */}
                                     <TouchableOpacity
                                         onPress={() => onOpenCadWizard(s)}
-                                        style={[styles.cardActionSecondary, { borderColor: '#D6C6AE', backgroundColor: '#FAF7F2' }]}
+                                        style={[styles.cardActionSecondary, { borderColor: '#C9A46C', backgroundColor: '#FAF4E8' }]}
                                         activeOpacity={0.8}
                                     >
-                                        <Text style={[styles.cardActionSecondaryText, { color: '#4F4438', fontWeight: '700' }]}>
-                                            Patronaje CAD
+                                        <Text style={[styles.cardActionSecondaryText, { color: '#7A5828', fontWeight: '700' }]}>
+                                            + Crear Prenda + CAD
                                         </Text>
                                     </TouchableOpacity>
 
@@ -639,7 +652,7 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
                                             style={styles.cardActionPrimary}
                                             activeOpacity={0.85}
                                         >
-                                            <Text style={styles.cardActionPrimaryText}>Usar en Taller CAD</Text>
+                                            <Text style={styles.cardActionPrimaryText}>Abrir Mesa CAD →</Text>
                                         </TouchableOpacity>
                                     )}
                                 </View>
