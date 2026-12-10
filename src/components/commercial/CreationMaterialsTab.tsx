@@ -27,6 +27,7 @@ import {
 } from '../../types/commercial';
 import {
     createProposal,
+    deleteProposal,
     fetchProposalsByCreation,
     getActiveCurrencyRate,
     recordCommercialEvent,
@@ -82,6 +83,9 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
     const [isCatalogModalOpen, setIsCatalogModalOpen] = useState<boolean>(false);
     const [saving, setSaving] = useState<boolean>(false);
     const [approving, setApproving] = useState<boolean>(false);
+    const [confirmDeleteProposalId, setConfirmDeleteProposalId] = useState<string | null>(null);
+    const [deletingProposal, setDeletingProposal] = useState<boolean>(false);
+    const [laborDirty, setLaborDirty] = useState<boolean>(false);
     const [manualTrmUsdCop, setManualTrmUsdCop] = useState<AtelierCurrencyRate | null>(null);
     const [feedbackNotice, setFeedbackNotice] = useState<{
         tone: 'error' | 'warning' | 'success';
@@ -352,6 +356,8 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
         setActiveProposal(data);
         setMaterialsList(data.snapshot.materials || []);
         setLaborList(data.snapshot.labor || []);
+        setLaborDirty(false);
+        setConfirmDeleteProposalId(null);
         setCurrency(data.currency || currency);
         setProposals((prev) => {
             const nextList = [data, ...prev];
@@ -367,6 +373,113 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
             description: `Nueva iteración de telas y presupuesto (${data.currency || currency}) para la creación ${creation.name}.`,
         });
         setSaving(false);
+    };
+
+    const handleDeleteActiveProposal = async () => {
+        if (!activeProposal || activeProposal.status === 'approved') return;
+        setDeletingProposal(true);
+        setFeedbackNotice(null);
+        const targetId = activeProposal.id;
+        const targetNumber = activeProposal.proposal_number;
+        const res = await deleteProposal(targetId);
+        setDeletingProposal(false);
+
+        if (!res.success) {
+            setFeedbackNotice({
+                tone: 'error',
+                title: 'No se pudo eliminar la versión',
+                text: res.error || 'No se pudo eliminar la propuesta.',
+            });
+            return;
+        }
+
+        const remaining = proposals.filter((p) => p.id !== targetId);
+        setProposals(remaining);
+        setConfirmDeleteProposalId(null);
+        setLaborDirty(false);
+
+        const nextSelected = resolvePreferredProposal(remaining);
+        if (nextSelected) {
+            setActiveProposal(nextSelected);
+            setMaterialsList(nextSelected.snapshot.materials || []);
+            setLaborList(nextSelected.snapshot.labor || []);
+            setCurrency(nextSelected.currency || 'COP');
+        } else {
+            setActiveProposal(null);
+            setMaterialsList([]);
+            setLaborList(createDefaultLabor('COP'));
+            setCurrency('COP');
+        }
+        onProposalChange?.(nextSelected);
+        setFeedbackNotice({
+            tone: 'success',
+            title: 'Versión eliminada',
+            text: `Se eliminó correctamente el borrador ${targetNumber}.`,
+        });
+    };
+
+    const handleUpdateLaborField = (
+        index: number,
+        field: 'description' | 'subtotal',
+        rawValue: string
+    ) => {
+        if (isApprovedLocked) return;
+        setLaborList((prev) =>
+            prev.map((item, i) => {
+                if (i !== index) return item;
+                if (field === 'description') {
+                    return { ...item, description: rawValue };
+                }
+                const cleaned = rawValue.replace(/[^0-9.]/g, '');
+                const parsed = parseFloat(cleaned);
+                return { ...item, subtotal: Number.isFinite(parsed) && parsed >= 0 ? parsed : 0 };
+            })
+        );
+        setLaborDirty(true);
+    };
+
+    const handleAddLaborItem = () => {
+        if (isApprovedLocked) return;
+        setLaborList((prev) => [
+            ...prev,
+            {
+                id: `labor-${Date.now()}`,
+                description: 'Bordado Artesanal / Acabados de Alta Costura',
+                subtotal: 0,
+            },
+        ]);
+        setLaborDirty(true);
+    };
+
+    const handleRemoveLaborItem = async (index: number) => {
+        if (isApprovedLocked) return;
+        const nextLabor = laborList.filter((_, i) => i !== index);
+        setLaborList(nextLabor);
+        setLaborDirty(false);
+        await persistProposalData(materialsList, nextLabor, currency);
+    };
+
+    const handleSaveLaborChanges = async () => {
+        if (isApprovedLocked) return;
+        setFeedbackNotice(null);
+        const sanitized = laborList.map((item, idx) => ({
+            ...item,
+            description: item.description.trim() || `Mano de Obra #${idx + 1}`,
+            subtotal: Number.isFinite(item.subtotal) && item.subtotal >= 0 ? item.subtotal : 0,
+        }));
+        setLaborList(sanitized);
+        const saved = await persistProposalData(materialsList, sanitized, currency);
+        if (saved) {
+            setLaborDirty(false);
+            setFeedbackNotice({
+                tone: 'success',
+                title: 'Mano de obra actualizada',
+                text: `Se guardó el desglose de taller (${formatProposalAmount(
+                    sanitized.reduce((s, l) => s + l.subtotal, 0),
+                    currency
+                )} ${currency}).`,
+            });
+        }
     };
 
     const handleApproveProposal = async () => {
@@ -644,15 +757,83 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
                     })}
                 </View>
 
-                <TouchableOpacity
-                    style={styles.secondaryOutlineBtn}
-                    onPress={handleCreateNewVersion}
-                    disabled={saving}
-                >
-                    <Text style={styles.secondaryOutlineBtnText}>
-                        + Nueva Versión (v{proposals.reduce((max, p) => Math.max(max, p.version || 1), 0) + 1})
-                    </Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    {activeProposal && activeProposal.status !== 'approved' && (
+                        confirmDeleteProposalId === activeProposal.id ? (
+                            <View
+                                style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    backgroundColor: '#FEF2F2',
+                                    borderWidth: 1,
+                                    borderColor: '#FECACA',
+                                    borderRadius: 6,
+                                    paddingHorizontal: 10,
+                                    paddingVertical: 5,
+                                }}
+                            >
+                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#991B1B' }}>
+                                    ¿Eliminar v{activeProposal.version || 1}?
+                                </Text>
+                                <TouchableOpacity
+                                    onPress={handleDeleteActiveProposal}
+                                    disabled={deletingProposal}
+                                    style={{
+                                        backgroundColor: '#B91C1C',
+                                        paddingHorizontal: 9,
+                                        paddingVertical: 4,
+                                        borderRadius: 4,
+                                    }}
+                                >
+                                    {deletingProposal ? (
+                                        <ActivityIndicator size="small" color="#FFFFFF" />
+                                    ) : (
+                                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#FFFFFF' }}>
+                                            Confirmar
+                                        </Text>
+                                    )}
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => setConfirmDeleteProposalId(null)}
+                                    disabled={deletingProposal}
+                                    style={{ paddingHorizontal: 5, paddingVertical: 4 }}
+                                >
+                                    <Text style={{ fontSize: 11, fontWeight: '600', color: '#6B7280' }}>
+                                        Cancelar
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+                        ) : (
+                            <TouchableOpacity
+                                style={{
+                                    paddingHorizontal: 10,
+                                    paddingVertical: 7,
+                                    borderRadius: 6,
+                                    borderWidth: 1,
+                                    borderColor: '#F2C6C6',
+                                    backgroundColor: '#FFF7F7',
+                                }}
+                                onPress={() => setConfirmDeleteProposalId(activeProposal.id)}
+                                disabled={saving}
+                            >
+                                <Text style={{ fontSize: 11, fontWeight: '600', color: '#9E2A2B' }}>
+                                    🗑 Eliminar v{activeProposal.version || 1}
+                                </Text>
+                            </TouchableOpacity>
+                        )
+                    )}
+
+                    <TouchableOpacity
+                        style={styles.secondaryOutlineBtn}
+                        onPress={handleCreateNewVersion}
+                        disabled={saving}
+                    >
+                        <Text style={styles.secondaryOutlineBtnText}>
+                            + Nueva Versión (v{proposals.reduce((max, p) => Math.max(max, p.version || 1), 0) + 1})
+                        </Text>
+                    </TouchableOpacity>
+                </View>
             </View>
 
             {/* Resumen de 4 KPIs */}
@@ -764,48 +945,162 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
                             </View>
                         );
                     })}
+                </View>
+            )}
 
-                    {/* Desglose de Mano de Obra */}
-                    <View style={{ marginTop: 18, borderTopWidth: 1, borderTopColor: '#EFECE6', paddingTop: 14 }}>
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#8A6A4A', marginBottom: 8, letterSpacing: 0.5 }}>
-                            FASE DE TALLER & MANO DE OBRA ARTESANAL
+            {/* Desglose Editable de Mano de Obra (siempre visible, incluso sin telas aún) */}
+            <View
+                style={{
+                    marginTop: 18,
+                    borderTopWidth: 1,
+                    borderTopColor: '#EFECE6',
+                    paddingTop: 14,
+                    backgroundColor: '#FCFBF8',
+                    borderRadius: 8,
+                    padding: 14,
+                    borderWidth: 1,
+                    borderColor: '#EDE6DB',
+                }}
+            >
+                <View
+                    style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                        marginBottom: 10,
+                    }}
+                >
+                    <View>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#8A6A4A', letterSpacing: 0.5 }}>
+                            FASE DE TALLER & MANO DE OBRA ARTESANAL ({currency})
                         </Text>
-                        {laborList.length === 0 ? (
-                            <Text style={{ fontSize: 12, color: '#8A7E72', fontStyle: 'italic' }}>
-                                Sin partidas de mano de obra registradas en {currency}.
-                            </Text>
-                        ) : (
-                            laborList.map((l) => (
-                                <View key={l.id} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                                    <Text style={{ fontSize: 13, color: '#171411' }}>• {l.description}</Text>
+                        <Text style={{ fontSize: 11, color: '#8A7E72', marginTop: 2 }}>
+                            {isApprovedLocked
+                                ? 'Partidas congeladas en snapshot inmutable.'
+                                : 'Edita conceptos o valores y pulsa «Guardar mano de obra».'}
+                        </Text>
+                    </View>
+                    {!isApprovedLocked && (
+                        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                            <TouchableOpacity
+                                style={styles.secondaryOutlineBtn}
+                                onPress={handleAddLaborItem}
+                                disabled={saving}
+                            >
+                                <Text style={styles.secondaryOutlineBtnText}>+ Agregar partida</Text>
+                            </TouchableOpacity>
+                            {laborDirty && (
+                                <TouchableOpacity
+                                    style={[styles.primaryGoldBtn, { paddingHorizontal: 14, paddingVertical: 8 }]}
+                                    onPress={handleSaveLaborChanges}
+                                    disabled={saving}
+                                >
+                                    <Text style={styles.primaryGoldBtnText}>
+                                        {saving ? 'Guardando...' : '💾 Guardar mano de obra'}
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+                        </View>
+                    )}
+                </View>
+
+                {laborList.length === 0 ? (
+                    <Text style={{ fontSize: 12, color: '#8A7E72', fontStyle: 'italic' }}>
+                        Sin partidas de mano de obra registradas en {currency}. Usa «+ Agregar partida» para definir confección, bordado o patronaje.
+                    </Text>
+                ) : (
+                    laborList.map((l, idx) => (
+                        <View
+                            key={l.id || `labor-row-${idx}`}
+                            style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 10,
+                                paddingVertical: 6,
+                                borderBottomWidth: idx < laborList.length - 1 ? 1 : 0,
+                                borderBottomColor: '#F1ECE4',
+                            }}
+                        >
+                            {isApprovedLocked ? (
+                                <>
+                                    <Text style={{ flex: 1, fontSize: 13, color: '#171411' }}>• {l.description}</Text>
                                     <Text style={{ fontSize: 13, fontWeight: '600', color: '#171411' }}>
                                         {formatProposalAmount(l.subtotal, currency)} {currency}
                                     </Text>
-                                </View>
-                            ))
-                        )}
-                    </View>
+                                </>
+                            ) : (
+                                <>
+                                    <TextInput
+                                        style={{
+                                            flex: 1,
+                                            backgroundColor: '#FFFFFF',
+                                            borderWidth: 1,
+                                            borderColor: '#E2D8C8',
+                                            borderRadius: 6,
+                                            paddingHorizontal: 10,
+                                            paddingVertical: 6,
+                                            fontSize: 13,
+                                            color: '#171411',
+                                        }}
+                                        value={l.description}
+                                        onChangeText={(txt) => handleUpdateLaborField(idx, 'description', txt)}
+                                        placeholder="Concepto de taller o confección..."
+                                    />
+                                    <TextInput
+                                        style={{
+                                            width: 140,
+                                            backgroundColor: '#FFFFFF',
+                                            borderWidth: 1,
+                                            borderColor: '#E2D8C8',
+                                            borderRadius: 6,
+                                            paddingHorizontal: 10,
+                                            paddingVertical: 6,
+                                            fontSize: 13,
+                                            fontWeight: '700',
+                                            color: '#171411',
+                                            textAlign: 'right',
+                                        }}
+                                        value={String(l.subtotal ?? 0)}
+                                        onChangeText={(txt) => handleUpdateLaborField(idx, 'subtotal', txt)}
+                                        keyboardType="numeric"
+                                        placeholder="0"
+                                    />
+                                    <TouchableOpacity
+                                        onPress={() => handleRemoveLaborItem(idx)}
+                                        disabled={saving}
+                                        style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+                                    >
+                                        <Text style={{ color: '#9E3B3B', fontSize: 15, fontWeight: '700' }}>✕</Text>
+                                    </TouchableOpacity>
+                                </>
+                            )}
+                        </View>
+                    ))
+                )}
+            </View>
 
-                    {/* Botón de Aprobación Formal */}
-                    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 18, gap: 12 }}>
-                        {isApprovedLocked ? (
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#F1F7F2', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6 }}>
-                                <Text style={{ color: '#3D6346', fontWeight: '700', fontSize: 13 }}>
-                                    ✓ PROPUESTA APROBADA (Snapshot Inmutable Congelado)
-                                </Text>
-                            </View>
-                        ) : (
-                            <TouchableOpacity
-                                style={[styles.primaryGoldBtn, { paddingHorizontal: 16 }]}
-                                onPress={handleApproveProposal}
-                                disabled={approving || saving || materialsList.length === 0}
-                            >
-                                <Text style={styles.primaryGoldBtnText}>
-                                    {approving ? 'Aprobando...' : '✓ Aprobar Propuesta (Congelar Precios)'}
-                                </Text>
-                            </TouchableOpacity>
-                        )}
-                    </View>
+            {/* Botón de Aprobación Formal */}
+            {materialsList.length > 0 && (
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 18, gap: 12 }}>
+                    {isApprovedLocked ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#F1F7F2', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 6 }}>
+                            <Text style={{ color: '#3D6346', fontWeight: '700', fontSize: 13 }}>
+                                ✓ PROPUESTA APROBADA (Snapshot Inmutable Congelado)
+                            </Text>
+                        </View>
+                    ) : (
+                        <TouchableOpacity
+                            style={[styles.primaryGoldBtn, { paddingHorizontal: 16 }]}
+                            onPress={handleApproveProposal}
+                            disabled={approving || saving || materialsList.length === 0}
+                        >
+                            <Text style={styles.primaryGoldBtnText}>
+                                {approving ? 'Aprobando...' : '✓ Aprobar Propuesta (Congelar Precios)'}
+                            </Text>
+                        </TouchableOpacity>
+                    )}
                 </View>
             )}
 

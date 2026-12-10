@@ -1287,6 +1287,78 @@ export async function updateProposal(
     }
 }
 
+/**
+ * Elimina una propuesta de materiales en borrador (nunca aprobada ni vinculada a cotizaciones).
+ */
+export async function deleteProposal(
+    id: string
+): Promise<{ success: boolean; error: string | null }> {
+    if (!isValidUuid(id)) {
+        return { success: false, error: MOCK_UUID_PERSISTENCE_ERROR };
+    }
+
+    try {
+        const { data: existingRow, error: fetchErr } = await supabase
+            .from('creation_proposals')
+            .select('id, status, creation_id')
+            .eq('id', id)
+            .single();
+
+        if (fetchErr || !existingRow) {
+            return { success: false, error: fetchErr?.message || 'Propuesta no encontrada.' };
+        }
+
+        if ((existingRow as { status?: string }).status === 'approved') {
+            return {
+                success: false,
+                error: 'No se puede eliminar una propuesta aprobada (snapshot inmutable).',
+            };
+        }
+
+        const { count: linkedQuotesCount, error: quoteErr } = await supabase
+            .from('commercial_quotes')
+            .select('id', { count: 'exact', head: true })
+            .eq('proposal_id', id);
+
+        if (quoteErr) {
+            return { success: false, error: quoteErr.message };
+        }
+
+        if ((linkedQuotesCount || 0) > 0) {
+            return {
+                success: false,
+                error: 'No se puede eliminar esta versión porque tiene cotizaciones comerciales vinculadas.',
+            };
+        }
+
+        // Limpiar referencia en perfil comercial si apuntaba a este borrador
+        await supabase
+            .from('creation_commercial_profiles')
+            .update({ active_proposal_id: null })
+            .eq('active_proposal_id', id);
+
+        // Eliminar ítems hijos y luego la cabecera de propuesta
+        await supabase
+            .from('creation_proposal_items')
+            .delete()
+            .eq('proposal_id', id);
+
+        const { error: delErr } = await supabase
+            .from('creation_proposals')
+            .delete()
+            .eq('id', id);
+
+        if (delErr) {
+            return { success: false, error: delErr.message };
+        }
+
+        return { success: true, error: null };
+    } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Error al eliminar la propuesta.';
+        return { success: false, error: message };
+    }
+}
+
 // ==============================================================================
 // 4. COTIZACIONES COMERCIALES FORMALES (commercial_quotes & items)
 // ==============================================================================
