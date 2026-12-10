@@ -448,7 +448,26 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
                         const valuesCount = Object.keys(s.values || {}).length;
                         const usedByPatterns = patterns.filter((p) => p.session_id === s.id);
                         const hasPatterns = usedByPatterns.length > 0;
-                        const linkedCreation = s.creation_id ? creationMap.get(s.creation_id) : null;
+                        const directCreation = s.creation_id ? creationMap.get(s.creation_id) : null;
+                        const linkedCreationsMap = new Map<string, Creation>();
+                        if (directCreation) {
+                            linkedCreationsMap.set(directCreation.id, directCreation);
+                        }
+                        creationMap.forEach((c) => {
+                            if (c.session_id === s.id) {
+                                linkedCreationsMap.set(c.id, c);
+                            }
+                        });
+                        usedByPatterns.forEach((p) => {
+                            if (p.creation_id) {
+                                const patCreation = creationMap.get(p.creation_id);
+                                if (patCreation) {
+                                    linkedCreationsMap.set(patCreation.id, patCreation);
+                                }
+                            }
+                        });
+                        const linkedCreations = Array.from(linkedCreationsMap.values());
+                        const primaryLinkedCreation = linkedCreations[0] || null;
                         const sessionPerson = s.person_id ? personMap.get(s.person_id) : null;
                         const isRectification = s.version_number > 1 || Boolean(s.notes && s.notes.includes('Rectificación'));
                         const avatar = sessionPerson
@@ -539,9 +558,13 @@ export const DossierSessionsTab: React.FC<DossierSessionsTabProps> = ({
 
                                 {/* Vínculos */}
                                 <View style={styles.linksRow}>
-                                    {linkedCreation ? (
+                                    {primaryLinkedCreation ? (
                                         <View style={styles.linkBadge}>
-                                            <Text style={styles.linkBadgeText}>👗 Creación: {linkedCreation.name}</Text>
+                                            <Text style={styles.linkBadgeText}>
+                                                {linkedCreations.length === 1
+                                                    ? `👗 Creación: ${primaryLinkedCreation.name}`
+                                                    : `👗 ${linkedCreations.length} creaciones: ${primaryLinkedCreation.name} (+${linkedCreations.length - 1})`}
+                                            </Text>
                                         </View>
                                     ) : (
                                         <View style={[styles.linkBadge, { backgroundColor: '#F5F3EF' }]}>
