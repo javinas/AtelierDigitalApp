@@ -482,7 +482,16 @@ export const PatternStudioSpecsTab: React.FC<PatternStudioSpecsTabProps> = ({
                                     <Text style={styles.approvedDetailText}>• Cantidad de piezas: {geometryResult.pieces.length} piezas técnicas</Text>
                                 </View>
                                 {role !== 'client' && (
-                                    <View style={{ marginTop: 14 }}>
+                                    <View style={{ marginTop: 14, flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                                        <TouchableOpacity
+                                            style={styles.goToCadBtn}
+                                            onPress={() => setActiveStudioTab('cad')}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={styles.goToCadBtnText}>
+                                                📐 Ver Patrón Aprobado en Mesa CAD →
+                                            </Text>
+                                        </TouchableOpacity>
                                         <TouchableOpacity
                                             style={[styles.exportActionBtn, styles.exportActionBtnHighlight]}
                                             onPress={() => setIsAdjustmentsModalOpen(true)}
@@ -497,51 +506,74 @@ export const PatternStudioSpecsTab: React.FC<PatternStudioSpecsTabProps> = ({
                         ) : (
                             /* ACCIONES FUNCIONALES DE PRUEBA Y APROBACIÓN */
                             role !== 'client' ? (
-                                <View style={styles.lifecycleActionRow}>
-                                    {patternStatus === 'generated' && (
+                                <View>
+                                    {patternStatus !== 'pending_fitting' && (
+                                        <View
+                                            style={{
+                                                marginTop: 12,
+                                                marginBottom: 8,
+                                                padding: 10,
+                                                borderRadius: 6,
+                                                borderWidth: 1,
+                                                borderColor: '#E5CFA3',
+                                                backgroundColor: '#FCF8EE',
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 12, color: '#6E4C13', lineHeight: 18 }}>
+                                                <Text style={{ fontWeight: '700' }}>ℹ️ Paso previo requerido: </Text>
+                                                {patternStatus === 'generated'
+                                                    ? 'Pulsa primero "Enviar a Prueba de Vestuario (Fitting)" para habilitar "✓ Aprobar Patrón".'
+                                                    : 'Completa el ajuste o reenvía a Prueba de Vestuario (Fitting) para habilitar "✓ Aprobar Patrón".'}
+                                            </Text>
+                                        </View>
+                                    )}
+                                    <View style={styles.lifecycleActionRow}>
+                                        {(patternStatus === 'generated' || patternStatus === 'needs_revision') && (
+                                            <TouchableOpacity
+                                                style={styles.fittingButton}
+                                                onPress={handleSendToFitting}
+                                                activeOpacity={0.85}
+                                            >
+                                                <Text style={styles.fittingButtonText}>
+                                                    Enviar a Prueba de Vestuario (Fitting)
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+                                        {(patternStatus === 'pending_fitting' || patternStatus === 'needs_revision') && (
+                                            <TouchableOpacity
+                                                style={styles.adjustFromHeaderBtn}
+                                                onPress={() => setIsAdjustmentsModalOpen(true)}
+                                                activeOpacity={0.85}
+                                            >
+                                                <Text style={styles.adjustFromHeaderBtnText}>
+                                                    ✂ Registrar Ajuste de Fitting
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
                                         <TouchableOpacity
-                                            style={styles.fittingButton}
-                                            onPress={handleSendToFitting}
+                                            style={styles.returnButton}
+                                            onPress={() => setIsReturnModalOpen(true)}
                                             activeOpacity={0.85}
                                         >
-                                            <Text style={styles.fittingButtonText}>
-                                                Enviar a Prueba de Vestuario (Fitting)
+                                            <Text style={styles.returnButtonText}>
+                                                ↩ Devolver a Ajuste
                                             </Text>
                                         </TouchableOpacity>
-                                    )}
-                                    {(patternStatus === 'pending_fitting' || patternStatus === 'needs_revision') && (
                                         <TouchableOpacity
-                                            style={styles.adjustFromHeaderBtn}
-                                            onPress={() => setIsAdjustmentsModalOpen(true)}
+                                            style={[
+                                                styles.approveButton,
+                                                (validationChecklist.hasBlocked || patternStatus !== 'pending_fitting') &&
+                                                    styles.approveButtonDisabled,
+                                            ]}
+                                            onPress={handleApprovePattern}
+                                            disabled={validationChecklist.hasBlocked || patternStatus !== 'pending_fitting'}
                                             activeOpacity={0.85}
                                         >
-                                            <Text style={styles.adjustFromHeaderBtnText}>
-                                                ✂ Registrar Ajuste de Fitting
+                                            <Text style={styles.approveButtonText}>
+                                                ✓ Aprobar Patrón
                                             </Text>
                                         </TouchableOpacity>
-                                    )}
-                                    <TouchableOpacity
-                                        style={styles.returnButton}
-                                        onPress={() => setIsReturnModalOpen(true)}
-                                        activeOpacity={0.85}
-                                    >
-                                        <Text style={styles.returnButtonText}>
-                                            ↩ Devolver a Ajuste
-                                        </Text>
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                        style={[
-                                            styles.approveButton,
-                                            validationChecklist.hasBlocked && styles.approveButtonDisabled,
-                                        ]}
-                                        onPress={handleApprovePattern}
-                                        disabled={validationChecklist.hasBlocked}
-                                        activeOpacity={0.85}
-                                    >
-                                        <Text style={styles.approveButtonText}>
-                                            ✓ Aprobar Patrón
-                                        </Text>
-                                    </TouchableOpacity>
+                                    </View>
                                 </View>
                             ) : (
                                 <View style={styles.clientReadOnlyNotice}>
