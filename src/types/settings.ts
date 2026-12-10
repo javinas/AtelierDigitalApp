@@ -214,6 +214,18 @@ export const STAGE2_ALL_ATELIER_SETTINGS_COLUMNS = [
     ...NEW_STAGE2B_ATELIER_SETTINGS_COLUMNS,
 ] as const;
 
+export const M03_QUOTE_CHANNEL_SETTINGS_COLUMNS = [
+    'quote_whatsapp_enabled',
+    'quote_email_enabled',
+    'quote_whatsapp_template',
+    'quote_email_subject_template',
+] as const;
+
+export const FULL_ATELIER_SETTINGS_COLUMNS = [
+    ...STAGE2_ALL_ATELIER_SETTINGS_COLUMNS,
+    ...M03_QUOTE_CHANNEL_SETTINGS_COLUMNS,
+] as const;
+
 /**
  * Proyección pública segura (16 columnas) accesible a landing (anon) y portal (client).
  * Decisión D2: expone exclusivamente city y country (nunca address).
@@ -255,6 +267,10 @@ export interface AtelierSettings extends PublicAtelierSettings {
     quote_number_prefix: string;
     project_number_prefix: string;
     delivery_checklist_template: DeliveryChecklistTemplateItem[];
+    quote_whatsapp_enabled?: boolean;
+    quote_email_enabled?: boolean;
+    quote_whatsapp_template?: string;
+    quote_email_subject_template?: string;
     updated_at?: string;
     updated_by?: string | null;
 }

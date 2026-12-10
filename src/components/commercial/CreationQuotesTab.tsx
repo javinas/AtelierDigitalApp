@@ -6,6 +6,8 @@
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
+    Linking,
+    Platform,
     Text,
     TouchableOpacity,
     View,
@@ -22,8 +24,12 @@ import {
     createProjectFromQuote,
     fetchQuotesByCreation,
     getActiveCurrencyRate,
+    recordCommercialEvent,
+    sendCommercialQuoteEmail,
     updateQuote,
 } from '../../services/commercialService';
+import { useAtelierSettings } from '../../context/AtelierSettingsContext';
+import { DEFAULT_QUOTE_WHATSAPP_TEMPLATE } from '../../services/settingsService';
 import { QuoteEditorModal } from './QuoteEditorModal';
 import { PrintableQuoteModal } from './PrintableQuoteModal';
 import { commercialStyles as styles } from './commercialStyles';
@@ -48,12 +54,17 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
     activeProposal,
     onProjectCreated,
 }) => {
+    const { settings } = useAtelierSettings();
     const [quotes, setQuotes] = useState<CommercialQuote[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
     const [selectedQuoteForPrint, setSelectedQuoteForPrint] = useState<CommercialQuote | null>(null);
     const [isEditorOpen, setIsEditorOpen] = useState<boolean>(false);
     const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+    const [emailSendingId, setEmailSendingId] = useState<string | null>(null);
     const [manualTrmUsdCop, setManualTrmUsdCop] = useState<AtelierCurrencyRate | null>(null);
+
+    const whatsappEnabled = settings?.quote_whatsapp_enabled ?? true;
+    const emailEnabled = settings?.quote_email_enabled ?? true;
     const [feedbackNotice, setFeedbackNotice] = useState<{
         tone: 'error' | 'warning' | 'success';
         text: string;
@@ -131,6 +142,97 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
             return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
         }
         return `$${Math.round(amount).toLocaleString('es-CO')} COP`;
+    };
+
+    const handleSendWhatsApp = async (quote: CommercialQuote) => {
+        setFeedbackNotice(null);
+        const rawPhone = (creation.client?.phone || '').replace(/[^0-9]/g, '');
+        if (!rawPhone || rawPhone.length < 7) {
+            setFeedbackNotice({
+                tone: 'warning',
+                text: 'La clienta no tiene teléfono WhatsApp registrado en su ficha. Edita su ficha para agregarlo.',
+            });
+            return;
+        }
+
+        const template =
+            (settings?.quote_whatsapp_template || '').trim() || DEFAULT_QUOTE_WHATSAPP_TEMPLATE;
+        const vars: Record<string, string> = {
+            clienta: creation.client?.full_name || quote.client_name_snapshot || 'Clienta',
+            cotizacion: quote.quote_number,
+            prenda: creation.name || 'Encargo de Alta Costura',
+            total: formatQuotePrice(quote.calculation.total || 0, quote.currency),
+            anticipo: formatQuotePrice(quote.calculation.suggested_advance_amount || 0, quote.currency),
+            vigencia: new Date(quote.valid_until).toLocaleDateString('es-CO'),
+            portal_url: 'https://www.bykatherinecarroll.com/login',
+            atelier: settings?.commercial_name || 'By Katherine Carroll · Atelier Digital',
+        };
+        let message = template;
+        Object.entries(vars).forEach(([k, v]) => {
+            message = message.split(`{${k}}`).join(v);
+        });
+
+        const waUrl = `https://wa.me/${rawPhone}?text=${encodeURIComponent(message)}`;
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            window.open(waUrl, '_blank', 'noopener,noreferrer');
+        } else {
+            await Linking.openURL(waUrl);
+        }
+
+        if (quote.status === 'draft') {
+            const { data } = await updateQuote(quote.id, { status: 'sent' });
+            if (data) {
+                setQuotes((prev) => prev.map((q) => (q.id === quote.id ? data : q)));
+            }
+        }
+        await recordCommercialEvent({
+            creation_id: creation.id,
+            quote_id: quote.id,
+            event_type: 'quote_sent',
+            title: `Cotización ${quote.quote_number} compartida por WhatsApp`,
+            description: `Resumen ejecutivo enviado a WhatsApp (+${rawPhone}).`,
+        });
+
+        setFeedbackNotice({
+            tone: 'success',
+            text: `WhatsApp abierto con el resumen de ${quote.quote_number} para ${vars.clienta}.`,
+        });
+    };
+
+    const handleSendEmail = async (quote: CommercialQuote) => {
+        setFeedbackNotice(null);
+        const clientEmail = (creation.client?.email || '').trim();
+        if (!clientEmail) {
+            setFeedbackNotice({
+                tone: 'warning',
+                text: 'La clienta no tiene correo electrónico registrado en su ficha.',
+            });
+            return;
+        }
+
+        setEmailSendingId(quote.id);
+        const res = await sendCommercialQuoteEmail(quote.id, clientEmail);
+        setEmailSendingId(null);
+
+        if (!res.success) {
+            setFeedbackNotice({
+                tone: 'warning',
+                text: res.error || 'No fue posible enviar la cotización por correo.',
+            });
+            return;
+        }
+
+        if (res.quoteStatus && res.quoteStatus !== quote.status) {
+            setQuotes((prev) =>
+                prev.map((q) => (q.id === quote.id ? { ...q, status: res.quoteStatus! } : q))
+            );
+        }
+        setFeedbackNotice({
+            tone: 'success',
+            text:
+                res.message ||
+                `Cotización ${quote.quote_number} enviada por correo a ${clientEmail}.`,
+        });
     };
 
     return (
@@ -313,13 +415,57 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
                                 </View>
 
                                 {/* Barra de acciones de la cotización */}
-                                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
                                     <TouchableOpacity
                                         style={styles.secondaryOutlineBtn}
                                         onPress={() => setSelectedQuoteForPrint(quote)}
                                     >
                                         <Text style={styles.secondaryOutlineBtnText}>📄 Ver / Imprimir A4</Text>
                                     </TouchableOpacity>
+
+                                    {whatsappEnabled && quote.status !== 'rejected' && quote.status !== 'expired' && (
+                                        <TouchableOpacity
+                                            style={{
+                                                paddingHorizontal: 12,
+                                                paddingVertical: 8,
+                                                borderRadius: 6,
+                                                borderWidth: 1,
+                                                borderColor: '#BFE4CC',
+                                                backgroundColor: '#F0FAF4',
+                                            }}
+                                            onPress={() => handleSendWhatsApp(quote)}
+                                            disabled={isProcessing || emailSendingId === quote.id}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#1F6A3B' }}>
+                                                💬 WhatsApp
+                                            </Text>
+                                        </TouchableOpacity>
+                                    )}
+
+                                    {emailEnabled && quote.status !== 'rejected' && quote.status !== 'expired' && (
+                                        <TouchableOpacity
+                                            style={{
+                                                paddingHorizontal: 12,
+                                                paddingVertical: 8,
+                                                borderRadius: 6,
+                                                borderWidth: 1,
+                                                borderColor: '#DFC9A4',
+                                                backgroundColor: '#FCF8F0',
+                                            }}
+                                            onPress={() => handleSendEmail(quote)}
+                                            disabled={isProcessing || emailSendingId === quote.id}
+                                            activeOpacity={0.85}
+                                        >
+                                            {emailSendingId === quote.id ? (
+                                                <ActivityIndicator size="small" color="#7D5E2A" />
+                                            ) : (
+                                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#6E4E1B' }}>
+                                                    ✉️ Correo
+                                                </Text>
+                                            )}
+                                        </TouchableOpacity>
+                                    )}
 
                                     {quote.status === 'draft' && (
                                         <TouchableOpacity

@@ -17,6 +17,7 @@ import {
     Image,
     Platform,
     StyleSheet,
+    Switch,
     Text,
     TextInput,
     TouchableOpacity,
@@ -42,7 +43,11 @@ import {
     SettingSeparator,
     SettingTimezone,
 } from '../../types/settings';
-import { validateSettings } from '../../services/settingsService';
+import {
+    DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE,
+    DEFAULT_QUOTE_WHATSAPP_TEMPLATE,
+    validateSettings,
+} from '../../services/settingsService';
 import { uploadBrandLogo, validateBrandLogoFile } from '../../services/brandLogoService';
 import {
     buildLiveFormatPreview,
@@ -1039,6 +1044,141 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                                 {fieldErrors.default_payment_instructions}
                             </Text>
                         ) : null}
+                    </View>
+
+                    {/* Bloque M03: Canales parametrizables de envío de cotizaciones (WhatsApp + Correo Zimbra) */}
+                    <View style={styles.stage2bCard}>
+                        <View style={styles.subGroupHeaderRow}>
+                            <Text style={styles.subGroupTitle}>
+                                Canales de envío de cotizaciones (M03)
+                            </Text>
+                            <View style={styles.privateBadge}>
+                                <Text style={styles.privateBadgeText}>PARAMETRIZABLE</Text>
+                            </View>
+                        </View>
+                        <Text style={styles.stage2bDescription}>
+                            Activa o desactiva los botones de despacho directo en Cotizaciones A4 y personaliza las plantillas institucionales. El correo utiliza tu cuenta SMTP Zimbra asignada a «Cotizaciones Comerciales (M03)» en Comunicaciones.
+                        </Text>
+
+                        <View
+                            style={{
+                                flexDirection: 'row',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                paddingVertical: 10,
+                                borderBottomWidth: 1,
+                                borderBottomColor: '#EDE6DB',
+                                gap: 12,
+                            }}
+                        >
+                            <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textPrimary }}>
+                                    💬 Habilitar envío por WhatsApp
+                                </Text>
+                                <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
+                                    Muestra el botón «WhatsApp» en cada cotización con mensaje pre-redactado al número de la clienta.
+                                </Text>
+                            </View>
+                            <Switch
+                                value={settings.quote_whatsapp_enabled ?? true}
+                                onValueChange={(val) => updateField('quote_whatsapp_enabled', val)}
+                                trackColor={{ false: colors.border, true: colors.champagneGold }}
+                                thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined}
+                                disabled={isSaving}
+                            />
+                        </View>
+
+                        <View
+                            style={{
+                                flexDirection: 'row',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                paddingVertical: 10,
+                                borderBottomWidth: 1,
+                                borderBottomColor: '#EDE6DB',
+                                gap: 12,
+                                marginBottom: 12,
+                            }}
+                        >
+                            <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textPrimary }}>
+                                    ✉️ Habilitar envío por Correo Corporativo (Zimbra)
+                                </Text>
+                                <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
+                                    Envía un correo HTML editorial desde tu cuenta SMTP «commercial_quotes» (gerente@) y audita el despacho.
+                                </Text>
+                            </View>
+                            <Switch
+                                value={settings.quote_email_enabled ?? true}
+                                onValueChange={(val) => updateField('quote_email_enabled', val)}
+                                trackColor={{ false: colors.border, true: colors.champagneGold }}
+                                thumbColor={Platform.OS === 'android' ? '#FFFFFF' : undefined}
+                                disabled={isSaving}
+                            />
+                        </View>
+
+                        <FormInput
+                            label="Asunto del correo de cotización"
+                            value={
+                                settings.quote_email_subject_template ??
+                                DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE
+                            }
+                            onChangeText={(text) =>
+                                updateField('quote_email_subject_template', text)
+                            }
+                            placeholder={DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE}
+                            editable={!isSaving}
+                        />
+
+                        <View style={styles.multilineGroup}>
+                            <View style={styles.subGroupHeaderRow}>
+                                <Text style={styles.multilineLabel}>
+                                    Plantilla de mensaje WhatsApp
+                                </Text>
+                                <TouchableOpacity
+                                    onPress={() => {
+                                        updateField(
+                                            'quote_whatsapp_template',
+                                            DEFAULT_QUOTE_WHATSAPP_TEMPLATE,
+                                        );
+                                        updateField(
+                                            'quote_email_subject_template',
+                                            DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE,
+                                        );
+                                    }}
+                                    disabled={isSaving}
+                                >
+                                    <Text
+                                        style={{
+                                            fontSize: 11,
+                                            fontWeight: '700',
+                                            color: colors.champagneGold,
+                                        }}
+                                    >
+                                        ↺ Restaurar sugerida
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+                            <TextInput
+                                style={[styles.multilineInput, { minHeight: 112 }]}
+                                value={
+                                    settings.quote_whatsapp_template ??
+                                    DEFAULT_QUOTE_WHATSAPP_TEMPLATE
+                                }
+                                onChangeText={(text) =>
+                                    updateField('quote_whatsapp_template', text)
+                                }
+                                multiline
+                                numberOfLines={5}
+                                textAlignVertical="top"
+                                editable={!isSaving}
+                                placeholder={DEFAULT_QUOTE_WHATSAPP_TEMPLATE}
+                                placeholderTextColor={colors.textMuted}
+                            />
+                            <Text style={styles.fieldHint}>
+                                Variables disponibles: {'{clienta}'}, {'{cotizacion}'}, {'{prenda}'}, {'{total}'}, {'{anticipo}'}, {'{vigencia}'}, {'{portal_url}'}, {'{atelier}'}.
+                            </Text>
+                        </View>
                     </View>
 
                     {/* Bloque C2: Prefijos de numeración documental (Etapa 2B) */}

@@ -23,6 +23,7 @@ import {
     DEFAULT_PROJECT_NUMBER_PREFIX,
     DEFAULT_QUOTE_NUMBER_PREFIX,
     DeliveryChecklistTemplateItem,
+    FULL_ATELIER_SETTINGS_COLUMNS,
     LEGACY_ATELIER_SETTINGS_COLUMNS,
     PublicAtelierSettings,
     PUBLIC_ATELIER_SETTINGS_COLUMNS,
@@ -54,6 +55,18 @@ export type {
     SettingSeparator,
     SettingTimezone,
 };
+
+export const DEFAULT_QUOTE_WHATSAPP_TEMPLATE =
+    'Hola {clienta}, te saludamos desde {atelier} ✨\n\n' +
+    'Compartimos tu cotización formal *{cotizacion}* para *{prenda}*:\n' +
+    '• Total: *{total}*\n' +
+    '• Anticipo sugerido: *{anticipo}*\n' +
+    '• Vigencia: {vigencia}\n\n' +
+    'También puedes consultarla en tu Portal Privado: {portal_url}\n' +
+    'Quedamos atentos para confirmar tu aprobación.';
+
+export const DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE =
+    'Cotización Formal {cotizacion} · {prenda} — {atelier}';
 
 export const DEFAULT_QUOTE_TERMS_TEXT =
     '1. El inicio de patronaje y corte requiere la cancelación del anticipo acordado.\n' +
@@ -94,6 +107,10 @@ export const DEFAULT_ATELIER_SETTINGS: AtelierSettings = {
     quote_number_prefix: DEFAULT_QUOTE_NUMBER_PREFIX,
     project_number_prefix: DEFAULT_PROJECT_NUMBER_PREFIX,
     delivery_checklist_template: cloneDefaultDeliveryChecklistTemplate(),
+    quote_whatsapp_enabled: true,
+    quote_email_enabled: true,
+    quote_whatsapp_template: DEFAULT_QUOTE_WHATSAPP_TEMPLATE,
+    quote_email_subject_template: DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE,
 };
 
 export interface SettingsServiceOptions {
@@ -184,7 +201,7 @@ export function sanitizePublicAtelierSettings(
                 : DEFAULT_PUBLIC_ATELIER_SETTINGS.instagram_handle,
         creative_director_name:
             typeof raw.creative_director_name === 'string' &&
-            raw.creative_director_name.trim().length > 0
+                raw.creative_director_name.trim().length > 0
                 ? raw.creative_director_name.trim()
                 : DEFAULT_PUBLIC_ATELIER_SETTINGS.creative_director_name,
         creative_director_title:
@@ -259,6 +276,23 @@ export function mergeAtelierSettingsWithDefaults(
         delivery_checklist_template: normalizeDeliveryChecklistTemplate(
             raw.delivery_checklist_template,
         ),
+        quote_whatsapp_enabled:
+            typeof raw.quote_whatsapp_enabled === 'boolean'
+                ? raw.quote_whatsapp_enabled
+                : true,
+        quote_email_enabled:
+            typeof raw.quote_email_enabled === 'boolean'
+                ? raw.quote_email_enabled
+                : true,
+        quote_whatsapp_template:
+            typeof raw.quote_whatsapp_template === 'string' && raw.quote_whatsapp_template.trim()
+                ? raw.quote_whatsapp_template
+                : DEFAULT_QUOTE_WHATSAPP_TEMPLATE,
+        quote_email_subject_template:
+            typeof raw.quote_email_subject_template === 'string' &&
+                raw.quote_email_subject_template.trim()
+                ? raw.quote_email_subject_template
+                : DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE,
         updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
         updated_by:
             typeof raw.updated_by === 'string' || raw.updated_by === null
@@ -345,22 +379,38 @@ export async function fetchAtelierSettings(
 }> {
     const client = options?.dbClient || supabase;
     try {
-        const fullStage2Select = STAGE2_ALL_ATELIER_SETTINGS_COLUMNS.join(', ');
+        const fullSelect = FULL_ATELIER_SETTINGS_COLUMNS.join(', ');
         const { data, error } = await client
             .from('atelier_settings')
-            .select(fullStage2Select)
+            .select(fullSelect)
             .eq('id', 1)
             .maybeSingle();
 
         if (error) {
-            // Si alguna columna de Etapa 2B o 1B aún no existe en BD (42703 / PGRST204),
-            // degradar escalonadamente: 30 cols -> 27 cols (Etapa 1B) -> 9 cols (legadas).
+            // Degradación escalonada segura: 34 cols -> 30 cols (Etapa 2B) -> 27 cols (Etapa 1B) -> 9 cols (legadas).
             const isMissingColumn =
                 error.code === '42703' ||
                 error.code === 'PGRST204' ||
                 /column .* does not exist/i.test(error.message || '');
 
             if (isMissingColumn) {
+                const stage2Res = await client
+                    .from('atelier_settings')
+                    .select(STAGE2_ALL_ATELIER_SETTINGS_COLUMNS.join(', '))
+                    .eq('id', 1)
+                    .maybeSingle();
+
+                if (!stage2Res.error && stage2Res.data) {
+                    return {
+                        data: mergeAtelierSettingsWithDefaults(
+                            stage2Res.data as Record<string, unknown>,
+                        ),
+                        error: null,
+                        isDefault: false,
+                        schemaPendingMigration: true,
+                    };
+                }
+
                 const stage1Res = await client
                     .from('atelier_settings')
                     .select(ALL_ATELIER_SETTINGS_COLUMNS.join(', '))
@@ -661,20 +711,26 @@ export function hasAtelierSettingsChanges(
         normNum(draft.default_advance_pct) !== normNum(baseline.default_advance_pct) ||
         normNum(draft.default_tax_rate_pct) !== normNum(baseline.default_tax_rate_pct) ||
         Math.round(Number(draft.default_quote_validity_days || 0)) !==
-            Math.round(Number(baseline.default_quote_validity_days || 0)) ||
+        Math.round(Number(baseline.default_quote_validity_days || 0)) ||
         Math.round(Number(draft.default_delivery_days || 0)) !==
-            Math.round(Number(baseline.default_delivery_days || 0)) ||
+        Math.round(Number(baseline.default_delivery_days || 0)) ||
         (draft.default_quote_terms ?? '') !== (baseline.default_quote_terms ?? '') ||
         normStr(draft.default_payment_instructions) !==
-            normStr(baseline.default_payment_instructions) ||
+        normStr(baseline.default_payment_instructions) ||
         normStr(draft.quote_number_prefix).toUpperCase() !==
-            normStr(baseline.quote_number_prefix).toUpperCase() ||
+        normStr(baseline.quote_number_prefix).toUpperCase() ||
         normStr(draft.project_number_prefix).toUpperCase() !==
-            normStr(baseline.project_number_prefix).toUpperCase() ||
+        normStr(baseline.project_number_prefix).toUpperCase() ||
         !areChecklistTemplatesEqual(
             draft.delivery_checklist_template,
             baseline.delivery_checklist_template,
-        )
+        ) ||
+        (draft.quote_whatsapp_enabled ?? true) !== (baseline.quote_whatsapp_enabled ?? true) ||
+        (draft.quote_email_enabled ?? true) !== (baseline.quote_email_enabled ?? true) ||
+        (draft.quote_whatsapp_template ?? DEFAULT_QUOTE_WHATSAPP_TEMPLATE) !==
+        (baseline.quote_whatsapp_template ?? DEFAULT_QUOTE_WHATSAPP_TEMPLATE) ||
+        normStr(draft.quote_email_subject_template ?? DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE) !==
+        normStr(baseline.quote_email_subject_template ?? DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE)
     );
 }
 
@@ -763,6 +819,14 @@ export async function saveAtelierSettings(
             delivery_checklist_template: normalizeDeliveryChecklistTemplate(
                 newSettings.delivery_checklist_template,
             ),
+            quote_whatsapp_enabled: newSettings.quote_whatsapp_enabled ?? true,
+            quote_email_enabled: newSettings.quote_email_enabled ?? true,
+            quote_whatsapp_template:
+                (newSettings.quote_whatsapp_template || '').trim() ||
+                DEFAULT_QUOTE_WHATSAPP_TEMPLATE,
+            quote_email_subject_template:
+                (newSettings.quote_email_subject_template || '').trim() ||
+                DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE,
             updated_at: new Date().toISOString(),
             updated_by: authenticatedUserId,
         };
@@ -770,7 +834,7 @@ export async function saveAtelierSettings(
         const { data, error } = await client
             .from('atelier_settings')
             .upsert(payload, { onConflict: 'id' })
-            .select(STAGE2_ALL_ATELIER_SETTINGS_COLUMNS.join(', '))
+            .select(FULL_ATELIER_SETTINGS_COLUMNS.join(', '))
             .single();
 
         if (error) {
