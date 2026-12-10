@@ -188,7 +188,7 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
         await recordCommercialEvent({
             creation_id: creation.id,
             quote_id: quote.id,
-            event_type: 'quote_sent',
+            event_type: 'quote',
             title: `Cotización ${quote.quote_number} compartida por WhatsApp`,
             description: `Resumen ejecutivo enviado a WhatsApp (+${rawPhone}).`,
         });

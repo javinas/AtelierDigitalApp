@@ -89,12 +89,14 @@ function applyTemplate(
 
 serve(async (req: Request) => {
     if (req.method === 'OPTIONS') {
-        return new Response('ok', { status: 204, headers: corsHeaders });
+        return new Response(null, { status: 204, headers: corsHeaders });
     }
 
     if (req.method !== 'POST') {
         return jsonResponse({ success: false, error: 'Método no permitido.' }, 405);
     }
+
+    try {
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -403,7 +405,7 @@ serve(async (req: Request) => {
     await supabaseAdmin.from('commercial_events').insert({
         creation_id: quoteRow.creation_id,
         quote_id: quoteRow.id,
-        event_type: 'quote_sent',
+        event_type: 'quote',
         title: `Cotización ${quoteRow.quote_number} enviada por correo`,
         description: `Despacho SMTP corporativo aceptado hacia ${recipientEmail} (log ${dispatchResult.logId || 'N/A'}).`,
         created_by: callerId,
@@ -418,4 +420,11 @@ serve(async (req: Request) => {
         log_id: dispatchResult.logId,
         message: `Cotización ${quoteRow.quote_number} enviada por correo a ${recipientEmail} (SMTP aceptado).`,
     });
+    } catch (unexpectedErr) {
+        const errMsg =
+            unexpectedErr instanceof Error
+                ? unexpectedErr.message
+                : 'Error inesperado al procesar el envío de la cotización.';
+        return jsonResponse({ success: false, error: errMsg }, 500);
+    }
 });
