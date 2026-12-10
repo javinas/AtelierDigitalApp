@@ -757,10 +757,11 @@ export const PatternStudioCadTab: React.FC<PatternStudioCadTabProps> = ({
                                             <TouchableOpacity
                                                 style={[
                                                     styles.approveButtonCompact,
-                                                    validationChecklist.hasBlocked && styles.approveButtonDisabled,
+                                                    (validationChecklist.hasBlocked || patternStatus !== 'pending_fitting') &&
+                                                        styles.approveButtonDisabled,
                                                 ]}
                                                 onPress={handleApprovePattern}
-                                                disabled={validationChecklist.hasBlocked}
+                                                disabled={validationChecklist.hasBlocked || patternStatus !== 'pending_fitting'}
                                                 activeOpacity={0.85}
                                             >
                                                 <Text style={styles.approveButtonCompactText}>
