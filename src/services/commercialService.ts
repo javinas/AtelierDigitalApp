@@ -28,6 +28,7 @@ import {
     CommercialMediaAsset,
     CommercialProject,
     CommercialQuote,
+    QuoteStatus,
     CommercialStorageScope,
     CommercialStorageUploadInput,
     CommercialStorageUploadResult,
@@ -1687,6 +1688,81 @@ export async function updateQuote(
 // ==============================================================================
 // 5. PROYECTOS DE CONFECCIÓN Y TALLER (atelier_projects con fallback)
 // ==============================================================================
+
+export interface SendQuoteEmailResult {
+    success: boolean;
+    message?: string;
+    quoteStatus?: QuoteStatus;
+    recipientEmail?: string;
+    fromEmail?: string | null;
+    error: string | null;
+}
+
+/**
+ * Envía una cotización comercial por correo corporativo (SMTP Zimbra · M03)
+ * a través de la Edge Function `send-commercial-quote-email`.
+ */
+export async function sendCommercialQuoteEmail(
+    quoteId: string,
+    recipientEmail?: string
+): Promise<SendQuoteEmailResult> {
+    if (!isValidUuid(quoteId)) {
+        return { success: false, error: MOCK_UUID_PERSISTENCE_ERROR };
+    }
+
+    try {
+        const { data, error } = await supabase.functions.invoke('send-commercial-quote-email', {
+            body: {
+                quote_id: quoteId,
+                ...(recipientEmail?.trim() ? { recipient_email: recipientEmail.trim() } : {}),
+            },
+        });
+
+        if (error) {
+            let detailedError = error.message || 'No fue posible enviar la cotización por correo.';
+            try {
+                const ctx = (error as { context?: { json?: () => Promise<Record<string, unknown>> } }).context;
+                if (ctx && typeof ctx.json === 'function') {
+                    const errBody = await ctx.json();
+                    if (typeof errBody?.error === 'string' && errBody.error.trim()) {
+                        detailedError = errBody.error.trim();
+                    }
+                }
+            } catch {
+                // Conservar mensaje base si no se pudo parsear JSON
+            }
+            return { success: false, error: detailedError };
+        }
+
+        const payload = (data || {}) as Record<string, unknown>;
+        if (payload.success !== true) {
+            return {
+                success: false,
+                error:
+                    typeof payload.error === 'string' && payload.error.trim()
+                        ? payload.error.trim()
+                        : 'No fue posible despachar el correo de la cotización.',
+            };
+        }
+
+        return {
+            success: true,
+            message: typeof payload.message === 'string' ? payload.message : undefined,
+            quoteStatus:
+                typeof payload.quote_status === 'string'
+                    ? (payload.quote_status as QuoteStatus)
+                    : undefined,
+            recipientEmail:
+                typeof payload.recipient_email === 'string' ? payload.recipient_email : undefined,
+            fromEmail: typeof payload.from_email === 'string' ? payload.from_email : null,
+            error: null,
+        };
+    } catch (err: unknown) {
+        const message =
+            err instanceof Error ? err.message : 'Error inesperado al enviar la cotización por correo.';
+        return { success: false, error: message };
+    }
+}
 
 export async function fetchProjectByCreation(
     creationId: string
