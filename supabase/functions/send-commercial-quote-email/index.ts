@@ -144,7 +144,11 @@ serve(async (req: Request) => {
     }
 
     // 2. Parsear payload
-    let body: { quote_id?: string; recipient_email?: string } = {};
+    let body: {
+        quote_id?: string;
+        recipient_email?: string;
+        display_mode?: string;
+    } = {};
     try {
         body = await req.json();
     } catch {
@@ -160,7 +164,7 @@ serve(async (req: Request) => {
     const { data: settingsRow } = await supabaseAdmin
         .from('atelier_settings')
         .select(
-            'commercial_name, city, country, contact_email, contact_phone, creative_director_name, quote_email_enabled, quote_email_subject_template'
+            'commercial_name, city, country, contact_email, contact_phone, creative_director_name, quote_email_enabled, quote_email_subject_template, quote_display_mode_default'
         )
         .eq('id', 1)
         .maybeSingle();
@@ -176,11 +180,18 @@ serve(async (req: Request) => {
         );
     }
 
+    const displayMode: 'detailed' | 'consolidated' =
+        body.display_mode === 'consolidated' || body.display_mode === 'detailed'
+            ? body.display_mode
+            : settingsRow?.quote_display_mode_default === 'consolidated'
+              ? 'consolidated'
+              : 'detailed';
+
     // 4. Cargar cotización + creación + clienta
     const { data: quoteRow, error: quoteErr } = await supabaseAdmin
         .from('commercial_quotes')
         .select(
-            'id, creation_id, quote_number, currency, subtotal_gross, discount_amount, tax_rate_pct, tax_amount, total_price, advance_suggested_amount, estimated_delivery_days, valid_until, status, terms_and_conditions, payment_instructions, client_name_snapshot, client_email_snapshot, creation_name_snapshot, snapshot_data, created_at'
+            'id, creation_id, proposal_id, quote_number, currency, subtotal_gross, discount_amount, tax_rate_pct, tax_amount, total_price, advance_suggested_amount, estimated_delivery_days, valid_until, status, terms_and_conditions, payment_instructions, client_name_snapshot, client_email_snapshot, creation_name_snapshot, snapshot_data, created_at'
         )
         .eq('id', quoteId)
         .maybeSingle();
@@ -242,6 +253,89 @@ serve(async (req: Request) => {
     ).trim();
     const currency = quoteRow.currency === 'USD' ? 'USD' : 'COP';
     const snap = (quoteRow.snapshot_data || {}) as Record<string, unknown>;
+    const propSnap = (snap.proposal_snapshot || null) as
+        | { materials?: Array<Record<string, unknown>>; materials_cost?: number }
+        | null;
+    let proposalMaterials: Array<Record<string, unknown>> = Array.isArray(propSnap?.materials)
+        ? propSnap!.materials
+        : [];
+    if (proposalMaterials.length === 0 && quoteRow.proposal_id) {
+        const { data: propRow } = await supabaseAdmin
+            .from('creation_proposals')
+            .select('snapshot_data')
+            .eq('id', quoteRow.proposal_id)
+            .maybeSingle();
+        const rawPropSnap = (propRow?.snapshot_data || null) as
+            | { materials?: Array<Record<string, unknown>> }
+            | null;
+        if (Array.isArray(rawPropSnap?.materials)) {
+            proposalMaterials = rawPropSnap!.materials;
+        }
+    }
+
+    const materialNamesOnly = proposalMaterials
+        .map((m) => String(m.material_name || m.name || '').trim())
+        .filter(Boolean);
+    const materialsListConsolidatedHtml =
+        materialNamesOnly.length > 0
+            ? `<div style="margin-top:6px;font-size:12px;color:#5C5248;">${materialNamesOnly
+                  .map((n) => `• ${escapeHtml(n)}`)
+                  .join('<br/>')}</div>`
+            : '';
+    const materialsListDetailedHtml =
+        proposalMaterials.length > 0
+            ? `<div style="margin-top:6px;font-size:12px;color:#5C5248;">${proposalMaterials
+                  .map((m) => {
+                      const n = String(m.material_name || m.name || '').trim();
+                      const qty = Number(m.billable_quantity ?? m.billable_qty ?? 1);
+                      const unit = String(m.unit || 'm');
+                      const sub = formatMoney(Number(m.subtotal || 0), currency);
+                      return `• ${escapeHtml(n)} (${qty} ${escapeHtml(unit)}): ${escapeHtml(sub)}`;
+                  })
+                  .join('<br/>')}</div>`
+            : '';
+
+    const isResend = quoteRow.status === 'sent' || quoteRow.status === 'accepted';
+    const breakdownRowsHtml =
+        displayMode === 'consolidated'
+            ? `<tr>
+            <td style="padding:12px 16px;border-bottom:1px solid #ECE2D4;color:#2D2620;">
+              <strong>1. Telas Principales, Forros & Avíos de Costura</strong>
+              <div style="font-size:12px;color:#6E6256;margin-top:2px;">Materiales según catálogo textil y metraje técnico facturable</div>
+              ${materialsListConsolidatedHtml}
+            </td>
+            <td align="right" valign="top" style="padding:12px 16px;border-bottom:1px solid #ECE2D4;color:#8A7E72;font-size:12px;">Incluido</td>
+          </tr>
+          <tr>
+            <td style="padding:12px 16px;border-bottom:1px solid #ECE2D4;color:#2D2620;">
+              <strong>2. Modelado Anatómico, Patronaje CAD & Confección</strong>
+              <div style="font-size:12px;color:#6E6256;margin-top:2px;">Trazado paramétrico, corte sastre y sesiones de fitting de prueba</div>
+            </td>
+            <td align="right" valign="top" style="padding:12px 16px;border-bottom:1px solid #ECE2D4;font-weight:700;white-space:nowrap;">${escapeHtml(totalStr)}</td>
+          </tr>`
+            : `<tr>
+            <td style="padding:12px 16px;border-bottom:1px solid #ECE2D4;color:#2D2620;">
+              <strong>1. Telas Principales, Forros & Avíos de Costura</strong>
+              <div style="font-size:12px;color:#6E6256;margin-top:2px;">Materiales según catálogo textil y metraje técnico facturable</div>
+              ${materialsListDetailedHtml}
+            </td>
+            <td align="right" valign="top" style="padding:12px 16px;border-bottom:1px solid #ECE2D4;font-weight:700;white-space:nowrap;">${escapeHtml(materialsStr)}</td>
+          </tr>
+          <tr>
+            <td style="padding:12px 16px;border-bottom:1px solid #ECE2D4;color:#2D2620;">
+              <strong>2. Modelado Anatómico, Patronaje CAD & Confección</strong>
+              <div style="font-size:12px;color:#6E6256;margin-top:2px;">Trazado paramétrico, corte sastre y sesiones de fitting de prueba</div>
+            </td>
+            <td align="right" valign="top" style="padding:12px 16px;border-bottom:1px solid #ECE2D4;font-weight:700;white-space:nowrap;">${escapeHtml(laborStr)}</td>
+          </tr>
+          ${
+              taxAmount > 0
+                  ? `<tr>
+            <td style="padding:12px 16px;border-bottom:1px solid #ECE2D4;color:#6E6256;">Impuestos</td>
+            <td align="right" style="padding:12px 16px;border-bottom:1px solid #ECE2D4;font-weight:700;">${escapeHtml(taxStr)}</td>
+          </tr>`
+                  : ''
+          }`;
 
     const materialsVal = Number(snap.materials_subtotal ?? 0);
     const laborVal = Number(snap.labor_subtotal ?? 0);
@@ -310,22 +404,7 @@ serve(async (req: Request) => {
         <p style="margin-top:0;">Hola <strong>${escapeHtml(clientName)}</strong>,</p>
         <p>Nos complace compartir contigo el presupuesto formal de alta costura para tu creación <strong>${escapeHtml(creationName)}</strong>:</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0;background:#FAF7F2;border:1px solid #E6D9C8;border-radius:8px;">
-          <tr>
-            <td style="padding:12px 16px;border-bottom:1px solid #ECE2D4;color:#6E6256;">Telas e Insumos</td>
-            <td align="right" style="padding:12px 16px;border-bottom:1px solid #ECE2D4;font-weight:700;">${escapeHtml(materialsStr)}</td>
-          </tr>
-          <tr>
-            <td style="padding:12px 16px;border-bottom:1px solid #ECE2D4;color:#6E6256;">Patronaje CAD & Confección Artesanal</td>
-            <td align="right" style="padding:12px 16px;border-bottom:1px solid #ECE2D4;font-weight:700;">${escapeHtml(laborStr)}</td>
-          </tr>
-          ${
-              taxAmount > 0
-                  ? `<tr>
-            <td style="padding:12px 16px;border-bottom:1px solid #ECE2D4;color:#6E6256;">Impuestos</td>
-            <td align="right" style="padding:12px 16px;border-bottom:1px solid #ECE2D4;font-weight:700;">${escapeHtml(taxStr)}</td>
-          </tr>`
-                  : ''
-          }
+          ${breakdownRowsHtml}
           <tr>
             <td style="padding:14px 16px;background:#161310;color:#FAF6F0;font-weight:700;">TOTAL COTIZADO</td>
             <td align="right" style="padding:14px 16px;background:#161310;color:#E5C99B;font-size:16px;font-weight:700;">${escapeHtml(totalStr)}</td>
@@ -366,19 +445,34 @@ serve(async (req: Request) => {
 </body>
 </html>`;
 
-    const text = [
-        `${atelierName} — Cotización Formal ${quoteRow.quote_number}`,
-        `Hola ${clientName},`,
-        `Compartimos tu cotización formal para "${creationName}":`,
-        `- Telas e Insumos: ${materialsStr}`,
-        `- Patronaje CAD y Confección: ${laborStr}`,
-        ...(taxAmount > 0 ? [`- Impuestos: ${taxStr}`] : []),
-        `- TOTAL COTIZADO: ${totalStr}`,
-        `- Anticipo sugerido (${advancePct}%): ${advanceStr}`,
-        `- Vigencia: ${validUntilStr}`,
-        `- Plazo estimado: ${deliveryDays}`,
-        `Portal Privado: ${PORTAL_LOGIN_URL}`,
-    ].join('\n');
+    const text =
+        displayMode === 'consolidated'
+            ? [
+                  `${atelierName} — Cotización Formal ${quoteRow.quote_number}`,
+                  `Hola ${clientName},`,
+                  `Compartimos tu cotización formal para "${creationName}":`,
+                  `1. Telas Principales, Forros & Avíos de Costura:`,
+                  ...materialNamesOnly.map((n) => `   • ${n}`),
+                  `2. Modelado Anatómico, Patronaje CAD & Confección`,
+                  `- VALOR TOTAL COTIZADO: ${totalStr}`,
+                  `- Anticipo sugerido (${advancePct}%): ${advanceStr}`,
+                  `- Vigencia: ${validUntilStr}`,
+                  `- Plazo estimado: ${deliveryDays}`,
+                  `Portal Privado: ${PORTAL_LOGIN_URL}`,
+              ].join('\n')
+            : [
+                  `${atelierName} — Cotización Formal ${quoteRow.quote_number}`,
+                  `Hola ${clientName},`,
+                  `Compartimos tu cotización formal para "${creationName}":`,
+                  `- Telas e Insumos: ${materialsStr}`,
+                  `- Patronaje CAD y Confección: ${laborStr}`,
+                  ...(taxAmount > 0 ? [`- Impuestos: ${taxStr}`] : []),
+                  `- TOTAL COTIZADO: ${totalStr}`,
+                  `- Anticipo sugerido (${advancePct}%): ${advanceStr}`,
+                  `- Vigencia: ${validUntilStr}`,
+                  `- Plazo estimado: ${deliveryDays}`,
+                  `Portal Privado: ${PORTAL_LOGIN_URL}`,
+              ].join('\n');
 
     // 6. Despachar mediante el despachador SMTP Zimbra compartido (M03 / commercial_quotes)
     const dispatchResult = await dispatchEmailByPurpose({
@@ -428,8 +522,10 @@ serve(async (req: Request) => {
         creation_id: quoteRow.creation_id,
         quote_id: quoteRow.id,
         event_type: 'quote',
-        title: `Cotización ${quoteRow.quote_number} enviada por correo`,
-        description: `Despacho SMTP corporativo aceptado hacia ${recipientEmail} (log ${dispatchResult.logId || 'N/A'}).`,
+        title: isResend
+            ? `Cotización ${quoteRow.quote_number} reenviada por correo`
+            : `Cotización ${quoteRow.quote_number} enviada por correo`,
+        description: `Formato: ${displayMode === 'consolidated' ? 'Valor único' : 'Detallado'} · SMTP aceptado hacia ${recipientEmail} (log ${dispatchResult.logId || 'N/A'}).`,
         created_by: callerId,
     });
 
@@ -437,10 +533,11 @@ serve(async (req: Request) => {
         success: true,
         status: dispatchResult.status,
         quote_status: newStatus,
+        display_mode: displayMode,
         recipient_email: recipientEmail,
         from_email: dispatchResult.fromEmail,
         log_id: dispatchResult.logId,
-        message: `Cotización ${quoteRow.quote_number} enviada por correo a ${recipientEmail} (SMTP aceptado).`,
+        message: `${isResend ? 'Cotización reenviada' : 'Cotización enviada'} (${quoteRow.quote_number} · ${displayMode === 'consolidated' ? 'Valor único' : 'Con detalle'}) a ${recipientEmail}.`,
     });
     } catch (unexpectedErr) {
         const errMsg =

@@ -15,6 +15,7 @@ import {
     View,
 } from 'react-native';
 import { CommercialQuote } from '../../types/commercial';
+import { QuoteDisplayMode } from '../../types/settings';
 import { useAtelierSettings } from '../../context/AtelierSettingsContext';
 import {
     formatAtelierCurrency,
@@ -27,19 +28,42 @@ import { resolvePrintableQuoteSnapshot } from '../../utils/quoteDefaults';
 export interface PrintableQuoteModalProps {
     visible: boolean;
     quote: CommercialQuote | null;
+    initialDisplayMode?: QuoteDisplayMode;
+    onDisplayModeChange?: (mode: QuoteDisplayMode) => void;
     onClose: () => void;
 }
 
 export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
     visible,
     quote,
+    initialDisplayMode,
+    onDisplayModeChange,
     onClose,
 }) => {
     const { settings, publicSettings, logoUrl } = useAtelierSettings();
     const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+    const defaultMode: QuoteDisplayMode =
+        initialDisplayMode || settings?.quote_display_mode_default || 'detailed';
+    const [localModeState, setLocalModeState] = useState<{
+        quoteId: string;
+        mode: QuoteDisplayMode;
+    } | null>(null);
+    const displayMode: QuoteDisplayMode =
+        !onDisplayModeChange && localModeState && quote && localModeState.quoteId === quote.id
+            ? localModeState.mode
+            : defaultMode;
+
     const effectiveLogoUrl = logoUrl && logoUrl !== failedLogoUrl ? logoUrl : null;
 
     if (!quote) return null;
+
+    const handleSelectDisplayMode = (nextMode: QuoteDisplayMode) => {
+        if (onDisplayModeChange) {
+            onDisplayModeChange(nextMode);
+        } else {
+            setLocalModeState({ quoteId: quote.id, mode: nextMode });
+        }
+    };
 
     // Preservar estrictamente el snapshot histórico inmutable de la cotización
     const calc = quote.calculation;
@@ -72,14 +96,68 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
             <View style={printStyles.overlay}>
                 <View style={printStyles.windowContainer}>
                     {/* Barra de herramientas superior */}
-                    <View style={printStyles.toolbar}>
+                    <View style={[printStyles.toolbar, { flexWrap: 'wrap', gap: 10 }]}>
                         <View>
                             <Text style={printStyles.toolbarTitle}>Documento Oficial de Cotización</Text>
                             <Text style={printStyles.toolbarSub}>
-                                Formato editorial A4 · {quote.quote_number} · Inmutable
+                                Formato editorial A4 · {quote.quote_number} ·{' '}
+                                {displayMode === 'consolidated' ? 'Valor único sin desglose' : 'Con detalle de costos'}
                             </Text>
                         </View>
-                        <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                            <View
+                                style={{
+                                    flexDirection: 'row',
+                                    backgroundColor: '#2A241E',
+                                    borderRadius: 6,
+                                    padding: 3,
+                                    borderWidth: 1,
+                                    borderColor: 'rgba(197, 168, 128, 0.35)',
+                                }}
+                            >
+                                <TouchableOpacity
+                                    onPress={() => handleSelectDisplayMode('detailed')}
+                                    style={{
+                                        paddingHorizontal: 10,
+                                        paddingVertical: 5,
+                                        borderRadius: 4,
+                                        backgroundColor:
+                                            displayMode === 'detailed' ? '#C5A880' : 'transparent',
+                                    }}
+                                >
+                                    <Text
+                                        style={{
+                                            fontSize: 11,
+                                            fontWeight: '700',
+                                            color:
+                                                displayMode === 'detailed' ? '#171411' : '#D9CFC1',
+                                        }}
+                                    >
+                                        Con detalle
+                                    </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => handleSelectDisplayMode('consolidated')}
+                                    style={{
+                                        paddingHorizontal: 10,
+                                        paddingVertical: 5,
+                                        borderRadius: 4,
+                                        backgroundColor:
+                                            displayMode === 'consolidated' ? '#C5A880' : 'transparent',
+                                    }}
+                                >
+                                    <Text
+                                        style={{
+                                            fontSize: 11,
+                                            fontWeight: '700',
+                                            color:
+                                                displayMode === 'consolidated' ? '#171411' : '#D9CFC1',
+                                        }}
+                                    >
+                                        Valor único
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
                             <TouchableOpacity style={printStyles.printBtn} onPress={handlePrint}>
                                 <Text style={printStyles.printBtnText}>🖨 Imprimir / Guardar PDF</Text>
                             </TouchableOpacity>
@@ -154,69 +232,116 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
                                     <Text style={[printStyles.thText, { flex: 1, textAlign: 'right' }]}>VALOR ({currency})</Text>
                                 </View>
 
-                                <View style={printStyles.tableRow}>
-                                    <View style={{ flex: 3 }}>
-                                        <Text style={printStyles.conceptTitle}>1. Telas Principales, Forros & Avíos de Costura</Text>
-                                        <Text style={printStyles.conceptSub}>
-                                            Materiales según catálogo textil y metraje técnico facturable
-                                        </Text>
-                                        {quote.proposal_snapshot?.materials &&
-                                            quote.proposal_snapshot.materials.length > 0 &&
-                                            Math.abs(
-                                                (quote.proposal_snapshot.materials_cost || 0) -
-                                                    (calc.materials_subtotal || 0)
-                                            ) < 0.01 && (
-                                                <View style={{ marginTop: 4, gap: 2 }}>
-                                                    {quote.proposal_snapshot.materials.map((m, idx) => (
-                                                        <Text
-                                                            key={`${m.material_id || m.name || idx}`}
-                                                            style={{ fontSize: 10, color: '#5C5248' }}
-                                                        >
-                                                            • {m.material_name || m.name} ({m.billable_quantity ?? m.billable_qty ?? 1} {m.unit}):{' '}
-                                                            {formatMoney(m.subtotal || 0)}
-                                                        </Text>
-                                                    ))}
-                                                </View>
-                                            )}
-                                    </View>
-                                    <Text style={[printStyles.conceptPrice, { flex: 1, textAlign: 'right' }]}>
-                                        {formatAmountOnly(calc.materials_subtotal || 0)}
-                                    </Text>
-                                </View>
+                                {displayMode === 'consolidated' ? (
+                                    <>
+                                        <View style={printStyles.tableRow}>
+                                            <View style={{ flex: 3 }}>
+                                                <Text style={printStyles.conceptTitle}>
+                                                    1. Telas Principales, Forros & Avíos de Costura
+                                                </Text>
+                                                <Text style={printStyles.conceptSub}>
+                                                    Materiales según catálogo textil y metraje técnico facturable
+                                                </Text>
+                                                {quote.proposal_snapshot?.materials &&
+                                                    quote.proposal_snapshot.materials.length > 0 && (
+                                                        <View style={{ marginTop: 4, gap: 2 }}>
+                                                            {quote.proposal_snapshot.materials.map((m, idx) => (
+                                                                <Text
+                                                                    key={`${m.material_id || m.name || idx}`}
+                                                                    style={{ fontSize: 10, color: '#5C5248' }}
+                                                                >
+                                                                    • {m.material_name || m.name}
+                                                                </Text>
+                                                            ))}
+                                                        </View>
+                                                    )}
+                                            </View>
+                                            <Text style={[printStyles.conceptSub, { flex: 1, textAlign: 'right', color: '#8A7E72' }]}>
+                                                Incluido
+                                            </Text>
+                                        </View>
 
-                                <View style={printStyles.tableRow}>
-                                    <View style={{ flex: 3 }}>
-                                        <Text style={printStyles.conceptTitle}>2. Modelado Anatómico, Patronaje CAD & Confección</Text>
-                                        <Text style={printStyles.conceptSub}>
-                                            Trazado paramétrico, corte sastre y sesiones de fitting de prueba
-                                        </Text>
-                                    </View>
-                                    <Text style={[printStyles.conceptPrice, { flex: 1, textAlign: 'right' }]}>
-                                        {formatAmountOnly(calc.labor_subtotal || 0)}
-                                    </Text>
-                                </View>
+                                        <View style={printStyles.tableRow}>
+                                            <View style={{ flex: 3 }}>
+                                                <Text style={printStyles.conceptTitle}>
+                                                    2. Modelado Anatómico, Patronaje CAD & Confección
+                                                </Text>
+                                                <Text style={printStyles.conceptSub}>
+                                                    Trazado paramétrico, corte sastre y sesiones de fitting de prueba
+                                                </Text>
+                                            </View>
+                                            <Text style={[printStyles.conceptPrice, { flex: 1, textAlign: 'right' }]}>
+                                                {formatAmountOnly(calc.total)}
+                                            </Text>
+                                        </View>
+                                    </>
+                                ) : (
+                                    <>
+                                        <View style={printStyles.tableRow}>
+                                            <View style={{ flex: 3 }}>
+                                                <Text style={printStyles.conceptTitle}>1. Telas Principales, Forros & Avíos de Costura</Text>
+                                                <Text style={printStyles.conceptSub}>
+                                                    Materiales según catálogo textil y metraje técnico facturable
+                                                </Text>
+                                                {quote.proposal_snapshot?.materials &&
+                                                    quote.proposal_snapshot.materials.length > 0 &&
+                                                    Math.abs(
+                                                        (quote.proposal_snapshot.materials_cost || 0) -
+                                                            (calc.materials_subtotal || 0)
+                                                    ) < 0.01 && (
+                                                        <View style={{ marginTop: 4, gap: 2 }}>
+                                                            {quote.proposal_snapshot.materials.map((m, idx) => (
+                                                                <Text
+                                                                    key={`${m.material_id || m.name || idx}`}
+                                                                    style={{ fontSize: 10, color: '#5C5248' }}
+                                                                >
+                                                                    • {m.material_name || m.name} ({m.billable_quantity ?? m.billable_qty ?? 1} {m.unit}):{' '}
+                                                                    {formatMoney(m.subtotal || 0)}
+                                                                </Text>
+                                                            ))}
+                                                        </View>
+                                                    )}
+                                            </View>
+                                            <Text style={[printStyles.conceptPrice, { flex: 1, textAlign: 'right' }]}>
+                                                {formatAmountOnly(calc.materials_subtotal || 0)}
+                                            </Text>
+                                        </View>
 
-                                {/* Descuentos o Impuestos */}
-                                {calc.discount_amount > 0 && (
-                                    <View style={printStyles.tableRow}>
-                                        <Text style={[printStyles.conceptSub, { flex: 3, color: '#3D6346' }]}>
-                                            Cortesía Comercial / Descuento Especial ({calc.discount_percentage}%)
-                                        </Text>
-                                        <Text style={[printStyles.conceptPrice, { flex: 1, textAlign: 'right', color: '#3D6346' }]}>
-                                            -{formatAmountOnly(calc.discount_amount)}
-                                        </Text>
-                                    </View>
-                                )}
+                                        <View style={printStyles.tableRow}>
+                                            <View style={{ flex: 3 }}>
+                                                <Text style={printStyles.conceptTitle}>2. Modelado Anatómico, Patronaje CAD & Confección</Text>
+                                                <Text style={printStyles.conceptSub}>
+                                                    Trazado paramétrico, corte sastre y sesiones de fitting de prueba
+                                                </Text>
+                                            </View>
+                                            <Text style={[printStyles.conceptPrice, { flex: 1, textAlign: 'right' }]}>
+                                                {formatAmountOnly(calc.labor_subtotal || 0)}
+                                            </Text>
+                                        </View>
 
-                                {calc.tax_amount > 0 && (
-                                    <View style={printStyles.tableRow}>
-                                        <Text style={[printStyles.conceptSub, { flex: 3 }]}>
-                                            Impuesto sobre las Ventas (IVA {calc.tax_percentage}%)
-                                        </Text>
-                                        <Text style={[printStyles.conceptPrice, { flex: 1, textAlign: 'right' }]}>
-                                            +{formatAmountOnly(calc.tax_amount)}
-                                        </Text>
-                                    </View>
+                                        {/* Descuentos o Impuestos */}
+                                        {calc.discount_amount > 0 && (
+                                            <View style={printStyles.tableRow}>
+                                                <Text style={[printStyles.conceptSub, { flex: 3, color: '#3D6346' }]}>
+                                                    Cortesía Comercial / Descuento Especial ({calc.discount_percentage}%)
+                                                </Text>
+                                                <Text style={[printStyles.conceptPrice, { flex: 1, textAlign: 'right', color: '#3D6346' }]}>
+                                                    -{formatAmountOnly(calc.discount_amount)}
+                                                </Text>
+                                            </View>
+                                        )}
+
+                                        {calc.tax_amount > 0 && (
+                                            <View style={printStyles.tableRow}>
+                                                <Text style={[printStyles.conceptSub, { flex: 3 }]}>
+                                                    Impuesto sobre las Ventas (IVA {calc.tax_percentage}%)
+                                                </Text>
+                                                <Text style={[printStyles.conceptPrice, { flex: 1, textAlign: 'right' }]}>
+                                                    +{formatAmountOnly(calc.tax_amount)}
+                                                </Text>
+                                            </View>
+                                        )}
+                                    </>
                                 )}
                             </View>
 

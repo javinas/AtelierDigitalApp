@@ -29,7 +29,10 @@ import {
     updateQuote,
 } from '../../services/commercialService';
 import { useAtelierSettings } from '../../context/AtelierSettingsContext';
-import { DEFAULT_QUOTE_WHATSAPP_TEMPLATE } from '../../services/settingsService';
+import {
+    DEFAULT_QUOTE_WHATSAPP_TEMPLATE,
+    QuoteDisplayMode,
+} from '../../services/settingsService';
 import { QuoteEditorModal } from './QuoteEditorModal';
 import { PrintableQuoteModal } from './PrintableQuoteModal';
 import { commercialStyles as styles } from './commercialStyles';
@@ -61,10 +64,19 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
     const [isEditorOpen, setIsEditorOpen] = useState<boolean>(false);
     const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
     const [emailSendingId, setEmailSendingId] = useState<string | null>(null);
+    const [displayModeByQuote, setDisplayModeByQuote] = useState<Record<string, QuoteDisplayMode>>({});
     const [manualTrmUsdCop, setManualTrmUsdCop] = useState<AtelierCurrencyRate | null>(null);
 
     const whatsappEnabled = settings?.quote_whatsapp_enabled ?? true;
     const emailEnabled = settings?.quote_email_enabled ?? true;
+    const defaultDisplayMode: QuoteDisplayMode = settings?.quote_display_mode_default ?? 'detailed';
+
+    const getQuoteDisplayMode = (quoteId: string): QuoteDisplayMode =>
+        displayModeByQuote[quoteId] ?? defaultDisplayMode;
+
+    const setQuoteDisplayMode = (quoteId: string, mode: QuoteDisplayMode) => {
+        setDisplayModeByQuote((prev) => ({ ...prev, [quoteId]: mode }));
+    };
     const [feedbackNotice, setFeedbackNotice] = useState<{
         tone: 'error' | 'warning' | 'success';
         text: string;
@@ -155,6 +167,8 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
             return;
         }
 
+        const mode = getQuoteDisplayMode(quote.id);
+        const isResend = quote.status === 'sent' || quote.status === 'accepted';
         const template =
             (settings?.quote_whatsapp_template || '').trim() || DEFAULT_QUOTE_WHATSAPP_TEMPLATE;
         const vars: Record<string, string> = {
@@ -171,6 +185,17 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
         Object.entries(vars).forEach(([k, v]) => {
             message = message.split(`{${k}}`).join(v);
         });
+
+        const materialNames = (quote.proposal_snapshot?.materials || [])
+            .map((m) => `• ${m.material_name || m.name}`)
+            .filter(Boolean);
+        if (mode === 'consolidated') {
+            message +=
+                '\n\n*Incluye:*\n' +
+                '1. Telas Principales, Forros y Avíos' +
+                (materialNames.length > 0 ? `\n${materialNames.join('\n')}` : '') +
+                '\n2. Modelado Anatómico, Patronaje CAD, Fitting y Confección Artesanal.';
+        }
 
         const waUrl = `https://wa.me/${rawPhone}?text=${encodeURIComponent(message)}`;
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -189,13 +214,15 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
             creation_id: creation.id,
             quote_id: quote.id,
             event_type: 'quote',
-            title: `Cotización ${quote.quote_number} compartida por WhatsApp`,
-            description: `Resumen ejecutivo enviado a WhatsApp (+${rawPhone}).`,
+            title: isResend
+                ? `Cotización ${quote.quote_number} reenviada por WhatsApp`
+                : `Cotización ${quote.quote_number} compartida por WhatsApp`,
+            description: `Formato: ${mode === 'consolidated' ? 'Valor único' : 'Detallado'} · Destino: +${rawPhone}.`,
         });
 
         setFeedbackNotice({
             tone: 'success',
-            text: `WhatsApp abierto con el resumen de ${quote.quote_number} para ${vars.clienta}.`,
+            text: `WhatsApp abierto (${mode === 'consolidated' ? 'Valor único' : 'Con detalle'}) con ${quote.quote_number} para ${vars.clienta}.`,
         });
     };
 
@@ -210,8 +237,9 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
             return;
         }
 
+        const mode = getQuoteDisplayMode(quote.id);
         setEmailSendingId(quote.id);
-        const res = await sendCommercialQuoteEmail(quote.id, clientEmail);
+        const res = await sendCommercialQuoteEmail(quote.id, clientEmail, mode);
         setEmailSendingId(null);
 
         if (!res.success) {
@@ -231,7 +259,7 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
             tone: 'success',
             text:
                 res.message ||
-                `Cotización ${quote.quote_number} enviada por correo a ${clientEmail}.`,
+                `Cotización ${quote.quote_number} enviada por correo (${mode === 'consolidated' ? 'Valor único' : 'Con detalle'}) a ${clientEmail}.`,
         });
     };
 
@@ -414,58 +442,143 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
                                     </Text>
                                 </View>
 
-                                {/* Barra de acciones de la cotización */}
-                                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-                                    <TouchableOpacity
-                                        style={styles.secondaryOutlineBtn}
-                                        onPress={() => setSelectedQuoteForPrint(quote)}
+                                {/* Barra de acciones y modalidad de visualización/envío */}
+                                <View
+                                    style={{
+                                        flexDirection: 'row',
+                                        justifyContent: 'space-between',
+                                        alignItems: 'center',
+                                        flexWrap: 'wrap',
+                                        gap: 8,
+                                        marginTop: 8,
+                                    }}
+                                >
+                                    <View
+                                        style={{
+                                            flexDirection: 'row',
+                                            alignItems: 'center',
+                                            backgroundColor: '#F4EFE7',
+                                            borderRadius: 6,
+                                            padding: 3,
+                                            borderWidth: 1,
+                                            borderColor: '#E4D8C6',
+                                        }}
                                     >
-                                        <Text style={styles.secondaryOutlineBtnText}>📄 Ver / Imprimir A4</Text>
-                                    </TouchableOpacity>
-
-                                    {whatsappEnabled && quote.status !== 'rejected' && quote.status !== 'expired' && (
                                         <TouchableOpacity
+                                            onPress={() => setQuoteDisplayMode(quote.id, 'detailed')}
                                             style={{
-                                                paddingHorizontal: 12,
-                                                paddingVertical: 8,
-                                                borderRadius: 6,
-                                                borderWidth: 1,
-                                                borderColor: '#BFE4CC',
-                                                backgroundColor: '#F0FAF4',
+                                                paddingHorizontal: 9,
+                                                paddingVertical: 5,
+                                                borderRadius: 4,
+                                                backgroundColor:
+                                                    getQuoteDisplayMode(quote.id) === 'detailed'
+                                                        ? '#161310'
+                                                        : 'transparent',
                                             }}
-                                            onPress={() => handleSendWhatsApp(quote)}
-                                            disabled={isProcessing || emailSendingId === quote.id}
-                                            activeOpacity={0.85}
                                         >
-                                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#1F6A3B' }}>
-                                                💬 WhatsApp
+                                            <Text
+                                                style={{
+                                                    fontSize: 11,
+                                                    fontWeight: '700',
+                                                    color:
+                                                        getQuoteDisplayMode(quote.id) === 'detailed'
+                                                            ? '#F5E7CE'
+                                                            : '#6B6056',
+                                                }}
+                                            >
+                                                Con detalle
                                             </Text>
                                         </TouchableOpacity>
-                                    )}
-
-                                    {emailEnabled && quote.status !== 'rejected' && quote.status !== 'expired' && (
                                         <TouchableOpacity
+                                            onPress={() => setQuoteDisplayMode(quote.id, 'consolidated')}
                                             style={{
-                                                paddingHorizontal: 12,
-                                                paddingVertical: 8,
-                                                borderRadius: 6,
-                                                borderWidth: 1,
-                                                borderColor: '#DFC9A4',
-                                                backgroundColor: '#FCF8F0',
+                                                paddingHorizontal: 9,
+                                                paddingVertical: 5,
+                                                borderRadius: 4,
+                                                backgroundColor:
+                                                    getQuoteDisplayMode(quote.id) === 'consolidated'
+                                                        ? '#161310'
+                                                        : 'transparent',
                                             }}
-                                            onPress={() => handleSendEmail(quote)}
-                                            disabled={isProcessing || emailSendingId === quote.id}
-                                            activeOpacity={0.85}
                                         >
-                                            {emailSendingId === quote.id ? (
-                                                <ActivityIndicator size="small" color="#7D5E2A" />
-                                            ) : (
-                                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#6E4E1B' }}>
-                                                    ✉️ Correo
-                                                </Text>
-                                            )}
+                                            <Text
+                                                style={{
+                                                    fontSize: 11,
+                                                    fontWeight: '700',
+                                                    color:
+                                                        getQuoteDisplayMode(quote.id) === 'consolidated'
+                                                            ? '#F5E7CE'
+                                                            : '#6B6056',
+                                                }}
+                                            >
+                                                Valor único
+                                            </Text>
                                         </TouchableOpacity>
-                                    )}
+                                    </View>
+
+                                    <View
+                                        style={{
+                                            flexDirection: 'row',
+                                            justifyContent: 'flex-end',
+                                            alignItems: 'center',
+                                            flexWrap: 'wrap',
+                                            gap: 8,
+                                        }}
+                                    >
+                                        <TouchableOpacity
+                                            style={styles.secondaryOutlineBtn}
+                                            onPress={() => setSelectedQuoteForPrint(quote)}
+                                        >
+                                            <Text style={styles.secondaryOutlineBtnText}>📄 Ver / Imprimir A4</Text>
+                                        </TouchableOpacity>
+
+                                        {whatsappEnabled && quote.status !== 'rejected' && quote.status !== 'expired' && (
+                                            <TouchableOpacity
+                                                style={{
+                                                    paddingHorizontal: 12,
+                                                    paddingVertical: 8,
+                                                    borderRadius: 6,
+                                                    borderWidth: 1,
+                                                    borderColor: '#BFE4CC',
+                                                    backgroundColor: '#F0FAF4',
+                                                }}
+                                                onPress={() => handleSendWhatsApp(quote)}
+                                                disabled={isProcessing || emailSendingId === quote.id}
+                                                activeOpacity={0.85}
+                                            >
+                                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#1F6A3B' }}>
+                                                    {quote.status === 'sent' || quote.status === 'accepted'
+                                                        ? '↻ Reenviar WhatsApp'
+                                                        : '💬 WhatsApp'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+
+                                        {emailEnabled && quote.status !== 'rejected' && quote.status !== 'expired' && (
+                                            <TouchableOpacity
+                                                style={{
+                                                    paddingHorizontal: 12,
+                                                    paddingVertical: 8,
+                                                    borderRadius: 6,
+                                                    borderWidth: 1,
+                                                    borderColor: '#DFC9A4',
+                                                    backgroundColor: '#FCF8F0',
+                                                }}
+                                                onPress={() => handleSendEmail(quote)}
+                                                disabled={isProcessing || emailSendingId === quote.id}
+                                                activeOpacity={0.85}
+                                            >
+                                                {emailSendingId === quote.id ? (
+                                                    <ActivityIndicator size="small" color="#7D5E2A" />
+                                                ) : (
+                                                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#6E4E1B' }}>
+                                                        {quote.status === 'sent' || quote.status === 'accepted'
+                                                            ? '↻ Reenviar Correo'
+                                                            : '✉️ Correo'}
+                                                    </Text>
+                                                )}
+                                            </TouchableOpacity>
+                                        )}
 
                                     {quote.status === 'draft' && (
                                         <TouchableOpacity
@@ -500,6 +613,7 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
                                             )}
                                         </TouchableOpacity>
                                     )}
+                                    </View>
                                 </View>
                             </View>
                         );
@@ -523,6 +637,14 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
             <PrintableQuoteModal
                 visible={Boolean(selectedQuoteForPrint)}
                 quote={selectedQuoteForPrint}
+                initialDisplayMode={
+                    selectedQuoteForPrint ? getQuoteDisplayMode(selectedQuoteForPrint.id) : defaultDisplayMode
+                }
+                onDisplayModeChange={(mode) => {
+                    if (selectedQuoteForPrint) {
+                        setQuoteDisplayMode(selectedQuoteForPrint.id, mode);
+                    }
+                }}
                 onClose={() => setSelectedQuoteForPrint(null)}
             />
         </View>

@@ -1704,7 +1704,8 @@ export interface SendQuoteEmailResult {
  */
 export async function sendCommercialQuoteEmail(
     quoteId: string,
-    recipientEmail?: string
+    recipientEmail?: string,
+    displayMode?: 'detailed' | 'consolidated'
 ): Promise<SendQuoteEmailResult> {
     if (!isValidUuid(quoteId)) {
         return { success: false, error: MOCK_UUID_PERSISTENCE_ERROR };
@@ -1715,6 +1716,7 @@ export async function sendCommercialQuoteEmail(
             body: {
                 quote_id: quoteId,
                 ...(recipientEmail?.trim() ? { recipient_email: recipientEmail.trim() } : {}),
+                ...(displayMode ? { display_mode: displayMode } : {}),
             },
         });
 
