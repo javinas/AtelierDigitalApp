@@ -1117,6 +1117,69 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                             />
                         </View>
 
+                        <View
+                            style={{
+                                marginBottom: 14,
+                                paddingVertical: 10,
+                                borderBottomWidth: 1,
+                                borderBottomColor: '#EDE6DB',
+                            }}
+                        >
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textPrimary }}>
+                                📄 Formato predeterminado de cotización (A4, Correo y WhatsApp)
+                            </Text>
+                            <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2, marginBottom: 8 }}>
+                                Elige si al abrir o enviar una cotización se muestran los valores desglosados (telas vs confección) o un valor único consolidado. Siempre podrás cambiarlo por cotización antes de enviar.
+                            </Text>
+                            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                                {(
+                                    [
+                                        {
+                                            mode: 'detailed' as const,
+                                            label: '📊 Con detalle de costos',
+                                        },
+                                        {
+                                            mode: 'consolidated' as const,
+                                            label: '💎 Valor único (sin desglose)',
+                                        },
+                                    ]
+                                ).map((opt) => {
+                                    const active =
+                                        (settings.quote_display_mode_default ?? 'detailed') === opt.mode;
+                                    return (
+                                        <TouchableOpacity
+                                            key={opt.mode}
+                                            onPress={() =>
+                                                updateField('quote_display_mode_default', opt.mode)
+                                            }
+                                            disabled={isSaving}
+                                            style={{
+                                                paddingHorizontal: 12,
+                                                paddingVertical: 8,
+                                                borderRadius: 6,
+                                                borderWidth: 1,
+                                                borderColor: active
+                                                    ? colors.champagneGold
+                                                    : colors.border,
+                                                backgroundColor: active ? '#161310' : '#FFFFFF',
+                                            }}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text
+                                                style={{
+                                                    fontSize: 12,
+                                                    fontWeight: '700',
+                                                    color: active ? '#F5E7CE' : colors.textPrimary,
+                                                }}
+                                            >
+                                                {opt.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
+                        </View>
+
                         <FormInput
                             label="Asunto del correo de cotización"
                             value={

@@ -14,6 +14,7 @@
 import { supabase } from '../supabase';
 import {
     ALL_ATELIER_SETTINGS_COLUMNS,
+    ALLOWED_QUOTE_DISPLAY_MODES,
     ALLOWED_SETTING_CURRENCIES,
     ALLOWED_SETTING_DATE_FORMATS,
     ALLOWED_SETTING_LANGUAGES,
@@ -28,6 +29,7 @@ import {
     PublicAtelierSettings,
     PUBLIC_ATELIER_SETTINGS_COLUMNS,
     PUBLIC_ATELIER_SETTINGS_SELECT,
+    QuoteDisplayMode,
     SettingCurrency,
     SettingDateFormat,
     SettingLanguage,
@@ -49,6 +51,7 @@ export type {
     AtelierSettings,
     DeliveryChecklistTemplateItem,
     PublicAtelierSettings,
+    QuoteDisplayMode,
     SettingCurrency,
     SettingDateFormat,
     SettingLanguage,
@@ -111,6 +114,7 @@ export const DEFAULT_ATELIER_SETTINGS: AtelierSettings = {
     quote_email_enabled: true,
     quote_whatsapp_template: DEFAULT_QUOTE_WHATSAPP_TEMPLATE,
     quote_email_subject_template: DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE,
+    quote_display_mode_default: 'detailed',
 };
 
 export interface SettingsServiceOptions {
@@ -293,6 +297,11 @@ export function mergeAtelierSettingsWithDefaults(
                 raw.quote_email_subject_template.trim()
                 ? raw.quote_email_subject_template
                 : DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE,
+        quote_display_mode_default: ALLOWED_QUOTE_DISPLAY_MODES.includes(
+            raw.quote_display_mode_default as QuoteDisplayMode,
+        )
+            ? (raw.quote_display_mode_default as QuoteDisplayMode)
+            : 'detailed',
         updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : undefined,
         updated_by:
             typeof raw.updated_by === 'string' || raw.updated_by === null
@@ -730,7 +739,9 @@ export function hasAtelierSettingsChanges(
         (draft.quote_whatsapp_template ?? DEFAULT_QUOTE_WHATSAPP_TEMPLATE) !==
         (baseline.quote_whatsapp_template ?? DEFAULT_QUOTE_WHATSAPP_TEMPLATE) ||
         normStr(draft.quote_email_subject_template ?? DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE) !==
-        normStr(baseline.quote_email_subject_template ?? DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE)
+        normStr(baseline.quote_email_subject_template ?? DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE) ||
+        (draft.quote_display_mode_default ?? 'detailed') !==
+        (baseline.quote_display_mode_default ?? 'detailed')
     );
 }
 
@@ -827,6 +838,11 @@ export async function saveAtelierSettings(
             quote_email_subject_template:
                 (newSettings.quote_email_subject_template || '').trim() ||
                 DEFAULT_QUOTE_EMAIL_SUBJECT_TEMPLATE,
+            quote_display_mode_default: ALLOWED_QUOTE_DISPLAY_MODES.includes(
+                newSettings.quote_display_mode_default as QuoteDisplayMode,
+            )
+                ? (newSettings.quote_display_mode_default as QuoteDisplayMode)
+                : 'detailed',
             updated_at: new Date().toISOString(),
             updated_by: authenticatedUserId,
         };

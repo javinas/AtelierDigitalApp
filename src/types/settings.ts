@@ -214,11 +214,19 @@ export const STAGE2_ALL_ATELIER_SETTINGS_COLUMNS = [
     ...NEW_STAGE2B_ATELIER_SETTINGS_COLUMNS,
 ] as const;
 
+export type QuoteDisplayMode = 'detailed' | 'consolidated';
+
+export const ALLOWED_QUOTE_DISPLAY_MODES: readonly QuoteDisplayMode[] = [
+    'detailed',
+    'consolidated',
+];
+
 export const M03_QUOTE_CHANNEL_SETTINGS_COLUMNS = [
     'quote_whatsapp_enabled',
     'quote_email_enabled',
     'quote_whatsapp_template',
     'quote_email_subject_template',
+    'quote_display_mode_default',
 ] as const;
 
 export const FULL_ATELIER_SETTINGS_COLUMNS = [
@@ -271,6 +279,7 @@ export interface AtelierSettings extends PublicAtelierSettings {
     quote_email_enabled?: boolean;
     quote_whatsapp_template?: string;
     quote_email_subject_template?: string;
+    quote_display_mode_default?: QuoteDisplayMode;
     updated_at?: string;
     updated_by?: string | null;
 }
