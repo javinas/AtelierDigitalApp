@@ -180,12 +180,19 @@ serve(async (req: Request) => {
     const { data: quoteRow, error: quoteErr } = await supabaseAdmin
         .from('commercial_quotes')
         .select(
-            'id, creation_id, quote_number, currency, materials_subtotal, labor_subtotal, tax_amount, total_price, advance_percentage, advance_amount, estimated_delivery_days, valid_until, status, terms_and_conditions, payment_instructions, client_name_snapshot, created_at'
+            'id, creation_id, quote_number, currency, subtotal_gross, discount_amount, tax_rate_pct, tax_amount, total_price, advance_suggested_amount, estimated_delivery_days, valid_until, status, terms_and_conditions, payment_instructions, client_name_snapshot, client_email_snapshot, creation_name_snapshot, snapshot_data, created_at'
         )
         .eq('id', quoteId)
         .maybeSingle();
 
-    if (quoteErr || !quoteRow) {
+    if (quoteErr) {
+        return jsonResponse(
+            { success: false, error: `Error consultando cotización: ${quoteErr.message}` },
+            500
+        );
+    }
+
+    if (!quoteRow) {
         return jsonResponse({ success: false, error: 'Cotización no encontrada.' }, 404);
     }
 
@@ -205,7 +212,8 @@ serve(async (req: Request) => {
 
     const recipientEmail = (
         (typeof body.recipient_email === 'string' && body.recipient_email.trim()) ||
-        (clientRow?.email || '')
+        (clientRow?.email || '') ||
+        (quoteRow.client_email_snapshot || '')
     )
         .trim()
         .toLowerCase();
@@ -227,19 +235,33 @@ serve(async (req: Request) => {
     const directorName = (settingsRow?.creative_director_name || 'Katherine Carroll').trim();
     const clientName =
         (clientRow?.full_name || quoteRow.client_name_snapshot || 'Estimada Clienta').trim();
-    const creationName = (creationRow?.name || 'Encargo de Alta Costura').trim();
+    const creationName = (
+        creationRow?.name ||
+        quoteRow.creation_name_snapshot ||
+        'Encargo de Alta Costura'
+    ).trim();
     const currency = quoteRow.currency === 'USD' ? 'USD' : 'COP';
+    const snap = (quoteRow.snapshot_data || {}) as Record<string, unknown>;
 
-    const materialsStr = formatMoney(Number(quoteRow.materials_subtotal || 0), currency);
-    const laborStr = formatMoney(Number(quoteRow.labor_subtotal || 0), currency);
-    const taxAmount = Number(quoteRow.tax_amount || 0);
-    const taxStr = formatMoney(taxAmount, currency);
-    const totalStr = formatMoney(Number(quoteRow.total_price || 0), currency);
-    const advancePct = Number(quoteRow.advance_percentage ?? 50);
-    const advanceStr = formatMoney(
-        Number(quoteRow.advance_amount || (Number(quoteRow.total_price || 0) * advancePct) / 100),
-        currency
+    const materialsVal = Number(snap.materials_subtotal ?? 0);
+    const laborVal = Number(snap.labor_subtotal ?? 0);
+    const totalNum = Number(snap.total ?? quoteRow.total_price ?? 0);
+    const taxAmount = Number(snap.tax_amount ?? quoteRow.tax_amount ?? 0);
+    const advanceAmountNum = Number(
+        snap.suggested_advance_amount ??
+            quoteRow.advance_suggested_amount ??
+            totalNum * 0.5
     );
+    const advancePct = Number(
+        snap.suggested_advance_percentage ??
+            (totalNum > 0 ? Math.round((advanceAmountNum / totalNum) * 100) : 50)
+    );
+
+    const materialsStr = formatMoney(materialsVal, currency);
+    const laborStr = formatMoney(laborVal, currency);
+    const taxStr = formatMoney(taxAmount, currency);
+    const totalStr = formatMoney(totalNum, currency);
+    const advanceStr = formatMoney(advanceAmountNum, currency);
     const validUntilStr = formatDateEs(quoteRow.valid_until);
     const deliveryDays = quoteRow.estimated_delivery_days
         ? `${quoteRow.estimated_delivery_days} días estimados`
