@@ -3,9 +3,10 @@
 // Archivo: src/components/creations/CreationDetailView.tsx
 // ==============================================================================
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     Image,
+    Modal,
     ScrollView,
     Text,
     TouchableOpacity,
@@ -13,15 +14,23 @@ import {
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { GARMENT_PACKAGES } from '../../engine/pattern/catalog/garmentPackages';
+import { MASTER_MEASUREMENT_CATALOG } from '../../engine/pattern/catalog/masterCatalog';
+import {
+    AnatomicalPerspective,
+    BodyDemographicType,
+} from '../../engine/pattern/catalog/anatomicalMapping';
 import { Creation, CreationStatus } from '../../types/creation';
 import { DesignProposal } from '../../types/commercial';
 import { CreationMoodboard } from '../../types/design';
+import { MeasurementSession } from '../../types/pattern/measurement';
 import { PatternExecution } from '../../types/pattern/pattern';
 import {
     fetchCommercialProfile,
     fetchProposalsByCreation,
 } from '../../services/commercialService';
 import { fetchMoodboardByCreation } from '../../services/designService';
+import { fetchClientMeasurementSessions } from '../../services/measurementService';
+import { AtelierGrandAnatomicalMannequin } from '../pattern/AtelierGrandAnatomicalMannequin';
 import {
     NECKLINE_OPTIONS,
     SILHOUETTE_OPTIONS,
@@ -71,6 +80,50 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
 }) => {
     const [cadMoodboardRef, setCadMoodboardRef] = useState<CreationMoodboard | null>(null);
     const [activeProposal, setActiveProposal] = useState<DesignProposal | null>(null);
+    const [linkedSessionFull, setLinkedSessionFull] = useState<MeasurementSession | null>(null);
+    const [showMeasuresModal, setShowMeasuresModal] = useState<boolean>(false);
+    const [measuresModalMode, setMeasuresModalMode] = useState<'table' | 'mannequin'>('table');
+    const [mannequinPerspective, setMannequinPerspective] = useState<AnatomicalPerspective>('front');
+    const [mannequinDemographic, setMannequinDemographic] = useState<BodyDemographicType>('woman');
+    const [mannequinViewMode, setMannequinViewMode] = useState<'full_body' | 'torso'>('full_body');
+    const [mannequinDensity, setMannequinDensity] = useState<'summary' | 'all'>('all');
+    const [selectedMeasureCode, setSelectedMeasureCode] = useState<string | null>(null);
+
+    const effectiveLinkedSession = useMemo(() => {
+        if (!selectedCreation.session_id) return null;
+        return linkedSessionFull?.id === selectedCreation.session_id ? linkedSessionFull : null;
+    }, [linkedSessionFull, selectedCreation.session_id]);
+
+    const linkedMeasurementsMm = useMemo(() => {
+        const out: Record<string, number> = {};
+        if (!effectiveLinkedSession?.values) return out;
+        Object.entries(effectiveLinkedSession.values).forEach(([code, item]) => {
+            if (item && typeof item.value_mm === 'number' && item.value_mm > 0) {
+                out[code] = item.value_mm;
+            }
+        });
+        return out;
+    }, [effectiveLinkedSession]);
+
+    const keyPreviewMeasures = useMemo(() => {
+        const keyCodes = [
+            { code: 'contorno_busto', short: 'Busto' },
+            { code: 'contorno_cintura', short: 'Cintura' },
+            { code: 'contorno_cadera', short: 'Cadera' },
+            { code: 'largo_talle_delantero', short: 'Talle Del.' },
+            { code: 'largo_talle_espalda', short: 'Talle Esp.' },
+            { code: 'profundidad_cintura_cadera', short: 'Cint.-Cadera' },
+            { code: 'ancho_espalda', short: 'Espalda' },
+            { code: 'estatura', short: 'Estatura' },
+        ];
+        return keyCodes
+            .map((k) => ({ ...k, mm: linkedMeasurementsMm[k.code] }))
+            .filter((k) => typeof k.mm === 'number' && k.mm > 0);
+    }, [linkedMeasurementsMm]);
+
+    const registeredCatalogMeasures = useMemo(() => {
+        return MASTER_MEASUREMENT_CATALOG.filter((m) => linkedMeasurementsMm[m.code] > 0);
+    }, [linkedMeasurementsMm]);
 
     useEffect(() => {
         let isActive = true;
@@ -78,6 +131,18 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
             fetchMoodboardByCreation(selectedCreation.id, selectedCreation.name).then((res) => {
                 if (isActive) setCadMoodboardRef(res.data);
             });
+
+            if (selectedCreation.client_id && selectedCreation.session_id) {
+                fetchClientMeasurementSessions(selectedCreation.client_id, true)
+                    .then((sessions) => {
+                        if (!isActive) return;
+                        const match = sessions.find((s) => s.id === selectedCreation.session_id) || null;
+                        setLinkedSessionFull(match);
+                    })
+                    .catch(() => {
+                        if (isActive) setLinkedSessionFull(null);
+                    });
+            }
 
             Promise.all([
                 fetchCommercialProfile(selectedCreation.id),
@@ -98,7 +163,7 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
         return () => {
             isActive = false;
         };
-    }, [selectedCreation?.id, selectedCreation?.name, detailActiveTab]);
+    }, [selectedCreation?.id, selectedCreation?.name, selectedCreation?.client_id, selectedCreation?.session_id, detailActiveTab]);
 
     const silhouetteLabel =
         SILHOUETTE_OPTIONS.find((s) => s.code === cadMoodboardRef?.silhouette_code)?.label ||
@@ -356,14 +421,37 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                                     Asociación anatómica para el encargo
                                 </Text>
                             </View>
-                            <TouchableOpacity
-                                style={styles.linkSessionBtn}
-                                onPress={() => setIsLinkSessionModalOpen(true)}
-                            >
-                                <Text style={styles.linkSessionBtnText}>
-                                    {selectedCreation.session_id ? 'Cambiar Sesión' : '+ Vincular Sesión'}
-                                </Text>
-                            </TouchableOpacity>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                {selectedCreation.session_id && effectiveLinkedSession && (
+                                    <TouchableOpacity
+                                        style={{
+                                            backgroundColor: colors.atelierBlack,
+                                            borderWidth: 1,
+                                            borderColor: colors.champagneGold,
+                                            paddingHorizontal: 12,
+                                            paddingVertical: 7,
+                                            borderRadius: 6,
+                                        }}
+                                        onPress={() => {
+                                            setMeasuresModalMode('table');
+                                            setShowMeasuresModal(true);
+                                        }}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#F5E7CE' }}>
+                                            👁 Ver Medidas & Maniquí ({registeredCatalogMeasures.length})
+                                        </Text>
+                                    </TouchableOpacity>
+                                )}
+                                <TouchableOpacity
+                                    style={styles.linkSessionBtn}
+                                    onPress={() => setIsLinkSessionModalOpen(true)}
+                                >
+                                    <Text style={styles.linkSessionBtnText}>
+                                        {selectedCreation.session_id ? 'Cambiar Sesión' : '+ Vincular Sesión'}
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
                         </View>
 
                         {selectedCreation.session ? (
@@ -378,13 +466,55 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                                 </View>
                                 <Text style={styles.sessionMeta}>
                                     Sistema de unidades: {selectedCreation.session.unit_system === 'in' ? 'Imperial (pulgadas)' : 'Métrico (cm/mm)'}
+                                    {registeredCatalogMeasures.length > 0
+                                        ? ` · ${registeredCatalogMeasures.length} medidas corporales registradas`
+                                        : ''}
                                 </Text>
-                                <TouchableOpacity
-                                    style={styles.unlinkBtn}
-                                    onPress={() => handleSelectSessionToLink(null)}
-                                >
-                                    <Text style={styles.unlinkBtnText}>Desvincular sesión</Text>
-                                </TouchableOpacity>
+                                {keyPreviewMeasures.length > 0 && (
+                                    <View
+                                        style={{
+                                            flexDirection: 'row',
+                                            flexWrap: 'wrap',
+                                            gap: 8,
+                                            marginTop: 10,
+                                            marginBottom: 8,
+                                        }}
+                                    >
+                                        {keyPreviewMeasures.map((m) => (
+                                            <View
+                                                key={m.code}
+                                                style={{
+                                                    backgroundColor: '#FFFFFF',
+                                                    borderWidth: 1,
+                                                    borderColor: '#E6D9C8',
+                                                    borderRadius: 6,
+                                                    paddingHorizontal: 10,
+                                                    paddingVertical: 6,
+                                                    minWidth: 105,
+                                                }}
+                                            >
+                                                <Text style={{ fontSize: 10, color: '#8A7E72', fontWeight: '600' }}>
+                                                    {m.short}
+                                                </Text>
+                                                <Text style={{ fontSize: 13, color: '#171411', fontWeight: '700' }}>
+                                                    {(m.mm / 10).toFixed(1)} cm
+                                                </Text>
+                                            </View>
+                                        ))}
+                                    </View>
+                                )}
+                                {!selectedCreation.active_pattern_execution_id ? (
+                                    <TouchableOpacity
+                                        style={styles.unlinkBtn}
+                                        onPress={() => handleSelectSessionToLink(null)}
+                                    >
+                                        <Text style={styles.unlinkBtnText}>Desvincular sesión</Text>
+                                    </TouchableOpacity>
+                                ) : (
+                                    <Text style={{ fontSize: 11, color: '#6E5B43', marginTop: 4 }}>
+                                        🔒 Sesión protegida por patrón CAD activo (usa «Cambiar Sesión» si deseas asociar otra versión).
+                                    </Text>
+                                )}
                             </View>
                         ) : (
                             <View style={styles.emptySessionBox}>
@@ -609,6 +739,183 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                     <CreationLogbookTab creation={selectedCreation} />
                 )}
             </View>
+
+            {/* MODAL VISOR DE MEDIDAS & MANIQUÍ DE LA SESIÓN VINCULADA */}
+            <Modal
+                visible={showMeasuresModal && Boolean(effectiveLinkedSession)}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowMeasuresModal(false)}
+            >
+                <View
+                    style={{
+                        flex: 1,
+                        backgroundColor: 'rgba(18, 15, 12, 0.78)',
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        padding: 16,
+                    }}
+                >
+                    <View
+                        style={{
+                            width: '100%',
+                            maxWidth: 1040,
+                            maxHeight: '92%',
+                            backgroundColor: '#FAF7F2',
+                            borderRadius: 14,
+                            borderWidth: 1,
+                            borderColor: colors.champagneGold,
+                            overflow: 'hidden',
+                        }}
+                    >
+                        <View
+                            style={{
+                                backgroundColor: '#161310',
+                                paddingHorizontal: 20,
+                                paddingVertical: 14,
+                                flexDirection: 'row',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                borderBottomWidth: 1,
+                                borderBottomColor: 'rgba(197, 168, 128, 0.35)',
+                            }}
+                        >
+                            <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 10, letterSpacing: 1.4, color: '#C5A880', fontWeight: '700' }}>
+                                    SESIÓN ANATÓMICA VINCULADA · v{effectiveLinkedSession?.version_number || 1}
+                                </Text>
+                                <Text style={{ fontSize: 17, fontWeight: '700', color: '#FAF6F0', marginTop: 2 }}>
+                                    {selectedCreation.client?.full_name || 'Clienta'} — {registeredCatalogMeasures.length} medidas registradas
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                onPress={() => setShowMeasuresModal(false)}
+                                style={{
+                                    paddingHorizontal: 12,
+                                    paddingVertical: 6,
+                                    borderRadius: 6,
+                                    borderWidth: 1,
+                                    borderColor: 'rgba(197, 168, 128, 0.45)',
+                                }}
+                            >
+                                <Text style={{ color: '#FAF6F0', fontWeight: '700', fontSize: 12 }}>✕ Cerrar</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        <View
+                            style={{
+                                flexDirection: 'row',
+                                gap: 8,
+                                paddingHorizontal: 20,
+                                paddingVertical: 12,
+                                backgroundColor: '#F3EEE6',
+                                borderBottomWidth: 1,
+                                borderBottomColor: '#E6D9C8',
+                            }}
+                        >
+                            <TouchableOpacity
+                                onPress={() => setMeasuresModalMode('table')}
+                                style={{
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 8,
+                                    borderRadius: 6,
+                                    backgroundColor: measuresModalMode === 'table' ? '#161310' : '#FFFFFF',
+                                    borderWidth: 1,
+                                    borderColor: measuresModalMode === 'table' ? '#161310' : '#D9CCB9',
+                                }}
+                            >
+                                <Text
+                                    style={{
+                                        fontSize: 12,
+                                        fontWeight: '700',
+                                        color: measuresModalMode === 'table' ? '#F5E7CE' : '#171411',
+                                    }}
+                                >
+                                    📋 Tabla de Cotas ({registeredCatalogMeasures.length})
+                                </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={() => setMeasuresModalMode('mannequin')}
+                                style={{
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 8,
+                                    borderRadius: 6,
+                                    backgroundColor: measuresModalMode === 'mannequin' ? '#161310' : '#FFFFFF',
+                                    borderWidth: 1,
+                                    borderColor: measuresModalMode === 'mannequin' ? '#161310' : '#D9CCB9',
+                                }}
+                            >
+                                <Text
+                                    style={{
+                                        fontSize: 12,
+                                        fontWeight: '700',
+                                        color: measuresModalMode === 'mannequin' ? '#F5E7CE' : '#171411',
+                                    }}
+                                >
+                                    🧍 Ver en Maniquí Anatómico
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        <ScrollView style={{ padding: 18 }}>
+                            {measuresModalMode === 'table' ? (
+                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingBottom: 18 }}>
+                                    {registeredCatalogMeasures.map((m) => (
+                                        <TouchableOpacity
+                                            key={m.code}
+                                            onPress={() => {
+                                                setSelectedMeasureCode(m.code);
+                                                setMeasuresModalMode('mannequin');
+                                            }}
+                                            style={{
+                                                width: '31%',
+                                                minWidth: 190,
+                                                flexGrow: 1,
+                                                backgroundColor: '#FFFFFF',
+                                                borderWidth: 1,
+                                                borderColor: '#E6D9C8',
+                                                borderRadius: 8,
+                                                padding: 12,
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 11, color: '#6E6256', fontWeight: '600' }}>
+                                                {m.name}
+                                            </Text>
+                                            <Text style={{ fontSize: 16, color: '#171411', fontWeight: '700', marginTop: 4 }}>
+                                                {(linkedMeasurementsMm[m.code] / 10).toFixed(1)} cm
+                                            </Text>
+                                            <Text style={{ fontSize: 10, color: '#9A8B7A', marginTop: 2 }}>
+                                                {linkedMeasurementsMm[m.code]} mm · Ver en maniquí →
+                                            </Text>
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
+                            ) : (
+                                <View style={{ paddingBottom: 18 }}>
+                                    <AtelierGrandAnatomicalMannequin
+                                        measurementsMm={linkedMeasurementsMm}
+                                        session={effectiveLinkedSession}
+                                        clientName={selectedCreation.client?.full_name || 'Clienta'}
+                                        referenceProfileLabel="Sesión vinculada"
+                                        demographic={mannequinDemographic}
+                                        onDemographicChange={setMannequinDemographic}
+                                        perspective={mannequinPerspective}
+                                        onPerspectiveChange={setMannequinPerspective}
+                                        selectedMeasureCode={selectedMeasureCode}
+                                        onSelectMeasureCode={(code: string | null) => setSelectedMeasureCode(code)}
+                                        viewMode={mannequinViewMode}
+                                        onViewModeChange={setMannequinViewMode}
+                                        densityMode={mannequinDensity}
+                                        onDensityModeChange={setMannequinDensity}
+                                        embeddedInModal={true}
+                                        onlyRegistered={true}
+                                    />
+                                </View>
+                            )}
+                        </ScrollView>
+                    </View>
+                </View>
+            </Modal>
         </ScrollView>
     );
 };
