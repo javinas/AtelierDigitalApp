@@ -25,10 +25,14 @@ export interface FittingSessionCardProps {
     canDeliver?: boolean;
     canManagePortalVisibility?: boolean;
     isUpdatingPortalVisibility?: boolean;
+    sendingDeliveryEmail?: boolean;
     onEdit?: (session: FittingSession) => void;
     onApprove?: (session: FittingSession) => void;
     onAddAdjustment?: (session: FittingSession) => void;
     onDeliver?: (session: FittingSession) => void;
+    onOpenDeliveryCertificate?: (session: FittingSession) => void;
+    onSendDeliveryWhatsApp?: (session: FittingSession) => void;
+    onSendDeliveryEmail?: (session: FittingSession) => void;
     onChangePortalVisibility?: (
         session: FittingSession,
         targetVisibility: FittingClientVisibility
@@ -41,10 +45,14 @@ export const FittingSessionCard: React.FC<FittingSessionCardProps> = ({
     canDeliver = false,
     canManagePortalVisibility = false,
     isUpdatingPortalVisibility = false,
+    sendingDeliveryEmail = false,
     onEdit,
     onApprove,
     onAddAdjustment,
     onDeliver,
+    onOpenDeliveryCertificate,
+    onSendDeliveryWhatsApp,
+    onSendDeliveryEmail,
     onChangePortalVisibility,
 }) => {
     const [pendingVisibilityConfirm, setPendingVisibilityConfirm] =
@@ -186,6 +194,78 @@ export const FittingSessionCard: React.FC<FittingSessionCardProps> = ({
                         {session.delivery_confirmed_by_name || 'Katherine Carroll'}
                         {session.delivery_notes ? ` · "${session.delivery_notes}"` : ''}
                     </Text>
+
+                    {(onOpenDeliveryCertificate || onSendDeliveryWhatsApp || onSendDeliveryEmail) && (
+                        <View
+                            style={{
+                                flexDirection: 'row',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                gap: 8,
+                                marginTop: 10,
+                            }}
+                        >
+                            {onOpenDeliveryCertificate && (
+                                <TouchableOpacity
+                                    style={{
+                                        paddingHorizontal: 12,
+                                        paddingVertical: 7,
+                                        borderRadius: 6,
+                                        borderWidth: 1,
+                                        borderColor: '#C5A880',
+                                        backgroundColor: '#161310',
+                                    }}
+                                    onPress={() => onOpenDeliveryCertificate(session)}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#F5E7CE' }}>
+                                        📄 Acta de Entrega A4 / PDF
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+                            {onSendDeliveryWhatsApp && (
+                                <TouchableOpacity
+                                    style={{
+                                        paddingHorizontal: 12,
+                                        paddingVertical: 7,
+                                        borderRadius: 6,
+                                        borderWidth: 1,
+                                        borderColor: '#BFE4CC',
+                                        backgroundColor: '#F0FAF4',
+                                    }}
+                                    onPress={() => onSendDeliveryWhatsApp(session)}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#1F6A3B' }}>
+                                        💬 WhatsApp
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+                            {onSendDeliveryEmail && (
+                                <TouchableOpacity
+                                    style={{
+                                        paddingHorizontal: 12,
+                                        paddingVertical: 7,
+                                        borderRadius: 6,
+                                        borderWidth: 1,
+                                        borderColor: '#DFC9A4',
+                                        backgroundColor: '#FCF8F0',
+                                    }}
+                                    onPress={() => onSendDeliveryEmail(session)}
+                                    disabled={sendingDeliveryEmail}
+                                    activeOpacity={0.85}
+                                >
+                                    {sendingDeliveryEmail ? (
+                                        <ActivityIndicator size="small" color="#7D5E2A" />
+                                    ) : (
+                                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#6E4E1B' }}>
+                                            ✉️ Correo
+                                        </Text>
+                                    )}
+                                </TouchableOpacity>
+                            )}
+                        </View>
+                    )}
                 </View>
             )}
 

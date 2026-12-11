@@ -978,3 +978,67 @@ export async function setFittingSessionPortalVisibility(
         return { data: null, error: formatFittingError(err) };
     }
 }
+
+export async function sendDeliveryCertificateEmail(
+    fittingSessionId: string,
+    recipientEmail?: string
+): Promise<{ success: boolean; message?: string; error: string | null }> {
+    if (!isValidUuid(fittingSessionId)) {
+        return { success: false, error: 'Identificador de sesión de entrega inválido.' };
+    }
+
+    try {
+        const { data, error } = await supabase.functions.invoke(
+            'send-delivery-certificate-email',
+            {
+                body: {
+                    fitting_session_id: fittingSessionId,
+                    ...(recipientEmail?.trim() ? { recipient_email: recipientEmail.trim() } : {}),
+                },
+            }
+        );
+
+        if (error) {
+            let detailedError = error.message || 'No fue posible enviar el acta por correo.';
+            try {
+                const ctx = (
+                    error as { context?: { json?: () => Promise<Record<string, unknown>> } }
+                ).context;
+                if (ctx && typeof ctx.json === 'function') {
+                    const errBody = await ctx.json();
+                    if (typeof errBody?.error === 'string' && errBody.error.trim()) {
+                        detailedError = errBody.error.trim();
+                    }
+                }
+            } catch {
+                // Conservar mensaje base
+            }
+            return { success: false, error: detailedError };
+        }
+
+        const payload = (data || {}) as Record<string, unknown>;
+        if (payload.success !== true) {
+            return {
+                success: false,
+                error:
+                    typeof payload.error === 'string' && payload.error.trim()
+                        ? payload.error.trim()
+                        : 'No fue posible despachar el acta por correo.',
+            };
+        }
+
+        return {
+            success: true,
+            message: typeof payload.message === 'string' ? payload.message : undefined,
+            error: null,
+        };
+    } catch (err: unknown) {
+        return {
+            success: false,
+            error:
+                err instanceof Error
+                    ? err.message
+                    : 'Error inesperado al enviar el acta de entrega.',
+        };
+    }
+}
