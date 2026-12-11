@@ -14,6 +14,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    Linking,
+    Platform,
     ScrollView,
     StyleSheet,
     Text,
@@ -22,6 +24,7 @@ import {
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../context/AuthContext';
+import { useAtelierSettings } from '../../context/AtelierSettingsContext';
 import { Creation, CreationStatus } from '../../types/creation';
 import { CreationCommercialProfile } from '../../types/commercial';
 import {
@@ -36,6 +39,7 @@ import { fetchCommercialProfile } from '../../services/commercialService';
 import {
     fetchCreationM02FittingContext,
     fetchFittingSessionsByCreation,
+    sendDeliveryCertificateEmail,
     setFittingSessionPortalVisibility,
 } from '../../services/fittingService';
 import { validateFittingPortalPublication } from '../../utils/portalFittingsAndAgenda';
@@ -56,6 +60,7 @@ import {
 } from './FittingAdjustmentModal';
 import { FittingApprovalModal } from './FittingApprovalModal';
 import { DeliveryCeremonyModal } from './DeliveryCeremonyModal';
+import { PrintableDeliveryCertificateModal } from './PrintableDeliveryCertificateModal';
 
 interface M02FittingContextState {
     patternExecutions: unknown[];
@@ -80,6 +85,7 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
     onStatusChange,
 }) => {
     const { profile } = useAuth();
+    const { publicSettings } = useAtelierSettings();
     const canManagePortalVisibility =
         profile?.role === 'admin' || profile?.role === 'designer';
 
@@ -94,6 +100,12 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [isConcurrencyConflict, setIsConcurrencyConflict] = useState<boolean>(false);
     const [updatingVisibilitySessionId, setUpdatingVisibilitySessionId] = useState<string | null>(null);
+    const [deliveryNotice, setDeliveryNotice] = useState<{
+        tone: 'success' | 'warning';
+        text: string;
+    } | null>(null);
+    const [sendingDeliveryEmail, setSendingDeliveryEmail] = useState<boolean>(false);
+    const [certificateSession, setCertificateSession] = useState<FittingSession | null>(null);
 
     // --------------------------------------------------------------------------
     // ESTADO DE MODALES
@@ -240,6 +252,66 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
     // --------------------------------------------------------------------------
     // MANEJADORES DE ACCIONES DE SESIÓN
     // --------------------------------------------------------------------------
+    const handleSendDeliveryWhatsApp = async (sess: FittingSession) => {
+        setDeliveryNotice(null);
+        const rawPhone = (creation.client?.phone || '').replace(/[^0-9]/g, '');
+        if (!rawPhone || rawPhone.length < 7) {
+            setDeliveryNotice({
+                tone: 'warning',
+                text: 'La clienta no tiene teléfono WhatsApp registrado en su ficha.',
+            });
+            return;
+        }
+        const clientName = creation.client?.full_name || 'Clienta';
+        const deliveredStr = sess.delivery_confirmed_at
+            ? formatFittingDate(sess.delivery_confirmed_at)
+            : 'Confirmada';
+        const atelierName =
+            publicSettings.commercial_name || 'By Katherine Carroll · Atelier Digital';
+        const msg =
+            `Hola ${clientName}, desde *${atelierName}* 👑\n\n` +
+            `Confirmamos formalmente la entrega de tu pieza *${creation.name}* (${deliveredStr}).\n` +
+            `Autorizado por: ${sess.delivery_confirmed_by_name || 'Katherine Carroll'}.\n\n` +
+            `Puedes consultar el historial en tu Portal Privado: https://www.bykatherinecarroll.com/login\n` +
+            `¡Gracias por confiar en nuestra casa!`;
+        const waUrl = `https://wa.me/${rawPhone}?text=${encodeURIComponent(msg)}`;
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            window.open(waUrl, '_blank', 'noopener,noreferrer');
+        } else {
+            await Linking.openURL(waUrl);
+        }
+        setDeliveryNotice({
+            tone: 'success',
+            text: `WhatsApp abierto con el comprobante de entrega de "${creation.name}".`,
+        });
+    };
+
+    const handleSendDeliveryEmail = async (sess: FittingSession) => {
+        setDeliveryNotice(null);
+        const clientEmail = (creation.client?.email || '').trim();
+        if (!clientEmail) {
+            setDeliveryNotice({
+                tone: 'warning',
+                text: 'La clienta no tiene correo electrónico registrado en su ficha.',
+            });
+            return;
+        }
+        setSendingDeliveryEmail(true);
+        const res = await sendDeliveryCertificateEmail(sess.id, clientEmail);
+        setSendingDeliveryEmail(false);
+        if (!res.success) {
+            setDeliveryNotice({
+                tone: 'warning',
+                text: res.error || 'No fue posible enviar el acta de entrega por correo.',
+            });
+            return;
+        }
+        setDeliveryNotice({
+            tone: 'success',
+            text: res.message || `Acta de Entrega enviada por correo a ${clientEmail}.`,
+        });
+    };
+
     const handleOpenNewSession = () => {
         setSessionModalInitialSession(null);
         setIsSessionModalOpen(true);
@@ -602,6 +674,37 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
                 </View>
             )}
 
+            {deliveryNotice && (
+                <View
+                    style={[
+                        fittingStyles.feedbackBanner,
+                        {
+                            backgroundColor:
+                                deliveryNotice.tone === 'success' ? '#F1F7F2' : '#FFF8E7',
+                            borderColor:
+                                deliveryNotice.tone === 'success' ? '#C2DFCA' : '#F2D48E',
+                        },
+                    ]}
+                >
+                    <Text
+                        style={{
+                            flex: 1,
+                            fontSize: 12,
+                            fontWeight: '600',
+                            color: deliveryNotice.tone === 'success' ? '#3D6346' : '#8A5C12',
+                        }}
+                    >
+                        {deliveryNotice.text}
+                    </Text>
+                    <TouchableOpacity
+                        style={fittingStyles.bannerDismissBtn}
+                        onPress={() => setDeliveryNotice(null)}
+                    >
+                        <Text style={fittingStyles.bannerDismissText}>✕</Text>
+                    </TouchableOpacity>
+                </View>
+            )}
+
             {/* Banner de ajustes anteriores pendientes (aviso no bloqueante pero visible) */}
             {openAdjustmentsFromOtherSessions.length > 0 && (
                 <View style={localStyles.warningBanner}>
@@ -715,10 +818,14 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
                                 isUpdatingPortalVisibility={
                                     updatingVisibilitySessionId === selectedSession.id
                                 }
+                                sendingDeliveryEmail={sendingDeliveryEmail}
                                 onEdit={handleOpenEditSession}
                                 onApprove={handleOpenApproveSession}
                                 onAddAdjustment={handleOpenAddAdjustment}
                                 onDeliver={handleOpenDelivery}
+                                onOpenDeliveryCertificate={(sess) => setCertificateSession(sess)}
+                                onSendDeliveryWhatsApp={(sess) => void handleSendDeliveryWhatsApp(sess)}
+                                onSendDeliveryEmail={(sess) => void handleSendDeliveryEmail(sess)}
                                 onChangePortalVisibility={(sess, nextVis) =>
                                     void handleChangePortalVisibility(sess, nextVis)
                                 }
@@ -896,6 +1003,16 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
                     onDelivered={handleDeliveryConfirmed}
                 />
             )}
+
+            <PrintableDeliveryCertificateModal
+                visible={Boolean(certificateSession)}
+                creation={creation}
+                session={certificateSession}
+                sendingEmail={sendingDeliveryEmail}
+                onSendWhatsApp={(sess) => void handleSendDeliveryWhatsApp(sess)}
+                onSendEmail={(sess) => void handleSendDeliveryEmail(sess)}
+                onClose={() => setCertificateSession(null)}
+            />
         </View>
     );
 };
