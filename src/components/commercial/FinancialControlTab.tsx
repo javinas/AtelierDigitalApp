@@ -44,6 +44,7 @@ import {
     voidFinancialMovementM07,
 } from '../../services/commercialService';
 import { commercialStyles as styles } from './commercialStyles';
+import { PrintableClearanceModal } from './PrintableClearanceModal';
 
 export interface FinancialControlTabProps {
     creation: Creation;
@@ -89,6 +90,8 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
     const [isVoidModalOpen, setIsVoidModalOpen] = useState<boolean>(false);
     const [voidTarget, setVoidTarget] = useState<FinancialMovement | null>(null);
     const [voidReason, setVoidReason] = useState<string>('');
+    const [detailTarget, setDetailTarget] = useState<FinancialMovement | null>(null);
+    const [isClearanceModalOpen, setIsClearanceModalOpen] = useState<boolean>(false);
 
     // Estado del formulario de Pago
     const [payType, setPayType] = useState<FinancialMovementType>('advance');
@@ -113,6 +116,8 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
     const [materials, setMaterials] = useState<MaterialItem[]>([]);
     const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
     const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(null);
+    const [supplierSearch, setSupplierSearch] = useState<string>('');
+    const [materialSearch, setMaterialSearch] = useState<string>('');
     const [activeUsdCopRate, setActiveUsdCopRate] = useState<AtelierCurrencyRate | null>(null);
     const [hideVoidMovements, setHideVoidMovements] = useState<boolean>(false);
 
@@ -525,23 +530,52 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                     </Text>
                 </View>
 
-                {/* ÚNICAMENTE DOS ACCIONES PRINCIPALES */}
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <TouchableOpacity
-                        style={styles.primaryGoldBtn}
-                        onPress={() => {
-                            resetPaymentForm();
-                            setIsPaymentModalOpen(true);
-                        }}
-                        activeOpacity={0.85}
-                    >
-                        <Text style={styles.primaryGoldBtnText}>+ Registrar Pago</Text>
-                    </TouchableOpacity>
+                {/* ACCIONES PRINCIPALES */}
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                    {summary?.is_financially_cleared ? (
+                        <>
+                            <View
+                                style={[
+                                    styles.primaryGoldBtn,
+                                    { backgroundColor: '#F1F7F2', borderWidth: 1, borderColor: '#B9D6BE', opacity: 0.85 },
+                                ]}
+                            >
+                                <Text style={[styles.primaryGoldBtnText, { color: '#3D6346' }]}>
+                                    ✓ Saldo Cubierto
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={[
+                                    styles.primaryGoldBtn,
+                                    { backgroundColor: '#171411' },
+                                ]}
+                                onPress={() => setIsClearanceModalOpen(true)}
+                                activeOpacity={0.85}
+                            >
+                                <Text style={[styles.primaryGoldBtnText, { color: '#FAF8F4' }]}>
+                                    Paz y Salvo / Enviar
+                                </Text>
+                            </TouchableOpacity>
+                        </>
+                    ) : (
+                        <TouchableOpacity
+                            style={styles.primaryGoldBtn}
+                            onPress={() => {
+                                resetPaymentForm();
+                                setIsPaymentModalOpen(true);
+                            }}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={styles.primaryGoldBtnText}>+ Registrar Pago</Text>
+                        </TouchableOpacity>
+                    )}
 
                     <TouchableOpacity
                         style={styles.secondaryOutlineBtn}
                         onPress={() => {
                             resetExpenseForm();
+                            setSupplierSearch('');
+                            setMaterialSearch('');
                             setIsExpenseModalOpen(true);
                         }}
                         activeOpacity={0.85}
@@ -765,7 +799,37 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                                     </Text>
                                 </View>
 
-                                <View style={{ width: 70, alignItems: 'center' }}>
+                                <View style={{ width: 130, flexDirection: 'row', justifyContent: 'flex-end', gap: 6, alignItems: 'center' }}>
+                                    <TouchableOpacity
+                                        style={{
+                                            paddingHorizontal: 8,
+                                            paddingVertical: 4,
+                                            borderRadius: 6,
+                                            borderWidth: 1,
+                                            borderColor: '#D6CEC4',
+                                            backgroundColor: '#FAF8F5',
+                                        }}
+                                        onPress={() => {
+                                            if (
+                                                (m.supplier_id || m.material_id) &&
+                                                suppliers.length === 0 &&
+                                                materials.length === 0
+                                            ) {
+                                                fetchSuppliers().then((res) => {
+                                                    if (res.data) setSuppliers(res.data);
+                                                });
+                                                fetchMaterials().then((res) => {
+                                                    if (res.data) setMaterials(res.data);
+                                                });
+                                            }
+                                            setDetailTarget(m);
+                                        }}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text style={{ fontSize: 10, color: '#3E3731', fontWeight: '600' }}>
+                                            Detalle
+                                        </Text>
+                                    </TouchableOpacity>
                                     {!m.is_void && (
                                         <TouchableOpacity
                                             style={{
@@ -1217,33 +1281,54 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                                         <View>
                                             <Text style={styles.formLabel}>Proveedor (Opcional)</Text>
                                             {suppliers.length > 0 ? (
-                                                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: 'row', gap: 6 }}>
-                                                    <TouchableOpacity
-                                                        style={[
-                                                            styles.chipBtn,
-                                                            selectedSupplierId === null && styles.chipBtnActive,
-                                                        ]}
-                                                        onPress={() => setSelectedSupplierId(null)}
+                                                <View style={{ gap: 6 }}>
+                                                    {suppliers.length > 5 && (
+                                                        <TextInput
+                                                            style={[styles.formInput, { paddingVertical: 6, fontSize: 12 }]}
+                                                            placeholder="Buscar proveedor..."
+                                                            value={supplierSearch}
+                                                            onChangeText={setSupplierSearch}
+                                                        />
+                                                    )}
+                                                    <ScrollView
+                                                        nestedScrollEnabled
+                                                        style={{ maxHeight: 130 }}
+                                                        showsVerticalScrollIndicator={true}
                                                     >
-                                                        <Text style={[styles.chipBtnText, selectedSupplierId === null && styles.chipBtnTextActive]}>
-                                                            Ninguno
-                                                        </Text>
-                                                    </TouchableOpacity>
-                                                    {suppliers.map((s) => (
-                                                        <TouchableOpacity
-                                                            key={s.id}
-                                                            style={[
-                                                                styles.chipBtn,
-                                                                selectedSupplierId === s.id && styles.chipBtnActive,
-                                                            ]}
-                                                            onPress={() => setSelectedSupplierId(s.id)}
-                                                        >
-                                                            <Text style={[styles.chipBtnText, selectedSupplierId === s.id && styles.chipBtnTextActive]}>
-                                                                {s.name}
-                                                            </Text>
-                                                        </TouchableOpacity>
-                                                    ))}
-                                                </ScrollView>
+                                                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                                                            <TouchableOpacity
+                                                                style={[
+                                                                    styles.chipBtn,
+                                                                    selectedSupplierId === null && styles.chipBtnActive,
+                                                                ]}
+                                                                onPress={() => setSelectedSupplierId(null)}
+                                                            >
+                                                                <Text style={[styles.chipBtnText, selectedSupplierId === null && styles.chipBtnTextActive]}>
+                                                                    Ninguno
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                            {suppliers
+                                                                .filter((s) =>
+                                                                    !supplierSearch.trim() ||
+                                                                    s.name.toLowerCase().includes(supplierSearch.trim().toLowerCase())
+                                                                )
+                                                                .map((s) => (
+                                                                    <TouchableOpacity
+                                                                        key={s.id}
+                                                                        style={[
+                                                                            styles.chipBtn,
+                                                                            selectedSupplierId === s.id && styles.chipBtnActive,
+                                                                        ]}
+                                                                        onPress={() => setSelectedSupplierId(s.id)}
+                                                                    >
+                                                                        <Text style={[styles.chipBtnText, selectedSupplierId === s.id && styles.chipBtnTextActive]}>
+                                                                            {s.name}
+                                                                        </Text>
+                                                                    </TouchableOpacity>
+                                                                ))}
+                                                        </View>
+                                                    </ScrollView>
+                                                </View>
                                             ) : (
                                                 <Text style={{ fontSize: 11, color: '#8A7E72', fontStyle: 'italic' }}>
                                                     Cargando directorio de proveedores...
@@ -1255,33 +1340,54 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                                         <View>
                                             <Text style={styles.formLabel}>Material / Tela (Opcional)</Text>
                                             {materials.length > 0 ? (
-                                                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: 'row', gap: 6 }}>
-                                                    <TouchableOpacity
-                                                        style={[
-                                                            styles.chipBtn,
-                                                            selectedMaterialId === null && styles.chipBtnActive,
-                                                        ]}
-                                                        onPress={() => setSelectedMaterialId(null)}
+                                                <View style={{ gap: 6 }}>
+                                                    {materials.length > 5 && (
+                                                        <TextInput
+                                                            style={[styles.formInput, { paddingVertical: 6, fontSize: 12 }]}
+                                                            placeholder="Buscar tela o material..."
+                                                            value={materialSearch}
+                                                            onChangeText={setMaterialSearch}
+                                                        />
+                                                    )}
+                                                    <ScrollView
+                                                        nestedScrollEnabled
+                                                        style={{ maxHeight: 150 }}
+                                                        showsVerticalScrollIndicator={true}
                                                     >
-                                                        <Text style={[styles.chipBtnText, selectedMaterialId === null && styles.chipBtnTextActive]}>
-                                                            Ninguno
-                                                        </Text>
-                                                    </TouchableOpacity>
-                                                    {materials.slice(0, 15).map((mat) => (
-                                                        <TouchableOpacity
-                                                            key={mat.id}
-                                                            style={[
-                                                                styles.chipBtn,
-                                                                selectedMaterialId === mat.id && styles.chipBtnActive,
-                                                            ]}
-                                                            onPress={() => setSelectedMaterialId(mat.id)}
-                                                        >
-                                                            <Text style={[styles.chipBtnText, selectedMaterialId === mat.id && styles.chipBtnTextActive]}>
-                                                                {mat.name}
-                                                            </Text>
-                                                        </TouchableOpacity>
-                                                    ))}
-                                                </ScrollView>
+                                                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                                                            <TouchableOpacity
+                                                                style={[
+                                                                    styles.chipBtn,
+                                                                    selectedMaterialId === null && styles.chipBtnActive,
+                                                                ]}
+                                                                onPress={() => setSelectedMaterialId(null)}
+                                                            >
+                                                                <Text style={[styles.chipBtnText, selectedMaterialId === null && styles.chipBtnTextActive]}>
+                                                                    Ninguno
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                            {materials
+                                                                .filter((mat) =>
+                                                                    !materialSearch.trim() ||
+                                                                    mat.name.toLowerCase().includes(materialSearch.trim().toLowerCase())
+                                                                )
+                                                                .map((mat) => (
+                                                                    <TouchableOpacity
+                                                                        key={mat.id}
+                                                                        style={[
+                                                                            styles.chipBtn,
+                                                                            selectedMaterialId === mat.id && styles.chipBtnActive,
+                                                                        ]}
+                                                                        onPress={() => setSelectedMaterialId(mat.id)}
+                                                                    >
+                                                                        <Text style={[styles.chipBtnText, selectedMaterialId === mat.id && styles.chipBtnTextActive]}>
+                                                                            {mat.name}
+                                                                        </Text>
+                                                                    </TouchableOpacity>
+                                                                ))}
+                                                        </View>
+                                                    </ScrollView>
+                                                </View>
                                             ) : (
                                                 <Text style={{ fontSize: 11, color: '#8A7E72', fontStyle: 'italic' }}>
                                                     Cargando catálogo de materiales...
@@ -1390,6 +1496,132 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                     </View>
                 </View>
             </Modal>
+
+            {/* ================================================================= */}
+            {/* MODAL 4: DETALLE COMPLETO DE MOVIMIENTO (SOLO LECTURA)           */}
+            {/* ================================================================= */}
+            <Modal
+                visible={detailTarget !== null}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setDetailTarget(null)}
+            >
+                <View style={styles.modalOverlay}>
+                    <View style={[styles.modalContainer, { maxWidth: 520 }]}>
+                        <View style={styles.modalHeader}>
+                            <View>
+                                <Text style={styles.modalTitle}>Detalle del Movimiento</Text>
+                                <Text style={styles.sectionCardSubtitle}>
+                                    Registro contable M07 · Solo lectura
+                                </Text>
+                            </View>
+                            <TouchableOpacity onPress={() => setDetailTarget(null)} style={styles.modalCloseBtn}>
+                                <Text style={styles.modalCloseBtnText}>✕</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        {detailTarget && (() => {
+                            const methodInfo =
+                                PAYMENT_METHODS.find((pm) => pm.id === detailTarget.payment_method) ||
+                                PAYMENT_METHODS[0];
+                            const supplierName = detailTarget.supplier_id
+                                ? suppliers.find((s) => s.id === detailTarget.supplier_id)?.name || detailTarget.supplier_id
+                                : null;
+                            const materialName = detailTarget.material_id
+                                ? materials.find((mat) => mat.id === detailTarget.material_id)?.name || detailTarget.material_id
+                                : null;
+                            const isIncome = ['advance', 'installment', 'final_payment'].includes(
+                                detailTarget.movement_type
+                            );
+
+                            return (
+                                <View style={{ gap: 10 }}>
+                                    <View style={{ backgroundColor: '#FAF8F5', padding: 12, borderRadius: 8, gap: 4 }}>
+                                        <Text style={{ fontSize: 11, color: '#8A7E72', fontWeight: '700' }}>
+                                            CONCEPTO Y MONTO
+                                        </Text>
+                                        <Text style={{ fontSize: 15, fontWeight: '700', color: '#171411' }}>
+                                            {INCOME_TYPES.find((t) => t.id === detailTarget.movement_type)?.label ||
+                                                EXPENSE_TYPES.find((t) => t.id === detailTarget.movement_type)?.label ||
+                                                detailTarget.movement_type}
+                                        </Text>
+                                        <Text
+                                            style={{
+                                                fontFamily: 'serif',
+                                                fontSize: 18,
+                                                fontWeight: '700',
+                                                color: isIncome ? '#3D6346' : '#9E3B3B',
+                                            }}
+                                        >
+                                            {isIncome ? '+' : '−'}${Number(detailTarget.amount).toLocaleString('es-CO')}{' '}
+                                            {detailTarget.currency}
+                                        </Text>
+                                    </View>
+
+                                    <View style={{ gap: 6, paddingHorizontal: 4 }}>
+                                        <Text style={{ fontSize: 12, color: '#3E3731' }}>
+                                            <Text style={{ fontWeight: '700' }}>Estado: </Text>
+                                            {detailTarget.is_void ? 'Anulado' : 'Vigente'} (v{detailTarget.row_version})
+                                        </Text>
+                                        <Text style={{ fontSize: 12, color: '#3E3731' }}>
+                                            <Text style={{ fontWeight: '700' }}>Fecha: </Text>
+                                            {detailTarget.movement_date}
+                                        </Text>
+                                        <Text style={{ fontSize: 12, color: '#3E3731' }}>
+                                            <Text style={{ fontWeight: '700' }}>Medio de Pago: </Text>
+                                            {methodInfo.icon} {methodInfo.label}
+                                        </Text>
+                                        <Text style={{ fontSize: 12, color: '#3E3731' }}>
+                                            <Text style={{ fontWeight: '700' }}>Referencia / Factura: </Text>
+                                            {detailTarget.reference_number || 'Sin referencia'}
+                                        </Text>
+                                        <Text style={{ fontSize: 12, color: '#3E3731' }}>
+                                            <Text style={{ fontWeight: '700' }}>Notas: </Text>
+                                            {detailTarget.notes || 'Sin notas adicionales'}
+                                        </Text>
+                                        {supplierName && (
+                                            <Text style={{ fontSize: 12, color: '#3E3731' }}>
+                                                <Text style={{ fontWeight: '700' }}>Proveedor (M05): </Text>
+                                                {supplierName}
+                                            </Text>
+                                        )}
+                                        {materialName && (
+                                            <Text style={{ fontSize: 12, color: '#3E3731' }}>
+                                                <Text style={{ fontWeight: '700' }}>Material / Tela (M05): </Text>
+                                                {materialName}
+                                            </Text>
+                                        )}
+                                        {detailTarget.is_void && detailTarget.void_reason && (
+                                            <Text style={{ fontSize: 12, color: '#9E3B3B' }}>
+                                                <Text style={{ fontWeight: '700' }}>Motivo de anulación: </Text>
+                                                {detailTarget.void_reason}
+                                            </Text>
+                                        )}
+                                    </View>
+
+                                    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 8 }}>
+                                        <TouchableOpacity
+                                            style={styles.primaryGoldBtn}
+                                            onPress={() => setDetailTarget(null)}
+                                        >
+                                            <Text style={styles.primaryGoldBtnText}>Cerrar</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+                            );
+                        })()}
+                    </View>
+                </View>
+            </Modal>
+
+            <PrintableClearanceModal
+                visible={isClearanceModalOpen}
+                creation={creation}
+                summary={summary}
+                activeQuote={activeQuote}
+                movements={movements}
+                onClose={() => setIsClearanceModalOpen(false)}
+            />
         </View>
     );
 };

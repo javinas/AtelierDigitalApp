@@ -87,7 +87,8 @@
 - `PrintableQuoteModal.tsx`: Documento oficial A4 imprimible con identidad *By Katherine Carroll*.
 - `CreationQuotesTab.tsx`: Pestaña de cotizaciones emitidas, estados, referencia TRM manual e inicio de taller.
 - `ProjectExecutionTab.tsx`: Pestaña de confección y seguimiento de etapas de taller (8 etapas).
-- `FinancialControlTab.tsx`: Pestaña simplificada de control financiero M07: dos acciones (+ Registrar Pago / − Registrar Gasto), sugerencias 1-toque (50% y liquidación), anulación auditada, recarga PT409 y M05 opcional.
+- `FinancialControlTab.tsx`: Pestaña simplificada de control financiero M07: bloqueo de pagos tras Paz y Salvo, gastos siempre activos, detalle completo de movimiento, selectores M05 con búsqueda/wrap y acceso a certificado de Paz y Salvo.
+- `PrintableClearanceModal.tsx`: Certificado A4 imprimible/PDF de Paz y Salvo (M07) y envío seguro por WhatsApp/Correo con datos exclusivos de la clienta.
 - `FinancialStudioScreen.tsx`: Pantalla transversal M07 de finanzas, KPIs de recaudo bimoneda COP/USD, cartera por cobrar y cuadrícula de creaciones.
 - `CreationLogbookTab.tsx`: Pestaña de bitácora editorial y trazabilidad cronológica inmutable.
 
