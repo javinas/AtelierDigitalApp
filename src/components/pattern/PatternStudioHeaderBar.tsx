@@ -34,7 +34,7 @@ export const PatternStudioMainHeader: React.FC<PatternStudioMainHeaderProps> = (
                 <Text style={styles.backButtonText}>{titleBack}</Text>
             </TouchableOpacity>
 
-            <View style={styles.headerTitles}>
+            <View style={[styles.headerTitles, { minWidth: 200 }]}>
                 <View style={styles.headerBrandBadge}>
                     <Text style={styles.headerStar}>✦</Text>
                     <Text style={styles.superHeader}>BY KATHERINE CARROLL · ATELIER DIGITAL</Text>
@@ -55,7 +55,7 @@ export const PatternStudioMainHeader: React.FC<PatternStudioMainHeaderProps> = (
                 </Text>
             </View>
 
-            <View style={styles.headerActionsGroup}>
+            <View style={[styles.headerActionsGroup, { flexWrap: 'wrap', maxWidth: '100%' }]}>
                 {/* Botón de Banco Global de Patrones */}
                 <TouchableOpacity
                     style={styles.bankHeaderBtn}

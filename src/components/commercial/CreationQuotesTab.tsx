@@ -267,7 +267,7 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
         <View style={styles.sectionCard}>
             {/* Cabecera de la sección */}
             <View style={styles.sectionCardHeader}>
-                <View>
+                <View style={{ flex: 1, minWidth: 220 }}>
                     <Text style={styles.sectionCardTitleGold}>COTIZACIONES COMERCIALES FORMALES</Text>
                     <Text style={styles.sectionCardSubtitle}>
                         Ofertas económicas vinculantes · Documento A4 · Anticipo sugerido del 50%
@@ -519,10 +519,12 @@ export const CreationQuotesTab: React.FC<CreationQuotesTabProps> = ({
                                     <View
                                         style={{
                                             flexDirection: 'row',
-                                            justifyContent: 'flex-end',
+                                            justifyContent: 'flex-start',
                                             alignItems: 'center',
                                             flexWrap: 'wrap',
                                             gap: 8,
+                                            maxWidth: '100%',
+                                            flexShrink: 1,
                                         }}
                                     >
                                         <TouchableOpacity

@@ -204,7 +204,7 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                         style={styles.detailHeaderPhoto}
                         resizeMode="cover"
                     />
-                    <View style={{ flex: 1 }}>
+                    <View style={{ flex: 1, minWidth: 200 }}>
                         <View style={styles.badgeRow}>
                             <View
                                 style={[
@@ -280,7 +280,7 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                             {selectedCreation.client?.full_name?.slice(0, 2).toUpperCase() || 'LM'}
                         </Text>
                     </View>
-                    <View style={{ flex: 1 }}>
+                    <View style={{ flex: 1, minWidth: 200 }}>
                         <Text style={styles.clientNameLabel}>
                             CLIENTA ASOCIADA · ALTA COSTURA
                         </Text>
@@ -368,11 +368,7 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
 
             {/* Barra de Navegación Editorial por Pestañas (Sección 14) */}
             <View style={styles.detailTabsContainer}>
-                <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.detailTabsScroll}
-                >
+                <View style={styles.detailTabsScroll}>
                     {[
                         { id: 'resumen', label: 'Resumen' },
                         { id: 'concepto', label: 'Concepto & Moodboard' },
@@ -406,7 +402,7 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                             {detailActiveTab === tab.id && <View style={styles.detailTabIndicator} />}
                         </TouchableOpacity>
                     ))}
-                </ScrollView>
+                </View>
             </View>
 
             {/* SECCIONES EDITORIALES EN REJILLA SEGÚN PESTAÑA ACTIVA */}
@@ -415,7 +411,7 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                 {(detailActiveTab === 'resumen' || detailActiveTab === 'medidas') && (
                     <View style={styles.sectionCard}>
                         <View style={styles.sectionCardHeader}>
-                            <View>
+                            <View style={{ flex: 1, minWidth: 200 }}>
                                 <Text style={styles.sectionCardTitle}>1. SESIÓN DE MEDIDAS</Text>
                                 <Text style={styles.sectionCardSubtitle}>
                                     Asociación anatómica para el encargo
@@ -548,7 +544,7 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                 {(detailActiveTab === 'resumen' || detailActiveTab === 'patronaje') && (
                     <View style={[styles.sectionCard, styles.patternCadSection]}>
                         <View style={styles.sectionCardHeader}>
-                            <View>
+                            <View style={{ flex: 1, minWidth: 200 }}>
                                 <Text style={styles.sectionCardTitleGold}>3. PATRONAJE CAD PARAMÉTRICO</Text>
                                 <Text style={styles.sectionCardSubtitle}>
                                     Desacoplado y opcional · Trazado matemático e inmutable
@@ -623,7 +619,7 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                         {selectedCreation.active_pattern ? (
                             <View style={styles.activePatternCard}>
                                 <View style={styles.activePatternRow}>
-                                    <View style={{ flex: 1 }}>
+                                    <View style={{ flex: 1, minWidth: 200 }}>
                                         <Text style={styles.activePatternLabel}>PATRÓN CAD ASOCIADO</Text>
                                         <Text style={styles.activePatternVersion}>
                                             {GARMENT_TYPE_LABELS[selectedCreation.active_pattern.garment_type] ||
@@ -660,7 +656,7 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                                     {(selectedCreation.pattern_executions || []).map((exec) => (
                                         <View key={exec.id} style={styles.lineageItem}>
                                             <View style={[styles.lineageDot, exec.id === selectedCreation.active_pattern_execution_id && styles.lineageDotActive]} />
-                                            <View style={{ flex: 1 }}>
+                                            <View style={{ flex: 1, minWidth: 200 }}>
                                                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                                                     <Text style={styles.lineageItemTitle}>
                                                         {exec.version_label} · {GARMENT_TYPE_LABELS[exec.garment_type] || GARMENT_PACKAGES[exec.garment_type]?.name || exec.garment_type}
@@ -780,7 +776,7 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                                 borderBottomColor: 'rgba(197, 168, 128, 0.35)',
                             }}
                         >
-                            <View style={{ flex: 1 }}>
+                            <View style={{ flex: 1, minWidth: 200 }}>
                                 <Text style={{ fontSize: 10, letterSpacing: 1.4, color: '#C5A880', fontWeight: '700' }}>
                                     SESIÓN ANATÓMICA VINCULADA · v{effectiveLinkedSession?.version_number || 1}
                                 </Text>

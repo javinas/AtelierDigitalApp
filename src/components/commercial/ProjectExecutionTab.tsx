@@ -6,7 +6,6 @@
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    ScrollView,
     Text,
     TextInput,
     TouchableOpacity,
@@ -299,8 +298,8 @@ export const ProjectExecutionTab: React.FC<ProjectExecutionTabProps> = ({ creati
         <View style={styles.sectionCard}>
             {/* Cabecera del Proyecto */}
             <View style={styles.sectionCardHeader}>
-                <View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={{ flex: 1, minWidth: 220 }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
                         <Text style={styles.sectionCardTitle}>{project.project_code}</Text>
                         <View
                             style={[
@@ -339,7 +338,7 @@ export const ProjectExecutionTab: React.FC<ProjectExecutionTabProps> = ({ creati
                     Etapa Actual del Taller ({currentStageIndex >= 0 ? currentStageIndex + 1 : 1} de {STAGES.length})
                 </Text>
 
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                     {STAGES.map((stg, idx) => {
                         const isCurrent = project.operational_status === stg.id;
                         const isPast = currentStageIndex > idx;
@@ -354,7 +353,8 @@ export const ProjectExecutionTab: React.FC<ProjectExecutionTabProps> = ({ creati
                                     borderRadius: 10,
                                     paddingVertical: 10,
                                     paddingHorizontal: 12,
-                                    minWidth: 130,
+                                    minWidth: 140,
+                                    flexGrow: 1,
                                 }}
                                 onPress={() => handleUpdateStatus(stg.id)}
                             >
@@ -381,7 +381,7 @@ export const ProjectExecutionTab: React.FC<ProjectExecutionTabProps> = ({ creati
                             </TouchableOpacity>
                         );
                     })}
-                </ScrollView>
+                </View>
             </View>
 
             {/* Formulario de Asignación y Fechas */}
@@ -406,7 +406,7 @@ export const ProjectExecutionTab: React.FC<ProjectExecutionTabProps> = ({ creati
                 </View>
                 <View style={[styles.formGroup, styles.formCol]}>
                     <Text style={styles.formLabel}>Prioridad de Taller</Text>
-                    <View style={{ flexDirection: 'row', gap: 6, marginTop: 2 }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                         {(['normal', 'high', 'urgent'] as const).map((p) => (
                             <TouchableOpacity
                                 key={p}

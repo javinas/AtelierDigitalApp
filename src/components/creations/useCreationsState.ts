@@ -47,7 +47,7 @@ export function useCreationsState({ initialCreationId }: UseCreationsStateProps 
 
     // 2. Detalle y selección de Creación
     const [selectedCreation, setSelectedCreation] = useState<Creation | null>(null);
-    const [loadingDetail, setLoadingDetail] = useState<boolean>(false);
+    const [loadingDetail, setLoadingDetail] = useState<boolean>(Boolean(initialCreationId));
     const [detailActiveTab, setDetailActiveTab] = useState<CreationDetailTab>('resumen');
 
     // 3. Clientes y sesiones para formularios y vínculos

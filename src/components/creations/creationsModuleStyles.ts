@@ -14,9 +14,11 @@ export const styles = StyleSheet.create({
     },
     topHeader: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingHorizontal: 24,
+        gap: 10,
+        paddingHorizontal: 16,
         paddingTop: Platform.OS === 'web' ? 20 : 54,
         paddingBottom: 16,
         backgroundColor: colors.surface,
@@ -879,12 +881,16 @@ export const styles = StyleSheet.create({
     },
     creationHeaderTopRow: {
         flexDirection: Platform.OS === 'web' ? 'row' : 'column',
+        flexWrap: 'wrap',
         justifyContent: 'space-between',
         alignItems: Platform.OS === 'web' ? 'flex-start' : 'stretch',
+        gap: 14,
     },
     badgeRow: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'center',
+        gap: 6,
         marginBottom: 8,
     },
     typeBadge: {
@@ -920,7 +926,9 @@ export const styles = StyleSheet.create({
         padding: 12,
         borderWidth: 1,
         borderColor: colors.sand,
-        minWidth: 260,
+        minWidth: 240,
+        maxWidth: '100%',
+        flexShrink: 1,
         marginTop: Platform.OS === 'web' ? 0 : 12,
     },
     quickSwitchLabel: {
@@ -978,7 +986,9 @@ export const styles = StyleSheet.create({
     },
     clientInfoStrip: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'center',
+        gap: 10,
         borderTopWidth: 1,
         borderTopColor: colors.sand,
         paddingTop: 14,
@@ -1048,8 +1058,10 @@ export const styles = StyleSheet.create({
     },
     sectionCardHeader: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         justifyContent: 'space-between',
         alignItems: 'flex-start',
+        gap: 10,
         borderBottomWidth: 1,
         borderBottomColor: colors.sand,
         paddingBottom: 10,
@@ -1299,6 +1311,7 @@ export const styles = StyleSheet.create({
     },
     detailTabsScroll: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         paddingHorizontal: 12,
         paddingVertical: 4,
     },

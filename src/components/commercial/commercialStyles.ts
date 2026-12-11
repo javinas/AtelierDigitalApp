@@ -25,8 +25,10 @@ export const commercialStyles = StyleSheet.create({
     },
     sectionCardHeader: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
+        gap: 12,
         marginBottom: 16,
         paddingBottom: 12,
         borderBottomWidth: 1,
@@ -315,10 +317,12 @@ export const commercialStyles = StyleSheet.create({
     },
     formRow: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         gap: 12,
     },
     formCol: {
         flex: 1,
+        minWidth: 200,
     },
 
     // Chips y Filtros

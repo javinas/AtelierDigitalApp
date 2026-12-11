@@ -328,7 +328,7 @@ export const CreationMoodboardTab: React.FC<CreationMoodboardTabProps> = ({
                     </Text>
                 </View>
 
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, maxWidth: '100%', flexShrink: 1 }}>
                     <TouchableOpacity
                         style={styles.darkBtn}
                         onPress={() => setIsLibraryModalOpen(true)}
@@ -372,7 +372,7 @@ export const CreationMoodboardTab: React.FC<CreationMoodboardTabProps> = ({
 
             {/* 2. NARRATIVA CONCEPTUAL Y NOTAS DE ESTILO */}
             <View style={styles.architecturePanel}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <Text style={styles.eyebrowGold}>✦ CONCEPTO NARRATIVO Y ARQUITECTURA DE LA PRENDA</Text>
                     <TouchableOpacity
                         onPress={() =>

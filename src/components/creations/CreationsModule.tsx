@@ -7,7 +7,7 @@
 // ==============================================================================
 
 import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { GarmentType } from '../../types/pattern/pattern';
 import { PatternModule } from '../pattern/PatternModule';
@@ -48,6 +48,7 @@ export function CreationsModule({
         setIsCadOpen,
         selectedCreation,
         setSelectedCreation,
+        loadingDetail,
         openCreationDetail,
         statusMessage,
         setStatusMessage,
@@ -158,7 +159,7 @@ export function CreationsModule({
                 </View>
             )}
 
-            {/* CUERPO PRINCIPAL: VISTA DE LISTA O VISTA DE DETALLE */}
+            {/* CUERPO PRINCIPAL: VISTA DE DETALLE, CARGA DIRECTA O LISTA */}
             {selectedCreation ? (
                 <CreationDetailView
                     selectedCreation={selectedCreation}
@@ -172,6 +173,13 @@ export function CreationsModule({
                     handleSelectSessionToLink={handleSelectSessionToLink}
                     setIsCadOpen={setIsCadOpen}
                 />
+            ) : loadingDetail ? (
+                <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40 }}>
+                    <ActivityIndicator size="large" color="#C5A880" />
+                    <Text style={{ marginTop: 12, fontSize: 13, color: '#6E6359', fontWeight: '600' }}>
+                        Cargando creación del atelier...
+                    </Text>
+                </View>
             ) : (
                 <CreationsListView
                     searchQuery={searchQuery}

@@ -148,7 +148,7 @@ export const CreationLogbookTab: React.FC<CreationLogbookTabProps> = ({ creation
         <View style={styles.sectionCard}>
             {/* Cabecera */}
             <View style={styles.sectionCardHeader}>
-                <View>
+                <View style={{ flex: 1, minWidth: 220 }}>
                     <Text style={styles.sectionCardTitleGold}>BITÁCORA EDITORIAL & TRAZABILIDAD</Text>
                     <Text style={styles.sectionCardSubtitle}>
                         Registro cronológico inmutable de decisiones, fitting, linaje técnico y acuerdos

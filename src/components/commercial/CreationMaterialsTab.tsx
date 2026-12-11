@@ -578,7 +578,7 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
         <View style={styles.sectionCard}>
             {/* Cabecera de la sección */}
             <View style={styles.sectionCardHeader}>
-                <View style={{ flex: 1, paddingRight: 10 }}>
+                <View style={{ flex: 1, minWidth: 220, paddingRight: 10 }}>
                     <Text style={styles.sectionCardTitleGold}>5. MATERIALES, TELAS & PROPUESTAS VERSIONADAS</Text>
                     <Text style={styles.sectionCardSubtitle}>
                         Modelado de insumos requeridos vs mínimos facturables · Desglose de confección · Soporte COP / USD
@@ -590,7 +590,7 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
                     </Text>
                 </View>
 
-                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                     {/* Selector de Moneda */}
                     <View style={{ flexDirection: 'row', backgroundColor: '#EFECE6', borderRadius: 6, padding: 2 }}>
                         <TouchableOpacity
@@ -712,7 +712,7 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
             ) : null}
 
             {/* Barra de Versiones de Propuesta */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#EFECE6' }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginVertical: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#EFECE6' }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <Text style={{ fontSize: 12, fontWeight: '700', color: '#766B62', marginRight: 4 }}>
                         VERSIONES:
@@ -983,7 +983,7 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
                         </Text>
                     </View>
                     {!isApprovedLocked && (
-                        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                             <TouchableOpacity
                                 style={styles.secondaryOutlineBtn}
                                 onPress={handleAddLaborItem}

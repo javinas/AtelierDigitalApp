@@ -497,10 +497,10 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                 </View>
             )}
 
-            {/* Cabecera con 2 Acciones Principales */}
-            <View style={styles.sectionCardHeader}>
-                <View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            {/* Cabecera con Acciones Principales */}
+            <View style={[styles.sectionCardHeader, { flexWrap: 'wrap', gap: 12 }]}>
+                <View style={{ flex: 1, minWidth: 220 }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                         <Text style={styles.sectionCardTitleGold}>COSTOS & PAGOS DEL ENCARGO</Text>
                         <View
                             style={[
@@ -531,7 +531,7 @@ export const FinancialControlTab: React.FC<FinancialControlTabProps> = ({ creati
                 </View>
 
                 {/* ACCIONES PRINCIPALES */}
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', maxWidth: '100%', flexShrink: 1 }}>
                     {summary?.is_financially_cleared ? (
                         <>
                             <View
