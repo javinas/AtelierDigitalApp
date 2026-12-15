@@ -9,7 +9,9 @@
 
 import React from 'react';
 import {
+    Modal,
     Platform,
+    Pressable,
     StyleSheet,
     Text,
     TouchableOpacity,
@@ -410,15 +412,62 @@ export function AtelierClientAnatomyWorkspace({
                                     <Text style={workspaceStyles.exportMenuBtnText}>✦ Exportar ⌄</Text>
                                 </TouchableOpacity>
 
-                                {isExportMenuOpen && (
-                                    <>
-                                        <TouchableOpacity
-                                            style={workspaceStyles.exportMenuBackdrop}
-                                            onPress={onCloseExportMenu}
-                                            activeOpacity={1}
-                                            accessibilityLabel="Cerrar menú de exportación"
-                                        />
-                                        <View style={workspaceStyles.exportDropdownMenu}>
+                                <Modal
+                                    visible={isExportMenuOpen}
+                                    transparent
+                                    animationType="fade"
+                                    onRequestClose={onCloseExportMenu}
+                                >
+                                    <Pressable
+                                        style={{
+                                            flex: 1,
+                                            backgroundColor: 'rgba(23, 20, 17, 0.55)',
+                                            justifyContent: 'center',
+                                            alignItems: 'center',
+                                            padding: 16,
+                                        }}
+                                        onPress={onCloseExportMenu}
+                                    >
+                                        <Pressable
+                                            style={{
+                                                width: '92%',
+                                                maxWidth: 420,
+                                                backgroundColor: '#FFFFFF',
+                                                borderRadius: 12,
+                                                borderWidth: 1,
+                                                borderColor: '#DFD4C3',
+                                                padding: 16,
+                                                gap: 8,
+                                            }}
+                                            onPress={(e) => e.stopPropagation?.()}
+                                        >
+                                            <View
+                                                style={{
+                                                    flexDirection: 'row',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'space-between',
+                                                    paddingBottom: 8,
+                                                    borderBottomWidth: 1,
+                                                    borderBottomColor: '#EFECE6',
+                                                }}
+                                            >
+                                                <View>
+                                                    <Text style={{ fontSize: 10, fontWeight: '700', letterSpacing: 1, color: '#A78350' }}>
+                                                        DOCUMENTACIÓN & TRAZABILIDAD
+                                                    </Text>
+                                                    <Text style={{ fontSize: 15, fontWeight: '700', color: '#171411', fontFamily: 'serif' }}>
+                                                        Exportar Expediente Anatómico
+                                                    </Text>
+                                                </View>
+                                                <TouchableOpacity
+                                                    onPress={onCloseExportMenu}
+                                                    style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+                                                    accessibilityLabel="Cerrar modal de exportación"
+                                                >
+                                                    <Text style={{ fontSize: 16, color: '#6E6359', fontWeight: '700' }}>✕</Text>
+                                                </TouchableOpacity>
+                                            </View>
+
                                             <TouchableOpacity
                                                 style={workspaceStyles.exportDropdownItem}
                                                 onPress={() => {
@@ -499,9 +548,9 @@ export function AtelierClientAnatomyWorkspace({
                                                     <Text style={workspaceStyles.exportItemSub}>Diagnóstico exhaustivo de todas las medidas</Text>
                                                 </View>
                                             </TouchableOpacity>
-                                        </View>
-                                    </>
-                                )}
+                                        </Pressable>
+                                    </Pressable>
+                                </Modal>
                             </View>
 
                             <TouchableOpacity

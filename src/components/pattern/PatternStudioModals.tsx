@@ -518,6 +518,8 @@ export const PatternStudioModals: React.FC<PatternStudioModalsProps> = ({
                 garmentType={garmentType}
                 currentParams={designParams}
                 engineWarnings={validationResult?.warnings || []}
+                isFromHub={activeWorkflow === 'hub'}
+                onNavigateToStudio={(wf) => setActiveWorkflow(wf)}
                 onClose={() => setIsCopilotModalOpen(false)}
                 onApplyParameters={(suggested) => {
                     setDesignParams({ ...designParams, ...suggested });

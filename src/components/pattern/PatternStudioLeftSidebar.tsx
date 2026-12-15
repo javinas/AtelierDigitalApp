@@ -97,7 +97,7 @@ export const PatternStudioLeftSidebar: React.FC<PatternStudioLeftSidebarProps> =
     return (
         <>
             {/* EN TABLETA VERTICAL: BOTÓN RÁPIDO PARA ABRIR MANIQUÍ Y CLIENTAS */}
-            {isTabletPortrait && activeWorkflow !== 'direct_pattern' && activeWorkflow !== 'creation_pattern' && activeWorkflow !== 'free_pattern' && (
+            {isTabletPortrait && activeWorkflow !== 'direct_pattern' && activeWorkflow !== 'creation_pattern' && activeWorkflow !== 'free_pattern' && activeWorkflow !== 'measurements' && (
                 <TouchableOpacity
                     style={styles.tabletClientTriggerBar}
                     onPress={() => setIsClientDrawerOpen(true)}
@@ -220,7 +220,7 @@ export const PatternStudioLeftSidebar: React.FC<PatternStudioLeftSidebarProps> =
             </Modal>
 
             {/* EN TABLETA HORIZONTAL Y ESCRITORIO: PANEL LATERAL FIJO O SUPERIOR EN VERTICAL */}
-            {((!isTabletPortrait && activeWorkflow !== 'direct_pattern' && activeWorkflow !== 'creation_pattern') || (activeWorkflow === 'free_pattern')) && (
+            {((!isTabletPortrait && activeWorkflow !== 'direct_pattern' && activeWorkflow !== 'creation_pattern' && activeWorkflow !== 'measurements') || (activeWorkflow === 'free_pattern')) && (
                 <View
                     style={[
                         styles.leftStudioColumn,

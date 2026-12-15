@@ -318,30 +318,7 @@ export function PatternModule({
                 onBackToHub={() => setActiveWorkflow('hub')}
             />
 
-            <ScrollView contentContainerStyle={[styles.scrollContent, activeWorkflow === 'free_pattern' && styles.scrollContentFree]}>
-                {/* Notificación Flotante Toast para Tableta (no empuja el contenido) */}
-                {statusMessage && (
-                    <View
-                        style={[
-                            styles.floatingToast,
-                            statusMessage.type === 'success' && styles.floatingToastSuccess,
-                            statusMessage.type === 'error' && styles.floatingToastError,
-                            statusMessage.type === 'info' && styles.floatingToastInfo,
-                        ]}
-                    >
-                        <Text style={styles.floatingToastIcon}>
-                            {statusMessage.type === 'success' ? '✓' : statusMessage.type === 'error' ? '⚠️' : 'ℹ️'}
-                        </Text>
-                        <Text style={styles.floatingToastText}>{statusMessage.text}</Text>
-                        <TouchableOpacity
-                            onPress={() => setStatusMessage(null)}
-                            style={styles.floatingToastClose}
-                        >
-                            <Text style={styles.floatingToastCloseText}>✕</Text>
-                        </TouchableOpacity>
-                    </View>
-                )}
-
+            <ScrollView contentContainerStyle={[styles.scrollContent, (activeWorkflow === 'free_pattern' || activeWorkflow === 'measurements') && styles.scrollContentFree]}>
                 {/* ============================================================================== */}
                 {/* 1. VISTA EDITORIAL: HUB PRINCIPAL (MÓDULO 02 · ALTA COSTURA - MODULARIZADO Paso 3.2) */}
                 {/* ============================================================================== */}
@@ -418,18 +395,22 @@ export function PatternModule({
                         executionHistory={executionHistory}
                         activeMeasurementsMm={activeMeasurementsMm}
                         templateRequirementsCheck={templateRequirementsCheck}
+                        onNavigateDirectPattern={() => {
+                            setSelectedCreation(null);
+                            setActiveWorkflow('direct_pattern');
+                        }}
                     />
                 )}
 
                 {/* MODAL COMPARTIDO DE GUÍA VISUAL Y FOTOGRÁFICA DE MEDIDAS (COMPARTIDO CON MANIQUÍ) */}
-    <AtelierMeasurementGuideModal
-        visible={Boolean(activeGuideModalCode)}
-        measureCode={activeGuideModalCode}
-        sessionValueMm={activeGuideModalCode ? activeMeasurementsMm[activeGuideModalCode] : null}
-        showMmEquivalencies={showMmEquivalencies}
-        onClose={handleCloseMeasureGuide}
-        onHighlightInMannequin={handleHighlightInMannequin}
-    />
+                <AtelierMeasurementGuideModal
+                    visible={Boolean(activeGuideModalCode)}
+                    measureCode={activeGuideModalCode}
+                    sessionValueMm={activeGuideModalCode ? activeMeasurementsMm[activeGuideModalCode] : null}
+                    showMmEquivalencies={showMmEquivalencies}
+                    onClose={handleCloseMeasureGuide}
+                    onHighlightInMannequin={handleHighlightInMannequin}
+                />
 
                 {/* ============================================================================== */}
                 {/* 3. FLUJO B, C Y D: ESTUDIO CAD Y MESA DE CORTE */}
@@ -446,130 +427,153 @@ export function PatternModule({
                         formatSessionDate={formatSessionDate}
                     />
                 )}
-                </ScrollView>
+            </ScrollView>
 
-        <PatternStudioModals
-            viewingDerivedSessionId={viewingDerivedSessionId}
-            setViewingDerivedSessionId={setViewingDerivedSessionId}
-            isMeasurementModalOpen={isMeasurementModalOpen}
-            setIsMeasurementModalOpen={setIsMeasurementModalOpen}
-            isAdjustmentsModalOpen={isAdjustmentsModalOpen}
-            setIsAdjustmentsModalOpen={setIsAdjustmentsModalOpen}
-            isCopilotModalOpen={isCopilotModalOpen}
-            setIsCopilotModalOpen={setIsCopilotModalOpen}
-            isProductionModalOpen={isProductionModalOpen}
-            setIsProductionModalOpen={setIsProductionModalOpen}
-            isApprovalConfirmOpen={isApprovalConfirmOpen}
-            setIsApprovalConfirmOpen={setIsApprovalConfirmOpen}
-            isComparisonModalOpen={isComparisonModalOpen}
-            setIsComparisonModalOpen={setIsComparisonModalOpen}
-            isReturnModalOpen={isReturnModalOpen}
-            setIsReturnModalOpen={setIsReturnModalOpen}
-            isAddAdjustmentModalOpen={isAddAdjustmentModalOpen}
-            setIsAddAdjustmentModalOpen={setIsAddAdjustmentModalOpen}
-            isRegenerateConfirmOpen={isRegenerateConfirmOpen}
-            setIsRegenerateConfirmOpen={setIsRegenerateConfirmOpen}
-            showEstimatedModal={showEstimatedModal}
-            setShowEstimatedModal={setShowEstimatedModal}
-            creationZoomTarget={creationZoomTarget}
-            setCreationZoomTarget={setCreationZoomTarget}
-            isCustomMeasurementsOpen={isCustomMeasurementsOpen}
-            setIsCustomMeasurementsOpen={setIsCustomMeasurementsOpen}
-            isLinkClientModalOpen={isLinkClientModalOpen}
-            setIsLinkClientModalOpen={setIsLinkClientModalOpen}
-            isLinkCreationModalOpen={isLinkCreationModalOpen}
-            setIsLinkCreationModalOpen={setIsLinkCreationModalOpen}
-            selectedClient={selectedClient}
-            setSelectedClient={setSelectedClient}
-            selectedSession={selectedSession}
-            setSelectedSession={setSelectedSession}
-            modalPreviousSession={modalPreviousSession}
-            setModalPreviousSession={setModalPreviousSession}
-            activeMeasurementsMm={activeMeasurementsMm}
-            sessions={sessions}
-            setSessions={setSessions}
-            clients={clients}
-            selectedCreation={selectedCreation}
-            setSelectedCreation={setSelectedCreation}
-            clientCreations={clientCreations}
-            setClientCreations={setClientCreations}
-            currentExecution={currentExecution}
-            setCurrentExecution={setCurrentExecution}
-            executionHistory={executionHistory}
-            setExecutionHistory={setExecutionHistory}
-            adjustmentsHistory={adjustmentsHistory}
-            setAdjustmentsHistory={setAdjustmentsHistory}
-            stagedAdjustments={stagedAdjustments}
-            garmentType={garmentType}
-            selectedTemplate={selectedTemplate}
-            selectedEaseProfile={selectedEaseProfile}
-            designParams={designParams}
-            setDesignParams={setDesignParams}
-            geometryResult={geometryResult}
-            validationResult={validationResult}
-            fittingNotes={fittingNotes}
-            setFittingNotes={setFittingNotes}
-            fittingStatus={fittingStatus}
-            setPatternStatus={setPatternStatus}
-            activeWorkflow={activeWorkflow}
-            setActiveWorkflow={setActiveWorkflow}
-            setActiveStudioTab={setActiveStudioTab}
-            setActiveCreationStage={setActiveCreationStage}
-            creationContextConfirmedRef={creationContextConfirmedRef}
-            comparisonResult={comparisonResult}
-            handleSelectExecution={handleSelectExecution}
-            handleApprovePatternConfirm={handleApprovePatternConfirm}
-            handleConfirmReturnToReview={handleConfirmReturnToReview}
-            handleAddAdjustment={handleAddAdjustment}
-            handleExecuteRegenerateWithAdjustments={handleExecuteRegenerateWithAdjustments}
-            handleGeneratePattern={handleGeneratePattern}
-            handleSelectAdjType={handleSelectAdjType}
-            setStatusMessage={setStatusMessage}
-            freeMeasurements={freeMeasurements}
-            setFreeMeasurements={setFreeMeasurements}
-            loadClientSessions={loadClientSessions}
-            activeInfoKind={activeInfoKind}
-            setActiveInfoKind={setActiveInfoKind}
-            activeInfoSheetData={activeInfoSheetData}
-            adjType={adjType}
-            adjLocation={adjLocation}
-            setAdjLocation={setAdjLocation}
-            selectedPieceIdForAdj={selectedPieceIdForAdj}
-            setSelectedPieceIdForAdj={setSelectedPieceIdForAdj}
-            adjValue={adjValue}
-            setAdjValue={setAdjValue}
-            adjUnit={adjUnit}
-            setAdjUnit={setAdjUnit}
-            adjDirection={adjDirection}
-            setAdjDirection={setAdjDirection}
-            adjMotive={adjMotive}
-            setAdjMotive={setAdjMotive}
-            adjObservation={adjObservation}
-            setAdjObservation={setAdjObservation}
-            adjError={adjError}
-            setAdjError={setAdjError}
-            returnReason={returnReason}
-            setReturnReason={setReturnReason}
-            returnObservation={returnObservation}
-            setReturnObservation={setReturnObservation}
-            showEstimatedDetailsReview={showEstimatedDetailsReview}
-            setShowEstimatedDetailsReview={setShowEstimatedDetailsReview}
-            setAllowEstimatedGeneration={setAllowEstimatedGeneration}
-            customMeasurementsDraft={customMeasurementsDraft}
-            setCustomMeasurementsDraft={setCustomMeasurementsDraft}
-            linkSearchQuery={linkSearchQuery}
-            setLinkSearchQuery={setLinkSearchQuery}
-            associatedClientId={associatedClientId}
-            setAssociatedClientId={setAssociatedClientId}
-            setAssociatedClientName={setAssociatedClientName}
-            associatedCreationId={associatedCreationId}
-            setAssociatedCreationId={setAssociatedCreationId}
-            setAssociatedCreationName={setAssociatedCreationName}
-            setSelectedReferenceDemographic={setSelectedReferenceDemographic}
-            setSelectedReferenceProfileCode={setSelectedReferenceProfileCode}
-            initialCreationId={initialCreationId}
-            templateMeasurementDiagnostic={templateMeasurementDiagnostic}
-        />
+            {/* Notificación Flotante Toast fija sobre el viewport (visible en cualquier scroll) */}
+            {statusMessage && (
+                <View
+                    style={[
+                        styles.floatingToast,
+                        statusMessage.type === 'success' && styles.floatingToastSuccess,
+                        statusMessage.type === 'error' && styles.floatingToastError,
+                        statusMessage.type === 'info' && styles.floatingToastInfo,
+                    ]}
+                >
+                    <Text style={styles.floatingToastIcon}>
+                        {statusMessage.type === 'success' ? '✓' : statusMessage.type === 'error' ? '⚠️' : 'ℹ️'}
+                    </Text>
+                    <Text style={styles.floatingToastText}>{statusMessage.text}</Text>
+                    <TouchableOpacity
+                        onPress={() => setStatusMessage(null)}
+                        style={styles.floatingToastClose}
+                    >
+                        <Text style={styles.floatingToastCloseText}>✕</Text>
+                    </TouchableOpacity>
+                </View>
+            )}
+
+            <PatternStudioModals
+                viewingDerivedSessionId={viewingDerivedSessionId}
+                setViewingDerivedSessionId={setViewingDerivedSessionId}
+                isMeasurementModalOpen={isMeasurementModalOpen}
+                setIsMeasurementModalOpen={setIsMeasurementModalOpen}
+                isAdjustmentsModalOpen={isAdjustmentsModalOpen}
+                setIsAdjustmentsModalOpen={setIsAdjustmentsModalOpen}
+                isCopilotModalOpen={isCopilotModalOpen}
+                setIsCopilotModalOpen={setIsCopilotModalOpen}
+                isProductionModalOpen={isProductionModalOpen}
+                setIsProductionModalOpen={setIsProductionModalOpen}
+                isApprovalConfirmOpen={isApprovalConfirmOpen}
+                setIsApprovalConfirmOpen={setIsApprovalConfirmOpen}
+                isComparisonModalOpen={isComparisonModalOpen}
+                setIsComparisonModalOpen={setIsComparisonModalOpen}
+                isReturnModalOpen={isReturnModalOpen}
+                setIsReturnModalOpen={setIsReturnModalOpen}
+                isAddAdjustmentModalOpen={isAddAdjustmentModalOpen}
+                setIsAddAdjustmentModalOpen={setIsAddAdjustmentModalOpen}
+                isRegenerateConfirmOpen={isRegenerateConfirmOpen}
+                setIsRegenerateConfirmOpen={setIsRegenerateConfirmOpen}
+                showEstimatedModal={showEstimatedModal}
+                setShowEstimatedModal={setShowEstimatedModal}
+                creationZoomTarget={creationZoomTarget}
+                setCreationZoomTarget={setCreationZoomTarget}
+                isCustomMeasurementsOpen={isCustomMeasurementsOpen}
+                setIsCustomMeasurementsOpen={setIsCustomMeasurementsOpen}
+                isLinkClientModalOpen={isLinkClientModalOpen}
+                setIsLinkClientModalOpen={setIsLinkClientModalOpen}
+                isLinkCreationModalOpen={isLinkCreationModalOpen}
+                setIsLinkCreationModalOpen={setIsLinkCreationModalOpen}
+                selectedClient={selectedClient}
+                setSelectedClient={setSelectedClient}
+                selectedSession={selectedSession}
+                setSelectedSession={setSelectedSession}
+                modalPreviousSession={modalPreviousSession}
+                setModalPreviousSession={setModalPreviousSession}
+                activeMeasurementsMm={activeMeasurementsMm}
+                sessions={sessions}
+                setSessions={setSessions}
+                clients={clients}
+                selectedCreation={selectedCreation}
+                setSelectedCreation={setSelectedCreation}
+                clientCreations={clientCreations}
+                setClientCreations={setClientCreations}
+                currentExecution={currentExecution}
+                setCurrentExecution={setCurrentExecution}
+                executionHistory={executionHistory}
+                setExecutionHistory={setExecutionHistory}
+                adjustmentsHistory={adjustmentsHistory}
+                setAdjustmentsHistory={setAdjustmentsHistory}
+                stagedAdjustments={stagedAdjustments}
+                garmentType={garmentType}
+                selectedTemplate={selectedTemplate}
+                selectedEaseProfile={selectedEaseProfile}
+                designParams={designParams}
+                setDesignParams={setDesignParams}
+                geometryResult={geometryResult}
+                validationResult={validationResult}
+                fittingNotes={fittingNotes}
+                setFittingNotes={setFittingNotes}
+                fittingStatus={fittingStatus}
+                setPatternStatus={setPatternStatus}
+                activeWorkflow={activeWorkflow}
+                setActiveWorkflow={setActiveWorkflow}
+                setActiveStudioTab={setActiveStudioTab}
+                setActiveCreationStage={setActiveCreationStage}
+                creationContextConfirmedRef={creationContextConfirmedRef}
+                comparisonResult={comparisonResult}
+                handleSelectExecution={handleSelectExecution}
+                handleApprovePatternConfirm={handleApprovePatternConfirm}
+                handleConfirmReturnToReview={handleConfirmReturnToReview}
+                handleAddAdjustment={handleAddAdjustment}
+                handleExecuteRegenerateWithAdjustments={handleExecuteRegenerateWithAdjustments}
+                handleGeneratePattern={handleGeneratePattern}
+                handleSelectAdjType={handleSelectAdjType}
+                setStatusMessage={setStatusMessage}
+                freeMeasurements={freeMeasurements}
+                setFreeMeasurements={setFreeMeasurements}
+                loadClientSessions={loadClientSessions}
+                activeInfoKind={activeInfoKind}
+                setActiveInfoKind={setActiveInfoKind}
+                activeInfoSheetData={activeInfoSheetData}
+                adjType={adjType}
+                adjLocation={adjLocation}
+                setAdjLocation={setAdjLocation}
+                selectedPieceIdForAdj={selectedPieceIdForAdj}
+                setSelectedPieceIdForAdj={setSelectedPieceIdForAdj}
+                adjValue={adjValue}
+                setAdjValue={setAdjValue}
+                adjUnit={adjUnit}
+                setAdjUnit={setAdjUnit}
+                adjDirection={adjDirection}
+                setAdjDirection={setAdjDirection}
+                adjMotive={adjMotive}
+                setAdjMotive={setAdjMotive}
+                adjObservation={adjObservation}
+                setAdjObservation={setAdjObservation}
+                adjError={adjError}
+                setAdjError={setAdjError}
+                returnReason={returnReason}
+                setReturnReason={setReturnReason}
+                returnObservation={returnObservation}
+                setReturnObservation={setReturnObservation}
+                showEstimatedDetailsReview={showEstimatedDetailsReview}
+                setShowEstimatedDetailsReview={setShowEstimatedDetailsReview}
+                setAllowEstimatedGeneration={setAllowEstimatedGeneration}
+                customMeasurementsDraft={customMeasurementsDraft}
+                setCustomMeasurementsDraft={setCustomMeasurementsDraft}
+                linkSearchQuery={linkSearchQuery}
+                setLinkSearchQuery={setLinkSearchQuery}
+                associatedClientId={associatedClientId}
+                setAssociatedClientId={setAssociatedClientId}
+                setAssociatedClientName={setAssociatedClientName}
+                associatedCreationId={associatedCreationId}
+                setAssociatedCreationId={setAssociatedCreationId}
+                setAssociatedCreationName={setAssociatedCreationName}
+                setSelectedReferenceDemographic={setSelectedReferenceDemographic}
+                setSelectedReferenceProfileCode={setSelectedReferenceProfileCode}
+                initialCreationId={initialCreationId}
+                templateMeasurementDiagnostic={templateMeasurementDiagnostic}
+            />
         </View>
     );
 }

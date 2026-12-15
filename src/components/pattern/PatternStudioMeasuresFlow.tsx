@@ -3,14 +3,19 @@
 // Archivo: src/components/pattern/PatternStudioMeasuresFlow.tsx
 // ==============================================================================
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    Modal,
+    Pressable,
     ScrollView,
     Text,
+    TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
+import { router } from 'expo-router';
 import { Client } from '../../types/client';
 import { Creation } from '../../types/creation';
 import { MeasurementSession } from '../../types/pattern/measurement';
@@ -92,6 +97,17 @@ export interface PatternStudioMeasuresFlowProps {
     executionHistory: PatternExecution[];
     activeMeasurementsMm: Record<string, number>;
     templateRequirementsCheck: any;
+    onNavigateDirectPattern?: () => void;
+}
+
+const TEST_CLIENT_NAME_REGEX = /^\s*\[(E2E|PILOTO|TEST)/i;
+
+function formatClientStatusEs(status?: string | null): string {
+    const clean = (status || 'active').trim().toLowerCase();
+    if (clean === 'active') return 'ACTIVA';
+    if (clean === 'inactive') return 'INACTIVA';
+    if (clean === 'archived') return 'ARCHIVADA';
+    return clean.toUpperCase();
 }
 
 export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps> = ({
@@ -128,21 +144,78 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
     executionHistory,
     activeMeasurementsMm,
     templateRequirementsCheck,
+    onNavigateDirectPattern,
 }) => {
+    const { width: windowWidth } = useWindowDimensions();
+    const [showTestClients, setShowTestClients] = useState<boolean>(false);
+    const [measureSearch, setMeasureSearch] = useState<string>('');
+    const [measureFilter, setMeasureFilter] = useState<'all' | 'registered' | 'missing'>('all');
+
+    const testClientsCount = useMemo(
+        () => clients.filter((c) => TEST_CLIENT_NAME_REGEX.test(c.full_name || '')).length,
+        [clients]
+    );
+
+    const visibleClients = useMemo(() => {
+        if (showTestClients) return clients;
+        return clients.filter(
+            (c) =>
+                !TEST_CLIENT_NAME_REGEX.test(c.full_name || '') ||
+                (selectedClient && c.id === selectedClient.id)
+        );
+    }, [clients, showTestClients, selectedClient]);
+
+    const isNarrowViewport = windowWidth < 920;
+    const cardColStyle = useMemo(() => {
+        if (windowWidth >= 1120) {
+            return { flexBasis: '32%' as const, maxWidth: '32.6%' as const, minWidth: 230, flexGrow: 0 };
+        }
+        if (windowWidth >= 680) {
+            return { flexBasis: '48.5%' as const, maxWidth: '49%' as const, minWidth: 210, flexGrow: 0 };
+        }
+        return { flexBasis: '100%' as const, maxWidth: '100%' as const, minWidth: 200, flexGrow: 1 };
+    }, [windowWidth]);
+
     return (
-<View style={styles.measurementsWorkflowContainer}>
+<View style={[styles.measurementsWorkflowContainer, { paddingHorizontal: windowWidth < 680 ? 8 : 16 }]}>
                         {/* 1. ÁREA SUPERIOR: CLIENTA/SESIONES (IZQ) Y MANIQUÍ ANATÓMICO (DER) */}
-                        <View style={styles.measurementsTopLayout}>
+                        <View style={[styles.measurementsTopLayout, isNarrowViewport && { flexDirection: 'column' }]}>
                             {/* COLUMNA IZQUIERDA: CLIENTA Y SESIONES */}
-                            <View style={styles.measurementsLeftCol}>
+                            <View
+                                style={[
+                                    styles.measurementsLeftCol,
+                                    isNarrowViewport && { maxWidth: '100%', width: '100%', minWidth: 0 },
+                                ]}
+                            >
                             {/* SECCIÓN A: Selector de Clientas */}
                             <AtelierClientSelector
-                                clients={clients}
+                                clients={visibleClients}
                                 selectedClient={selectedClient}
                                 onSelectClient={(c) => setSelectedClient(c)}
                                 loading={loadingClients}
                                 showSelectedSummary={false}
                             />
+                            {testClientsCount > 0 && (
+                                <TouchableOpacity
+                                    style={{
+                                        alignSelf: 'flex-start',
+                                        paddingHorizontal: 10,
+                                        paddingVertical: 5,
+                                        borderRadius: 6,
+                                        backgroundColor: '#FAF7F2',
+                                        borderWidth: 1,
+                                        borderColor: '#E5DCCB',
+                                    }}
+                                    onPress={() => setShowTestClients((prev) => !prev)}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={{ fontSize: 11, color: '#6E6359', fontWeight: '600' }}>
+                                        {showTestClients
+                                            ? `Ocultar registros técnicos de prueba (${testClientsCount})`
+                                            : `Mostrar registros de prueba (${testClientsCount})`}
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
 
                             {/* SECCIÓN B: Resumen de la Clienta Seleccionada (UNA SOLA VEZ) */}
                             {selectedClient && (
@@ -158,7 +231,7 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                             <Text style={styles.clientSingleSummaryName}>{selectedClient.full_name.toUpperCase()}</Text>
                                             <View style={styles.clientSingleStatusBadge}>
                                                 <Text style={styles.clientSingleStatusText}>
-                                                    {selectedClient.status ? selectedClient.status.toUpperCase() : 'ACTIVA'}
+                                                    {formatClientStatusEs(selectedClient.status)}
                                                 </Text>
                                             </View>
                                         </View>
@@ -237,6 +310,73 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                         >
                                             <Text style={[styles.clientSingleActionBtnText, styles.clientSingleActionBtnPrimaryText]}>
                                                 + Nueva sesión
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+
+                                    {/* Accesos directos conectados al ecosistema */}
+                                    <View
+                                        style={{
+                                            flexDirection: 'row',
+                                            flexWrap: 'wrap',
+                                            gap: 6,
+                                            marginTop: 10,
+                                            paddingTop: 10,
+                                            borderTopWidth: 1,
+                                            borderTopColor: '#EFECE6',
+                                        }}
+                                    >
+                                        {onNavigateDirectPattern && (
+                                            <TouchableOpacity
+                                                style={{
+                                                    backgroundColor: '#C5A880',
+                                                    paddingHorizontal: 10,
+                                                    paddingVertical: 6,
+                                                    borderRadius: 5,
+                                                }}
+                                                onPress={onNavigateDirectPattern}
+                                                activeOpacity={0.85}
+                                            >
+                                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#171411' }}>
+                                                    Trazar en Patronaje Directo →
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+                                        <TouchableOpacity
+                                            style={{
+                                                backgroundColor: '#FAF7F2',
+                                                borderWidth: 1,
+                                                borderColor: '#DFD4C3',
+                                                paddingHorizontal: 10,
+                                                paddingVertical: 6,
+                                                borderRadius: 5,
+                                            }}
+                                            onPress={() => router.push('/mannequin-preview')}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={{ fontSize: 11, fontWeight: '600', color: '#171411' }}>
+                                                Maniquí 3D
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={{
+                                                backgroundColor: '#FAF7F2',
+                                                borderWidth: 1,
+                                                borderColor: '#DFD4C3',
+                                                paddingHorizontal: 10,
+                                                paddingVertical: 6,
+                                                borderRadius: 5,
+                                            }}
+                                            onPress={() =>
+                                                router.push({
+                                                    pathname: '/(designer)/clients',
+                                                    params: { client_id: selectedClient.id },
+                                                })
+                                            }
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={{ fontSize: 11, fontWeight: '600', color: '#171411' }}>
+                                                Ficha Clienta (M01)
                                             </Text>
                                         </TouchableOpacity>
                                     </View>
@@ -357,7 +497,12 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                         </View>
 
                         {/* COLUMNA DERECHA: MANIQUÍ ANATÓMICO MAESTRO */}
-                        <View style={styles.measurementsRightCol}>
+                        <View
+                            style={[
+                                styles.measurementsRightCol,
+                                isNarrowViewport ? { width: '100%', minWidth: 0 } : { minWidth: 420 },
+                            ]}
+                        >
                             {/* 2. MANIQUÍ ANATÓMICO MAESTRO DE ALTA COSTURA */}
                             <AtelierGrandAnatomicalMannequin
                                 clientName={selectedClient?.full_name}
@@ -424,98 +569,145 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                                     <Text style={styles.exportMenuBtnText}>✦ Exportar ⌄</Text>
                                                 </TouchableOpacity>
 
-                                                {isExportMenuOpen && (
-                                                    <>
-                                                        <TouchableOpacity
-                                                            style={styles.exportMenuBackdrop}
-                                                            onPress={() => setIsExportMenuOpen(false)}
-                                                            activeOpacity={1}
-                                                            accessibilityLabel="Cerrar menú de exportación"
-                                                        />
-                                                        <View style={styles.exportDropdownMenu}>
-                                                        <TouchableOpacity
-                                                            style={styles.exportDropdownItem}
-                                                            onPress={() => {
-                                                                setIsExportMenuOpen(false);
-                                                                printAnatomicalDossier({
-                                                                    clientName: selectedClient?.full_name,
-                                                                    session: selectedSession,
-                                                                    measurementsMm: activeMeasurementsMm,
-                                                                    viewMode: mannequinViewMode,
-                                                                    perspective: mannequinPerspective,
-                                                                    demographic: 'woman',
-                                                                });
+                                                <Modal
+                                                    visible={isExportMenuOpen}
+                                                    transparent
+                                                    animationType="fade"
+                                                    onRequestClose={() => setIsExportMenuOpen(false)}
+                                                >
+                                                    <Pressable
+                                                        style={{
+                                                            flex: 1,
+                                                            backgroundColor: 'rgba(23, 20, 17, 0.55)',
+                                                            justifyContent: 'center',
+                                                            alignItems: 'center',
+                                                            padding: 16,
+                                                        }}
+                                                        onPress={() => setIsExportMenuOpen(false)}
+                                                    >
+                                                        <Pressable
+                                                            style={{
+                                                                width: '92%',
+                                                                maxWidth: 420,
+                                                                backgroundColor: '#FFFFFF',
+                                                                borderRadius: 12,
+                                                                borderWidth: 1,
+                                                                borderColor: '#DFD4C3',
+                                                                padding: 16,
+                                                                gap: 8,
                                                             }}
+                                                            onPress={(e) => e.stopPropagation?.()}
                                                         >
-                                                            <Text style={styles.exportItemIcon}>📄</Text>
-                                                            <View style={{ flex: 1 }}>
-                                                                <Text style={styles.exportItemTitle}>Ficha Anatómica (PDF)</Text>
-                                                                <Text style={styles.exportItemSub}>Dossier A4 completo con cotas y tablas</Text>
+                                                            <View
+                                                                style={{
+                                                                    flexDirection: 'row',
+                                                                    alignItems: 'center',
+                                                                    justifyContent: 'space-between',
+                                                                    paddingBottom: 8,
+                                                                    borderBottomWidth: 1,
+                                                                    borderBottomColor: '#EFECE6',
+                                                                }}
+                                                            >
+                                                                <View>
+                                                                    <Text style={{ fontSize: 10, fontWeight: '700', letterSpacing: 1, color: '#A78350' }}>
+                                                                        DOCUMENTACIÓN & TRAZABILIDAD
+                                                                    </Text>
+                                                                    <Text style={{ fontSize: 15, fontWeight: '700', color: '#171411', fontFamily: 'serif' }}>
+                                                                        Exportar Expediente Anatómico
+                                                                    </Text>
+                                                                </View>
+                                                                <TouchableOpacity
+                                                                    onPress={() => setIsExportMenuOpen(false)}
+                                                                    style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+                                                                    accessibilityLabel="Cerrar modal de exportación"
+                                                                >
+                                                                    <Text style={{ fontSize: 16, color: '#6E6359', fontWeight: '700' }}>✕</Text>
+                                                                </TouchableOpacity>
                                                             </View>
-                                                        </TouchableOpacity>
 
-                                                        <TouchableOpacity
-                                                            style={styles.exportDropdownItem}
-                                                            onPress={() => {
-                                                                setIsExportMenuOpen(false);
-                                                                const svg = generateStandaloneMannequinSvg({
-                                                                    clientName: selectedClient?.full_name,
-                                                                    session: selectedSession,
-                                                                    measurementsMm: activeMeasurementsMm,
-                                                                    viewMode: mannequinViewMode,
-                                                                    perspective: mannequinPerspective,
-                                                                    demographic: 'woman',
-                                                                });
-                                                                const filename = `Maniqui_${selectedClient?.full_name || 'Clienta'}_v${selectedSession?.version_number || 1}_${mannequinViewMode}_${mannequinPerspective}.svg`.replace(/\s+/g, '_');
-                                                                downloadFileInBrowser(svg, filename, 'image/svg+xml');
-                                                            }}
-                                                        >
-                                                            <Text style={styles.exportItemIcon}>📐</Text>
-                                                            <View style={{ flex: 1 }}>
-                                                                <Text style={styles.exportItemTitle}>Maniquí Anotado (SVG)</Text>
-                                                                <Text style={styles.exportItemSub}>Gráfico vectorial 1:1 de la vista activa</Text>
-                                                            </View>
-                                                        </TouchableOpacity>
+                                                            <TouchableOpacity
+                                                                style={styles.exportDropdownItem}
+                                                                onPress={() => {
+                                                                    setIsExportMenuOpen(false);
+                                                                    printAnatomicalDossier({
+                                                                        clientName: selectedClient?.full_name,
+                                                                        session: selectedSession,
+                                                                        measurementsMm: activeMeasurementsMm,
+                                                                        viewMode: mannequinViewMode,
+                                                                        perspective: mannequinPerspective,
+                                                                        demographic: 'woman',
+                                                                    });
+                                                                }}
+                                                            >
+                                                                <Text style={styles.exportItemIcon}>📄</Text>
+                                                                <View style={{ flex: 1 }}>
+                                                                    <Text style={styles.exportItemTitle}>Ficha Anatómica (PDF)</Text>
+                                                                    <Text style={styles.exportItemSub}>Dossier A4 completo con cotas y tablas</Text>
+                                                                </View>
+                                                            </TouchableOpacity>
 
-                                                        <TouchableOpacity
-                                                            style={styles.exportDropdownItem}
-                                                            onPress={() => {
-                                                                setIsExportMenuOpen(false);
-                                                                const csv = generateMeasurementsCsv({
-                                                                    clientName: selectedClient?.full_name,
-                                                                    session: selectedSession,
-                                                                    measurementsMm: activeMeasurementsMm,
-                                                                    viewMode: mannequinViewMode,
-                                                                    perspective: mannequinPerspective,
-                                                                });
-                                                                const filename = `Medidas_${selectedClient?.full_name || 'Clienta'}_v${selectedSession?.version_number || 1}.csv`.replace(/\s+/g, '_');
-                                                                downloadFileInBrowser(csv, filename, 'text/csv');
-                                                            }}
-                                                        >
-                                                            <Text style={styles.exportItemIcon}>📊</Text>
-                                                            <View style={{ flex: 1 }}>
-                                                                <Text style={styles.exportItemTitle}>Listado de Medidas (CSV)</Text>
-                                                                <Text style={styles.exportItemSub}>Valores y estado sin ceros ficticios</Text>
-                                                            </View>
-                                                        </TouchableOpacity>
+                                                            <TouchableOpacity
+                                                                style={styles.exportDropdownItem}
+                                                                onPress={() => {
+                                                                    setIsExportMenuOpen(false);
+                                                                    const svg = generateStandaloneMannequinSvg({
+                                                                        clientName: selectedClient?.full_name,
+                                                                        session: selectedSession,
+                                                                        measurementsMm: activeMeasurementsMm,
+                                                                        viewMode: mannequinViewMode,
+                                                                        perspective: mannequinPerspective,
+                                                                        demographic: 'woman',
+                                                                    });
+                                                                    const filename = `Maniqui_${selectedClient?.full_name || 'Clienta'}_v${selectedSession?.version_number || 1}_${mannequinViewMode}_${mannequinPerspective}.svg`.replace(/\s+/g, '_');
+                                                                    downloadFileInBrowser(svg, filename, 'image/svg+xml');
+                                                                }}
+                                                            >
+                                                                <Text style={styles.exportItemIcon}>📐</Text>
+                                                                <View style={{ flex: 1 }}>
+                                                                    <Text style={styles.exportItemTitle}>Maniquí Anotado (SVG)</Text>
+                                                                    <Text style={styles.exportItemSub}>Gráfico vectorial 1:1 de la vista activa</Text>
+                                                                </View>
+                                                            </TouchableOpacity>
 
-                                                        <TouchableOpacity
-                                                            style={styles.exportDropdownItem}
-                                                            onPress={() => {
-                                                                setIsExportMenuOpen(false);
-                                                                const csv = exportCoverageMatrixCsv();
-                                                                downloadFileInBrowser(csv, 'Matriz_Cobertura_Catalogo_Antropometrico.csv', 'text/csv');
-                                                            }}
-                                                        >
-                                                            <Text style={styles.exportItemIcon}>🗺️</Text>
-                                                            <View style={{ flex: 1 }}>
-                                                                <Text style={styles.exportItemTitle}>Matriz de Cobertura (CSV)</Text>
-                                                                <Text style={styles.exportItemSub}>Diagnóstico exhaustivo de todas las medidas</Text>
-                                                            </View>
-                                                        </TouchableOpacity>
-                                                    </View>
-                                                </>
-                                            )}
+                                                            <TouchableOpacity
+                                                                style={styles.exportDropdownItem}
+                                                                onPress={() => {
+                                                                    setIsExportMenuOpen(false);
+                                                                    const csv = generateMeasurementsCsv({
+                                                                        clientName: selectedClient?.full_name,
+                                                                        session: selectedSession,
+                                                                        measurementsMm: activeMeasurementsMm,
+                                                                        viewMode: mannequinViewMode,
+                                                                        perspective: mannequinPerspective,
+                                                                    });
+                                                                    const filename = `Medidas_${selectedClient?.full_name || 'Clienta'}_v${selectedSession?.version_number || 1}.csv`.replace(/\s+/g, '_');
+                                                                    downloadFileInBrowser(csv, filename, 'text/csv');
+                                                                }}
+                                                            >
+                                                                <Text style={styles.exportItemIcon}>📊</Text>
+                                                                <View style={{ flex: 1 }}>
+                                                                    <Text style={styles.exportItemTitle}>Listado de Medidas (CSV)</Text>
+                                                                    <Text style={styles.exportItemSub}>Valores y estado sin ceros ficticios</Text>
+                                                                </View>
+                                                            </TouchableOpacity>
+
+                                                            <TouchableOpacity
+                                                                style={styles.exportDropdownItem}
+                                                                onPress={() => {
+                                                                    setIsExportMenuOpen(false);
+                                                                    const csv = exportCoverageMatrixCsv();
+                                                                    downloadFileInBrowser(csv, 'Matriz_Cobertura_Catalogo_Antropometrico.csv', 'text/csv');
+                                                                }}
+                                                            >
+                                                                <Text style={styles.exportItemIcon}>🗺️</Text>
+                                                                <View style={{ flex: 1 }}>
+                                                                    <Text style={styles.exportItemTitle}>Matriz de Cobertura (CSV)</Text>
+                                                                    <Text style={styles.exportItemSub}>Diagnóstico exhaustivo de todas las medidas</Text>
+                                                                </View>
+                                                            </TouchableOpacity>
+                                                        </Pressable>
+                                                    </Pressable>
+                                                </Modal>
                                             </View>
 
                                             <TouchableOpacity
@@ -731,13 +923,104 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                         </View>
                                     </View>
 
+                                    {/* Barra de búsqueda y filtros rápidos de cotas */}
+                                    <View
+                                        style={{
+                                            flexDirection: 'row',
+                                            flexWrap: 'wrap',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            gap: 10,
+                                            marginTop: 12,
+                                            marginBottom: 4,
+                                        }}
+                                    >
+                                        <TextInput
+                                            style={{
+                                                flex: 1,
+                                                minWidth: 210,
+                                                backgroundColor: '#FAF8F4',
+                                                borderWidth: 1,
+                                                borderColor: '#E5DCCB',
+                                                borderRadius: 6,
+                                                paddingHorizontal: 12,
+                                                paddingVertical: 7,
+                                                fontSize: 12,
+                                                color: '#171411',
+                                            }}
+                                            placeholder="Buscar medida (ej: busto, cintura, hombro, tiro...)"
+                                            placeholderTextColor="#8A7E72"
+                                            value={measureSearch}
+                                            onChangeText={setMeasureSearch}
+                                        />
+                                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                                            {(
+                                                [
+                                                    { id: 'all', label: 'Todas' },
+                                                    { id: 'registered', label: 'Registradas' },
+                                                    { id: 'missing', label: 'Sin registrar' },
+                                                ] as const
+                                            ).map((chip) => {
+                                                const active = measureFilter === chip.id;
+                                                return (
+                                                    <TouchableOpacity
+                                                        key={chip.id}
+                                                        style={{
+                                                            paddingHorizontal: 11,
+                                                            paddingVertical: 6,
+                                                            borderRadius: 16,
+                                                            backgroundColor: active ? '#171411' : '#FAF7F2',
+                                                            borderWidth: 1,
+                                                            borderColor: active ? '#171411' : '#E5DCCB',
+                                                        }}
+                                                        onPress={() => setMeasureFilter(chip.id)}
+                                                    >
+                                                        <Text
+                                                            style={{
+                                                                fontSize: 11,
+                                                                fontWeight: '700',
+                                                                color: active ? '#FAF8F4' : '#6E6359',
+                                                            }}
+                                                        >
+                                                            {chip.label}
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                );
+                                            })}
+                                        </View>
+                                    </View>
+
                                     {/* 4.C Secciones Desplegables con Jerarquía Editorial y Separación por Grupos */}
                                     <View style={styles.measureAccordionsContainer}>
                                         {MEASURE_CATEGORIES_DEFINITION.map((cat, idx) => {
                                             const prevCat = idx > 0 ? MEASURE_CATEGORIES_DEFINITION[idx - 1] : null;
                                             const isNewSection = !prevCat || prevCat.groupSection !== cat.groupSection;
-                                            const isExpanded = expandedMeasureCategories[cat.id] ?? false;
                                             const isWorkshop = cat.groupSection === 'Parámetros de taller';
+                                            const cleanSearch = measureSearch.trim().toLowerCase();
+
+                                            const filteredCodes = cat.codes.filter((code) => {
+                                                const workshopDef = WORKSHOP_PARAMETER_DEFINITIONS[code];
+                                                const def = MEASUREMENT_MAP[code] || workshopDef;
+                                                const name = (def?.name || code).toLowerCase();
+                                                if (cleanSearch && !name.includes(cleanSearch) && !code.toLowerCase().includes(cleanSearch)) {
+                                                    return false;
+                                                }
+                                                const rawVal = activeMeasurementsMm[code];
+                                                const valMm = rawVal ?? (workshopDef ? workshopDef.defaultValMm : undefined);
+                                                const hasVal = typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0;
+                                                if (measureFilter === 'registered' && !hasVal) return false;
+                                                if (measureFilter === 'missing' && hasVal) return false;
+                                                return true;
+                                            });
+
+                                            if ((cleanSearch || measureFilter !== 'all') && filteredCodes.length === 0) {
+                                                return null;
+                                            }
+
+                                            const isExpanded =
+                                                Boolean(cleanSearch) ||
+                                                measureFilter !== 'all' ||
+                                                (expandedMeasureCategories[cat.id] ?? false);
                                             const registeredCount = cat.codes.filter(c => {
                                                 const val = activeMeasurementsMm[c];
                                                 return (typeof val === 'number' && Number.isFinite(val) && val > 0) || (isWorkshop && WORKSHOP_PARAMETER_DEFINITIONS[c] !== undefined);
@@ -774,7 +1057,7 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
 
                                                         {isExpanded && (
                                                             <View style={styles.measureAccordionBody}>
-                                                                {cat.codes.map((code) => {
+                                                                {filteredCodes.map((code) => {
                                                                     const workshopDef = WORKSHOP_PARAMETER_DEFINITIONS[code];
                                                                     const def = MEASUREMENT_MAP[code] || workshopDef;
                                                                     const rawVal = activeMeasurementsMm[code];
@@ -790,6 +1073,7 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                                                             key={code}
                                                                             style={[
                                                                                 styles.measureCardCell,
+                                                                                cardColStyle,
                                                                                 !hasVal && styles.measureCardCellEmpty,
                                                                                 isSelected && styles.measureCardCellSelected,
                                                                             ]}
@@ -809,9 +1093,11 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                                                         >
                                                                             <View style={{ flex: 1, paddingRight: 8 }}>
                                                                                 <Text style={styles.measureCardName}>{name}</Text>
-                                                                                <Text style={styles.measureCardCode}>
-                                                                                    {code}{workshopDef && rawVal === undefined ? ' · taller base' : ''}
-                                                                                </Text>
+                                                                                {workshopDef && rawVal === undefined && (
+                                                                                    <Text style={styles.measureCardCode}>
+                                                                                        Base de taller
+                                                                                    </Text>
+                                                                                )}
                                                                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
                                                                                     <View style={styles.measureCardCellAction}>
                                                                                         <IconInfoGuide size={10} color="#A78350" />

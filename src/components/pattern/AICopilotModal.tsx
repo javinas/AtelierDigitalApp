@@ -9,6 +9,7 @@
 import React, { useState } from 'react';
 import {
     ActivityIndicator,
+    Image,
     Modal,
     ScrollView,
     StyleSheet,
@@ -17,7 +18,12 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { AICopilotService, AIPatternSuggestion } from '../../services/aiCopilotService';
+import * as ImagePicker from 'expo-image-picker';
+import {
+    AICopilotService,
+    AIPatternSuggestion,
+    formatCopilotParameterEs,
+} from '../../services/aiCopilotService';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { GarmentDesignParameters } from '../../types/pattern/ease';
@@ -28,6 +34,8 @@ interface AICopilotModalProps {
     garmentType: GarmentType;
     currentParams: GarmentDesignParameters;
     engineWarnings: string[];
+    isFromHub?: boolean;
+    onNavigateToStudio?: (workflow: 'direct_pattern' | 'creation_pattern' | 'free_pattern') => void;
     onClose: () => void;
     onApplyParameters: (params: Partial<GarmentDesignParameters>) => void;
 }
@@ -37,31 +45,131 @@ export function AICopilotModal({
     garmentType,
     currentParams,
     engineWarnings,
+    isFromHub = false,
+    onNavigateToStudio,
     onClose,
     onApplyParameters,
 }: AICopilotModalProps) {
     const [prompt, setPrompt] = useState<string>('');
     const [loading, setLoading] = useState<boolean>(false);
     const [suggestion, setSuggestion] = useState<AIPatternSuggestion | null>(null);
+    const [referenceImageUri, setReferenceImageUri] = useState<string | null>(null);
+    const [referenceImageBase64, setReferenceImageBase64] = useState<string | null>(null);
+    const [referenceImageMimeType, setReferenceImageMimeType] = useState<string | null>(null);
+    const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+    const [generatingFigurin, setGeneratingFigurin] = useState<boolean>(false);
+    const [figurinImageUrl, setFigurinImageUrl] = useState<string | null>(null);
+    const [figurinNotice, setFigurinNotice] = useState<string | null>(null);
 
     const copilotStatus = AICopilotService.getStatus();
     const explainedWarnings = AICopilotService.explainEngineWarnings(engineWarnings);
 
-    const handleConsult = async () => {
-        if (!prompt.trim()) return;
-        setLoading(true);
+    const handlePickReferencePhoto = async () => {
+        setPhotoNotice(null);
         try {
-            const res = await AICopilotService.interpretGarmentPrompt(prompt, garmentType);
-            setSuggestion(res);
+            const result = await ImagePicker.launchImageLibraryAsync({
+                mediaTypes: ['images'],
+                allowsEditing: false,
+                base64: true,
+                quality: 0.65,
+            });
+            if (!result.canceled && result.assets && result.assets.length > 0) {
+                const asset = result.assets[0];
+                let cleanBase64 = asset.base64 || null;
+                let detectedMime = asset.mimeType || 'image/jpeg';
+
+                if (!cleanBase64 && asset.uri?.startsWith('data:')) {
+                    const match = asset.uri.match(/^data:([^;]+);base64,(.+)$/i);
+                    if (match) {
+                        detectedMime = match[1];
+                        cleanBase64 = match[2];
+                    }
+                } else if (cleanBase64?.startsWith('data:')) {
+                    const match = cleanBase64.match(/^data:([^;]+);base64,(.+)$/i);
+                    if (match) {
+                        detectedMime = match[1];
+                        cleanBase64 = match[2];
+                    }
+                }
+
+                setReferenceImageUri(asset.uri);
+                setReferenceImageBase64(cleanBase64);
+                setReferenceImageMimeType(detectedMime);
+                setFigurinImageUrl(null);
+                setPhotoNotice(
+                    'Foto cargada. Presiona "Interpretar Descripción / Analizar Foto" para que la diseñadora IA analice la prenda.'
+                );
+            }
+        } catch {
+            setPhotoNotice(
+                'No fue posible abrir el selector de imágenes en este dispositivo.'
+            );
+        }
+    };
+
+    const handleConsult = async () => {
+        if (!prompt.trim() && !referenceImageBase64) return;
+        setLoading(true);
+        setPhotoNotice(null);
+        setFigurinNotice(null);
+        setFigurinImageUrl(null);
+        try {
+            const res = await AICopilotService.analyzeWithAI({
+                prompt,
+                imageBase64: referenceImageBase64,
+                imageMimeType: referenceImageMimeType,
+                garmentType,
+            });
+            if (res.interpretedDescription) {
+                setPrompt(res.interpretedDescription);
+            }
+            if (res.suggestion) {
+                setSuggestion(res.suggestion);
+            }
+            if (res.notice) {
+                setPhotoNotice(res.notice);
+            }
         } finally {
             setLoading(false);
         }
     };
 
-    const handleApply = () => {
+    const handleGenerateFigurin = async () => {
+        if (!suggestion) return;
+        setGeneratingFigurin(true);
+        setFigurinNotice(null);
+        try {
+            const parametersSummaryEs = Object.entries(suggestion.suggestedParameters)
+                .map(([k, v]) => {
+                    const formatted = formatCopilotParameterEs(k, v);
+                    return `${formatted.label}: ${formatted.valueLabel}`;
+                })
+                .join(', ');
+
+            const res = await AICopilotService.generateFigurinImage({
+                prompt: prompt.trim() || suggestion.rationaleSpanish,
+                parametersSummaryEs,
+            });
+
+            if (res.imageDataUrl) {
+                setFigurinImageUrl(res.imageDataUrl);
+            } else {
+                setFigurinNotice(
+                    res.error || 'No fue posible generar el figurín editorial en este momento.'
+                );
+            }
+        } finally {
+            setGeneratingFigurin(false);
+        }
+    };
+
+    const handleApply = (targetWorkflow?: 'direct_pattern' | 'creation_pattern' | 'free_pattern') => {
         if (suggestion) {
             onApplyParameters(suggestion.suggestedParameters);
             onClose();
+            if (targetWorkflow && onNavigateToStudio) {
+                onNavigateToStudio(targetWorkflow);
+            }
         }
     };
 
@@ -103,6 +211,59 @@ export function AICopilotModal({
                             </View>
                         )}
 
+                        {/* Referencia Visual (Foto de Prenda o Modelo — Opcional) */}
+                        <View style={styles.photoBox}>
+                            <View style={styles.photoHeaderRow}>
+                                <View style={{ flex: 1, minWidth: 180 }}>
+                                    <Text style={styles.sectionHeader}>
+                                        Referencia Visual (Foto de Prenda o Modelo — Opcional)
+                                    </Text>
+                                    <Text style={styles.photoSubtext}>
+                                        Adjunta una fotografía para tenerla a la vista mientras describes la prenda.
+                                    </Text>
+                                </View>
+                                <View style={styles.photoActionsRow}>
+                                    <TouchableOpacity
+                                        style={styles.photoUploadBtn}
+                                        onPress={handlePickReferencePhoto}
+                                    >
+                                        <Text style={styles.photoUploadBtnText}>
+                                            {referenceImageUri ? 'Cambiar Foto' : 'Cargar Foto de Referencia'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                    {referenceImageUri && (
+                                        <TouchableOpacity
+                                            style={styles.photoRemoveBtn}
+                                            onPress={() => {
+                                                setReferenceImageUri(null);
+                                                setReferenceImageBase64(null);
+                                                setReferenceImageMimeType(null);
+                                                setPhotoNotice(null);
+                                            }}
+                                        >
+                                            <Text style={styles.photoRemoveBtnText}>Quitar foto</Text>
+                                        </TouchableOpacity>
+                                    )}
+                                </View>
+                            </View>
+
+                            {referenceImageUri && (
+                                <View style={styles.photoPreviewWrap}>
+                                    <Image
+                                        source={{ uri: referenceImageUri }}
+                                        style={styles.photoPreview}
+                                        resizeMode="contain"
+                                    />
+                                </View>
+                            )}
+
+                            {photoNotice && (
+                                <View style={styles.inlineNoticeBox}>
+                                    <Text style={styles.inlineNoticeText}>{photoNotice}</Text>
+                                </View>
+                            )}
+                        </View>
+
                         {/* Consulta de diseño */}
                         <Text style={styles.sectionHeader}>Describir estilo deseado para sugerir parámetros:</Text>
                         <TextInput
@@ -118,10 +279,10 @@ export function AICopilotModal({
                         {/* Ideas rápidas */}
                         <View style={styles.quickPrompts}>
                             {[
-                                'Silueta Línea A con vuelo amplio',
-                                'Falda formato Midi (750 mm)',
-                                'Manga tres cuartos francesa',
-                                'Escote en V profundo',
+                                'Vestido evasé gala con escote barco y pinza francesa',
+                                'Silueta imperio midi con escote cuadrado y manga francesa',
+                                'Falda sirena midi con talle bajo',
+                                'Chaqueta sastre con manga larga y escote en V',
                             ].map((q) => (
                                 <TouchableOpacity
                                     key={q}
@@ -134,14 +295,21 @@ export function AICopilotModal({
                         </View>
 
                         <TouchableOpacity
-                            style={styles.consultBtn}
+                            style={[
+                                styles.consultBtn,
+                                (loading || (!prompt.trim() && !referenceImageBase64)) && { opacity: 0.55 },
+                            ]}
                             onPress={handleConsult}
-                            disabled={loading || !prompt.trim()}
+                            disabled={loading || (!prompt.trim() && !referenceImageBase64)}
                         >
                             {loading ? (
                                 <ActivityIndicator color="#FFFFFF" size="small" />
                             ) : (
-                                <Text style={styles.consultBtnText}>Interpretar Descripción</Text>
+                                <Text style={styles.consultBtnText}>
+                                    {referenceImageBase64
+                                        ? 'Interpretar Descripción / Analizar Foto'
+                                        : 'Interpretar Descripción'}
+                                </Text>
                             )}
                         </TouchableOpacity>
 
@@ -152,19 +320,111 @@ export function AICopilotModal({
                                 <Text style={styles.proposalRationale}>{suggestion.rationaleSpanish}</Text>
 
                                 <View style={styles.paramsTable}>
-                                    {Object.entries(suggestion.suggestedParameters).map(([k, v]) => (
-                                        <View key={k} style={styles.paramRow}>
-                                            <Text style={styles.paramKey}>{k}:</Text>
-                                            <Text style={styles.paramVal}>{String(v)}</Text>
-                                        </View>
-                                    ))}
+                                    {Object.entries(suggestion.suggestedParameters).map(([k, v]) => {
+                                        const formatted = formatCopilotParameterEs(k, v);
+                                        return (
+                                            <View key={k} style={styles.paramRow}>
+                                                <Text style={styles.paramKey}>{formatted.label}:</Text>
+                                                <Text style={styles.paramVal}>{formatted.valueLabel}</Text>
+                                            </View>
+                                        );
+                                    })}
                                 </View>
 
-                                <TouchableOpacity style={styles.applyBtn} onPress={handleApply}>
-                                    <Text style={styles.applyBtnText}>
-                                        Aprobar y Aplicar Parámetros al Motor
+                                {/* Ficha Visual de la Propuesta — Estilo By Katherine Carroll */}
+                                <View style={styles.visualCard}>
+                                    <Text style={styles.visualCardEyebrow}>
+                                        ✦ FICHA VISUAL DE LA PROPUESTA — ESTILO BY KATHERINE CARROLL
                                     </Text>
-                                </TouchableOpacity>
+                                    <View style={styles.visualBadgesRow}>
+                                        {Object.entries(suggestion.suggestedParameters).map(([k, v]) => {
+                                            const formatted = formatCopilotParameterEs(k, v);
+                                            return (
+                                                <View key={k} style={styles.visualBadge}>
+                                                    <Text style={styles.visualBadgeLabel}>{formatted.label}</Text>
+                                                    <Text style={styles.visualBadgeVal}>{formatted.valueLabel}</Text>
+                                                </View>
+                                            );
+                                        })}
+                                    </View>
+
+                                    <TouchableOpacity
+                                        style={[styles.figurinBtn, generatingFigurin && { opacity: 0.6 }]}
+                                        onPress={handleGenerateFigurin}
+                                        disabled={generatingFigurin}
+                                    >
+                                        {generatingFigurin ? (
+                                            <ActivityIndicator color={colors.atelierBlack} size="small" />
+                                        ) : (
+                                            <Text style={styles.figurinBtnText}>
+                                                ✦ Generar Figurín IA By Katherine Carroll
+                                            </Text>
+                                        )}
+                                    </TouchableOpacity>
+
+                                    {figurinImageUrl && (
+                                        <View style={styles.figurinPreviewWrap}>
+                                            <Image
+                                                source={{ uri: figurinImageUrl }}
+                                                style={styles.figurinImage}
+                                                resizeMode="contain"
+                                            />
+                                        </View>
+                                    )}
+
+                                    {figurinNotice && (
+                                        <View style={styles.inlineNoticeBox}>
+                                            <Text style={styles.inlineNoticeText}>{figurinNotice}</Text>
+                                        </View>
+                                    )}
+                                </View>
+
+                                {isFromHub && (
+                                    <View style={styles.hubNoticeBox}>
+                                        <Text style={styles.hubNoticeText}>
+                                            Estás consultando desde el Hub principal: al aprobar, estos parámetros
+                                            quedarán precargados en el motor CAD. Elige un flujo para trazar la
+                                            prenda o solo déjalos aplicados.
+                                        </Text>
+                                    </View>
+                                )}
+
+                                <View style={styles.applyActionsRow}>
+                                    <TouchableOpacity style={styles.applyBtn} onPress={() => handleApply()}>
+                                        <Text style={styles.applyBtnText}>
+                                            Aprobar y Aplicar Parámetros al Motor
+                                        </Text>
+                                    </TouchableOpacity>
+
+                                    {isFromHub && onNavigateToStudio && (
+                                        <>
+                                            <TouchableOpacity
+                                                style={styles.applyNavPrimaryBtn}
+                                                onPress={() => handleApply('direct_pattern')}
+                                            >
+                                                <Text style={styles.applyNavPrimaryBtnText}>
+                                                    Aplicar e Ir a Patronaje Directo →
+                                                </Text>
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={styles.applyNavSecondaryBtn}
+                                                onPress={() => handleApply('creation_pattern')}
+                                            >
+                                                <Text style={styles.applyNavSecondaryBtnText}>
+                                                    Ir a Creaciones
+                                                </Text>
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={styles.applyNavSecondaryBtn}
+                                                onPress={() => handleApply('free_pattern')}
+                                            >
+                                                <Text style={styles.applyNavSecondaryBtnText}>
+                                                    Patrón Libre
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </>
+                                    )}
+                                </View>
                             </View>
                         )}
                     </ScrollView>
@@ -341,27 +601,227 @@ const styles = StyleSheet.create({
     },
     paramRow: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         justifyContent: 'space-between',
+        gap: 6,
+        paddingVertical: 2,
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(197, 168, 128, 0.18)',
     },
     paramKey: {
-        fontSize: 11,
-        color: colors.textMuted,
-        fontFamily: 'monospace',
+        fontSize: 12,
+        color: colors.textPrimary,
+        fontWeight: '700',
     },
     paramVal: {
-        fontSize: 11,
-        color: colors.textPrimary,
+        fontSize: 12,
+        color: colors.accent,
         fontWeight: '600',
+    },
+    photoBox: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 6,
+        padding: 12,
+        marginBottom: 14,
+    },
+    photoHeaderRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 8,
+    },
+    photoSubtext: {
+        fontSize: 11,
+        color: colors.textSecondary,
+        marginTop: -4,
+    },
+    photoActionsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 6,
+        maxWidth: '100%',
+    },
+    photoUploadBtn: {
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: colors.accent,
+        borderRadius: 4,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+    },
+    photoUploadBtnText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: colors.textPrimary,
+    },
+    photoRemoveBtn: {
+        backgroundColor: '#FAF2F2',
+        borderWidth: 1,
+        borderColor: '#E8C5C5',
+        borderRadius: 4,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+    },
+    photoRemoveBtnText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#9E3B3B',
+    },
+    photoPreviewWrap: {
+        marginTop: 10,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: colors.border,
+        padding: 8,
+        alignItems: 'center',
+    },
+    photoPreview: {
+        width: '100%',
+        height: 170,
+        borderRadius: 4,
+    },
+    inlineNoticeBox: {
+        marginTop: 10,
+        backgroundColor: '#FFF9EC',
+        borderWidth: 1,
+        borderColor: '#E5CFA3',
+        borderRadius: 4,
+        padding: 9,
+    },
+    inlineNoticeText: {
+        fontSize: 11,
+        color: '#6E5329',
+        lineHeight: 16,
+    },
+    visualCard: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E5CFA3',
+        borderRadius: 6,
+        padding: 12,
+        marginBottom: 12,
+    },
+    visualCardEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.8,
+        color: colors.accent,
+        marginBottom: 8,
+    },
+    visualBadgesRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 6,
+        marginBottom: 10,
+    },
+    visualBadge: {
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 4,
+        paddingHorizontal: 8,
+        paddingVertical: 5,
+    },
+    visualBadgeLabel: {
+        fontSize: 9,
+        fontWeight: '700',
+        color: colors.textMuted,
+    },
+    visualBadgeVal: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: colors.textPrimary,
+        marginTop: 1,
+    },
+    figurinBtn: {
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: colors.atelierBlack,
+        borderRadius: 4,
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+        alignItems: 'center',
+    },
+    figurinBtnText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    figurinPreviewWrap: {
+        marginTop: 10,
+        backgroundColor: '#FAF8F4',
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 6,
+        padding: 10,
+        alignItems: 'center',
+    },
+    figurinImage: {
+        width: '100%',
+        height: 340,
+        borderRadius: 4,
+    },
+    hubNoticeBox: {
+        backgroundColor: '#F3F7F4',
+        borderWidth: 1,
+        borderColor: '#C4DBC9',
+        borderRadius: 4,
+        padding: 9,
+        marginBottom: 10,
+    },
+    hubNoticeText: {
+        fontSize: 11,
+        color: '#2F5237',
+        lineHeight: 16,
+    },
+    applyActionsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        maxWidth: '100%',
     },
     applyBtn: {
         backgroundColor: colors.accent,
         borderRadius: 4,
         paddingVertical: 10,
+        paddingHorizontal: 14,
         alignItems: 'center',
+        flexGrow: 1,
     },
     applyBtnText: {
         color: '#FFFFFF',
         fontSize: 12,
+        fontWeight: '600',
+    },
+    applyNavPrimaryBtn: {
+        backgroundColor: colors.atelierBlack,
+        borderRadius: 4,
+        paddingVertical: 10,
+        paddingHorizontal: 14,
+        alignItems: 'center',
+        flexGrow: 1,
+    },
+    applyNavPrimaryBtnText: {
+        color: '#FAF8F4',
+        fontSize: 12,
+        fontWeight: '600',
+    },
+    applyNavSecondaryBtn: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 4,
+        paddingVertical: 9,
+        paddingHorizontal: 12,
+        alignItems: 'center',
+    },
+    applyNavSecondaryBtnText: {
+        color: colors.textPrimary,
+        fontSize: 11,
         fontWeight: '600',
     },
 });

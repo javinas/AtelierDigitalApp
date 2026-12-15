@@ -381,7 +381,8 @@ container: {
     // Toast flotante no invasivo
     floatingToast: {
         position: 'absolute',
-        top: 16,
+        bottom: 24,
+        maxWidth: 460,
         right: 16,
         zIndex: 9999,
         backgroundColor: '#1E1C18',

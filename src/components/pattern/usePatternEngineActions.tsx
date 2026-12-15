@@ -295,6 +295,8 @@ export function usePatternEngineActions({ state, initialCreationId }: UsePattern
                             type: 'success',
                         });
                     } else {
+                        setPatternStatus('draft');
+                        setCurrentExecution(null);
                         setStatusMessage({
                             text: `No se pudo guardar el patrón: ${saveRes.error || 'error desconocido'}. Pulse de nuevo para reintentar.`,
                             type: 'error',

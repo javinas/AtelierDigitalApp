@@ -730,55 +730,62 @@ export const PatternStudioCadTab: React.FC<PatternStudioCadTabProps> = ({
                                 </View>
 
                                 {role !== 'client' && (
-                                    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                                        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                                            {patternStatus === 'generated' && (
+                                                <TouchableOpacity
+                                                    style={styles.fittingButtonCompact}
+                                                    onPress={handleSendToFitting}
+                                                    activeOpacity={0.85}
+                                                >
+                                                    <Text style={styles.fittingButtonCompactText}>
+                                                        👗 Enviar a Fitting
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )}
+                                            {(patternStatus === 'pending_fitting' || patternStatus === 'needs_revision') && (
+                                                <TouchableOpacity
+                                                    style={styles.adjustButtonCompact}
+                                                    onPress={() => setIsAdjustmentsModalOpen(true)}
+                                                    activeOpacity={0.85}
+                                                >
+                                                    <Text style={styles.adjustButtonCompactText}>
+                                                        ✂ Registrar Ajuste
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )}
+                                            {patternStatus !== 'approved_by_designer' && (
+                                                <TouchableOpacity
+                                                    style={[
+                                                        styles.approveButtonCompact,
+                                                        (validationChecklist.hasBlocked || patternStatus !== 'pending_fitting') &&
+                                                            styles.approveButtonDisabled,
+                                                    ]}
+                                                    onPress={handleApprovePattern}
+                                                    disabled={validationChecklist.hasBlocked}
+                                                    activeOpacity={0.85}
+                                                >
+                                                    <Text style={styles.approveButtonCompactText}>
+                                                        ✓ Aprobar Patrón
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )}
+                                            {patternStatus === 'approved_by_designer' && (
+                                                <TouchableOpacity
+                                                    style={styles.adjustButtonCompact}
+                                                    onPress={() => setIsAdjustmentsModalOpen(true)}
+                                                    activeOpacity={0.85}
+                                                >
+                                                    <Text style={styles.adjustButtonCompactText}>
+                                                        ✂ Nuevo Ajuste
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )}
+                                        </View>
                                         {patternStatus === 'generated' && (
-                                            <TouchableOpacity
-                                                style={styles.fittingButtonCompact}
-                                                onPress={handleSendToFitting}
-                                                activeOpacity={0.85}
-                                            >
-                                                <Text style={styles.fittingButtonCompactText}>
-                                                    👗 Enviar a Fitting
-                                                </Text>
-                                            </TouchableOpacity>
-                                        )}
-                                        {(patternStatus === 'pending_fitting' || patternStatus === 'needs_revision') && (
-                                            <TouchableOpacity
-                                                style={styles.adjustButtonCompact}
-                                                onPress={() => setIsAdjustmentsModalOpen(true)}
-                                                activeOpacity={0.85}
-                                            >
-                                                <Text style={styles.adjustButtonCompactText}>
-                                                    ✂ Registrar Ajuste
-                                                </Text>
-                                            </TouchableOpacity>
-                                        )}
-                                        {patternStatus !== 'approved_by_designer' && (
-                                            <TouchableOpacity
-                                                style={[
-                                                    styles.approveButtonCompact,
-                                                    (validationChecklist.hasBlocked || patternStatus !== 'pending_fitting') &&
-                                                        styles.approveButtonDisabled,
-                                                ]}
-                                                onPress={handleApprovePattern}
-                                                disabled={validationChecklist.hasBlocked || patternStatus !== 'pending_fitting'}
-                                                activeOpacity={0.85}
-                                            >
-                                                <Text style={styles.approveButtonCompactText}>
-                                                    ✓ Aprobar Patrón
-                                                </Text>
-                                            </TouchableOpacity>
-                                        )}
-                                        {patternStatus === 'approved_by_designer' && (
-                                            <TouchableOpacity
-                                                style={styles.adjustButtonCompact}
-                                                onPress={() => setIsAdjustmentsModalOpen(true)}
-                                                activeOpacity={0.85}
-                                            >
-                                                <Text style={styles.adjustButtonCompactText}>
-                                                    ✂ Nuevo Ajuste
-                                                </Text>
-                                            </TouchableOpacity>
+                                            <Text style={{ fontSize: 10, color: '#787166', fontWeight: '500' }}>
+                                                1º Enviar a Fitting → 2º Aprobar Patrón
+                                            </Text>
                                         )}
                                     </View>
                                 )}

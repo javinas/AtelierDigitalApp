@@ -82,11 +82,26 @@ interface AtelierGrandAnatomicalMannequinProps {
     maxStageHeight?: number;
 }
 
-const REAL_MANNEQUIN_IMAGES: Record<BodyDemographicType, any> = {
-    woman: require('../../../assets/mannequin_woman_real.jpg'),
-    man: require('../../../assets/mannequin_man_real.jpg'),
-    girl: require('../../../assets/mannequin_girl_real.jpg'),
-    boy: require('../../../assets/mannequin_boy_real.jpg'),
+const STOCKMAN_DEMOGRAPHIC_PERSPECTIVES: Record<
+    BodyDemographicType,
+    Record<AnatomicalPerspective, any>
+> = {
+    woman: {
+        front: require('../../../assets/mannequin_stockman_front.jpg'),
+        back: require('../../../assets/mannequin_stockman_back.jpg'),
+    },
+    man: {
+        front: require('../../../assets/mannequin_stockman_man_front.jpg'),
+        back: require('../../../assets/mannequin_stockman_man_back.jpg'),
+    },
+    girl: {
+        front: require('../../../assets/mannequin_stockman_girl_front.jpg'),
+        back: require('../../../assets/mannequin_stockman_girl_front.jpg'),
+    },
+    boy: {
+        front: require('../../../assets/mannequin_stockman_boy_front.jpg'),
+        back: require('../../../assets/mannequin_stockman_boy_front.jpg'),
+    },
 };
 
 export function AtelierGrandAnatomicalMannequin({
@@ -971,12 +986,29 @@ export function AtelierGrandAnatomicalMannequin({
                     ]}
                     pointerEvents="box-none"
                 >
-                    {/* CAPA B: FOTOGRAFÍA REAL DEL MANIQUÍ (SOLO EN MODO TORSO STOCKMAN) */}
-                    {mannequinViewMode === 'torso' && (
-                        <View style={styles.realMannequinContainer} pointerEvents="none">
+                    {/* CAPA B: FOTOGRAFÍA REAL DEL MANIQUÍ STOCKMAN (MUJER, HOMBRE, NIÑA, NIÑO · FRONTAL Y POSTERIOR) */}
+                    {(mannequinViewMode === 'torso' || mannequinViewMode === 'full_body') && (
+                        <View
+                            style={[
+                                styles.realMannequinContainer,
+                                mannequinViewMode === 'full_body' && { top: 24, height: 780 },
+                            ]}
+                            pointerEvents="none"
+                        >
                             <Image
-                                source={REAL_MANNEQUIN_IMAGES[demographic] || REAL_MANNEQUIN_IMAGES.woman}
-                                style={styles.realMannequinImage}
+                                source={
+                                    (
+                                        STOCKMAN_DEMOGRAPHIC_PERSPECTIVES[demographic] ||
+                                        STOCKMAN_DEMOGRAPHIC_PERSPECTIVES.woman
+                                    )[viewPerspective]
+                                }
+                                style={[
+                                    styles.realMannequinImage,
+                                    mannequinViewMode === 'full_body' && {
+                                        height: 780,
+                                        opacity: 0.96,
+                                    },
+                                ]}
                                 resizeMode="contain"
                             />
                             {/* Velo editorial sutil para asegurar contraste óptimo de cotas */}
@@ -1000,50 +1032,74 @@ export function AtelierGrandAnatomicalMannequin({
                                 <stop offset="0%" stopColor="rgba(16, 185, 129, 0.40)" />
                                 <stop offset="100%" stopColor="rgba(16, 185, 129, 0.0)" />
                             </radialGradient>
-                            <linearGradient id="mannequinSilhouetteGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                <stop offset="0%" stopColor="#1E2026" />
-                                <stop offset="35%" stopColor="#252420" />
-                                <stop offset="70%" stopColor="#1C1B18" />
-                                <stop offset="100%" stopColor="#121316" />
+                            <linearGradient id="mannequinSilhouetteGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stopColor="#8A7963" />
+                                <stop offset="20%" stopColor="#C9B99F" />
+                                <stop offset="48%" stopColor="#EFE6D5" />
+                                <stop offset="76%" stopColor="#DCCDB4" />
+                                <stop offset="100%" stopColor="#7C6C56" />
                             </linearGradient>
+                            <radialGradient id="stockmanBustVolumeGrad" cx="46%" cy="34%" r="52%">
+                                <stop offset="0%" stopColor="rgba(255, 251, 242, 0.45)" />
+                                <stop offset="55%" stopColor="rgba(244, 234, 214, 0.12)" />
+                                <stop offset="100%" stopColor="rgba(45, 34, 22, 0.18)" />
+                            </radialGradient>
+                            <linearGradient id="stockmanLimbGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stopColor="rgba(202, 188, 166, 0.16)" />
+                                <stop offset="50%" stopColor="rgba(235, 224, 206, 0.24)" />
+                                <stop offset="100%" stopColor="rgba(182, 168, 146, 0.14)" />
+                            </linearGradient>
+                            <linearGradient id="stockmanWoodGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stopColor="#3D2716" />
+                                <stop offset="45%" stopColor="#8B623D" />
+                                <stop offset="100%" stopColor="#4B301B" />
+                            </linearGradient>
+                            <pattern id="stockmanLinenWeave" width="6" height="6" patternUnits="userSpaceOnUse">
+                                <path d="M 0 3 L 6 3 M 3 0 L 3 6" stroke="rgba(96, 79, 58, 0.10)" strokeWidth="0.6" />
+                                <path d="M 0 6 L 6 0" stroke="rgba(255, 250, 240, 0.08)" strokeWidth="0.4" />
+                            </pattern>
                             <radialGradient id="mannequinBodyGlow" cx="50%" cy="40%" r="55%">
                                 <stop offset="0%" stopColor="rgba(212, 175, 55, 0.16)" />
                                 <stop offset="55%" stopColor="rgba(212, 175, 55, 0.04)" />
                                 <stop offset="100%" stopColor="rgba(0, 0, 0, 0)" />
                             </radialGradient>
                             <linearGradient id="coutureStrokeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                                <stop offset="0%" stopColor="#E5C788" stopOpacity="0.90" />
-                                <stop offset="45%" stopColor="#D4AF37" stopOpacity="0.80" />
-                                <stop offset="100%" stopColor="#997A2E" stopOpacity="0.65" />
+                                <stop offset="0%" stopColor="#E5C788" stopOpacity="0.92" />
+                                <stop offset="45%" stopColor="#C8A25A" stopOpacity="0.82" />
+                                <stop offset="100%" stopColor="#8A6C38" stopOpacity="0.68" />
                             </linearGradient>
                         </defs>
 
                         {/* MODO CUERPO COMPLETO: RENDERIZADO ANATÓMICO PARAMÉTRICO COMPLETO CON EXTREMIDADES */}
                         {mannequinViewMode === 'full_body' && (
-                            <g id="parametricFullBodyMannequin">
+                            <g id="parametricFullBodyMannequin" opacity={0}>
                                 {/* Resplandor dorsal de atelier */}
                                 <ellipse cx={CX} cy={400} rx={180} ry={360} fill="url(#mannequinBodyGlow)" />
 
-                                {/* Pedestal / base de sastrería de alta costura */}
-                                <line x1={CX - 80} y1={770} x2={CX + 80} y2={770} stroke="#4A3C23" strokeWidth="2.5" />
-                                <line x1={CX - 50} y1={775} x2={CX + 50} y2={775} stroke="#332B1A" strokeWidth="1.5" />
-                                <ellipse cx={CX} cy={770} rx={40} ry={6} fill="rgba(212, 175, 55, 0.08)" stroke="#5B4823" strokeWidth="1" />
+                                {/* Pedestal y poste metálico/madera estilo Stockman */}
+                                <line x1={CX} y1={Y_CROTCH + 4} x2={CX} y2={770} stroke="url(#stockmanWoodGrad)" strokeWidth="4.5" />
+                                <line x1={CX - 1} y1={Y_CROTCH + 4} x2={CX - 1} y2={770} stroke="rgba(229, 199, 136, 0.45)" strokeWidth="1" />
+                                <rect x={CX - 7} y={Y_CROTCH + 18} width={14} height={8} rx={2} fill="#C8A25A" stroke="#7A5E31" strokeWidth="0.8" />
+                                <line x1={CX - 80} y1={770} x2={CX + 80} y2={770} stroke="#6E532E" strokeWidth="3" />
+                                <line x1={CX - 50} y1={775} x2={CX + 50} y2={775} stroke="#4A3820" strokeWidth="1.8" />
+                                <ellipse cx={CX} cy={770} rx={42} ry={6} fill="rgba(212, 175, 55, 0.12)" stroke="#8A6C38" strokeWidth="1.1" />
 
                                 {viewPerspective === 'front' ? (
                                     <g id="parametricFullBodyFrontMannequin">
-                                        {/* 1. CABEZA Y CUELLO */}
-                                        <ellipse cx={CX} cy={34} rx={10} ry={4} fill="#8A6D3B" stroke="#D4AF37" strokeWidth="0.8" />
-                                        <path d={`M ${CX - 6} 34 L ${CX - 3} 24 L ${CX + 3} 24 L ${CX + 6} 34 Z`} fill="#5C4520" stroke="#A78350" strokeWidth="0.8" />
-                                        <circle cx={CX} cy={22} r={3.5} fill="#D4AF37" />
+                                        {/* 1. REMATE STOCKMAN TORNEADO EN MADERA + REFERENCIA DE CABEZA + CUELLO */}
+                                        <ellipse cx={CX} cy={34} rx={12} ry={4.5} fill="url(#stockmanWoodGrad)" stroke="#D4AF37" strokeWidth="0.9" />
+                                        <path d={`M ${CX - 7} 34 L ${CX - 4} 23 L ${CX + 4} 23 L ${CX + 7} 34 Z`} fill="url(#stockmanWoodGrad)" stroke="#C8A25A" strokeWidth="0.8" />
+                                        <circle cx={CX} cy={21} r={4} fill="#D4AF37" stroke="#6E532E" strokeWidth="0.7" />
 
                                         <ellipse
                                             cx={CX}
                                             cy={64}
                                             rx={demographic === 'man' ? 24 : demographic === 'girl' || demographic === 'boy' ? 21 : 22}
                                             ry={demographic === 'man' ? 30 : demographic === 'girl' || demographic === 'boy' ? 26 : 28}
-                                            fill="url(#mannequinSilhouetteGrad)"
-                                            stroke="url(#coutureStrokeGrad)"
-                                            strokeWidth="1.4"
+                                            fill="url(#stockmanLimbGrad)"
+                                            stroke="rgba(212, 175, 55, 0.45)"
+                                            strokeWidth="1.1"
+                                            strokeDasharray="3 3"
                                         />
 
                                         <path
@@ -1052,16 +1108,16 @@ export function AtelierGrandAnatomicalMannequin({
                                             stroke="url(#coutureStrokeGrad)"
                                             strokeWidth="1.4"
                                         />
+                                        <rect x={CX - 15} y={88} width={30} height={5} rx={2} fill="url(#stockmanWoodGrad)" stroke="#C8A25A" strokeWidth="0.7" />
 
                                         <path
-                                            d={`M ${CX - 28} 126 Q ${CX} 133 ${CX + 28} 126`}
+                                            d={`M ${CX - 28} 126 Q ${CX} 134 ${CX + 28} 126`}
                                             fill="none"
-                                            stroke="rgba(212, 175, 55, 0.45)"
-                                            strokeWidth="1.2"
+                                            stroke="rgba(38, 30, 24, 0.72)"
+                                            strokeWidth="1.6"
                                         />
 
-                                        {/* 2. PIERNAS COMPLETAS */}
-                                        {/* Pierna Izquierda: Raíz de muslo, Rodilla, Pantorrilla, Tobillo y Pie */}
+                                        {/* 2. PIERNAS DE REFERENCIA (TRASLÚCIDAS PARA MEDIDAS DE PANTALÓN / TIRO / RODILLA) */}
                                         <path
                                             d={`
                                                 M ${CX - hipW + 4} ${Y_HIP + 6}
@@ -1078,12 +1134,11 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${260} ${Y_CROTCH + 12} ${CX - 3} ${Y_CROTCH}
                                                 Z
                                             `}
-                                            fill="url(#mannequinSilhouetteGrad)"
-                                            stroke="url(#coutureStrokeGrad)"
-                                            strokeWidth="1.5"
+                                            fill="url(#stockmanLimbGrad)"
+                                            stroke="rgba(197, 168, 128, 0.45)"
+                                            strokeWidth="1.2"
                                         />
 
-                                        {/* Pierna Derecha: Raíz de muslo, Rodilla, Pernera, Tobillo y Pie */}
                                         <path
                                             d={`
                                                 M ${CX + 3} ${Y_CROTCH}
@@ -1100,12 +1155,12 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${CX + hipW + 2} ${Y_HIP + 36} ${CX + hipW - 4} ${Y_HIP + 6}
                                                 Z
                                             `}
-                                            fill="url(#mannequinSilhouetteGrad)"
-                                            stroke="url(#coutureStrokeGrad)"
-                                            strokeWidth="1.5"
+                                            fill="url(#stockmanLimbGrad)"
+                                            stroke="rgba(197, 168, 128, 0.45)"
+                                            strokeWidth="1.2"
                                         />
 
-                                        {/* 3. TORSO PRINCIPAL */}
+                                        {/* 3. BUSTO STOCKMAN PARÍS EN LINO FRANCÉS + VOLUMEN + CINTAS BOLDUC */}
                                         <path
                                             d={`
                                                 M ${CX - 18} 126
@@ -1132,6 +1187,66 @@ export function AtelierGrandAnatomicalMannequin({
                                             stroke="url(#coutureStrokeGrad)"
                                             strokeWidth="1.6"
                                         />
+                                        <path
+                                            d={`
+                                                M ${CX - 18} 126
+                                                Q ${CX - 40} 136 ${CX - shoulderW} 156
+                                                Q ${CX - shoulderW + 6} 186 ${CX - bustW * 0.94} 216
+                                                Q ${CX - bustW * 1.04} ${Y_BUST} ${CX - bustW} ${Y_BUST + 6}
+                                                Q ${CX - bustW * 0.92} ${Y_BUST + 36} ${CX - ubW} ${Y_BUST + 46}
+                                                Q ${CX - waistW * 1.05} ${Y_WAIST - 16} ${CX - waistW} ${Y_WAIST}
+                                                Q ${CX - waistW * 0.98} ${Y_WAIST + 20} ${CX - hhW} ${Y_HIP - 40}
+                                                Q ${CX - hipW * 1.04} ${Y_HIP - 10} ${CX - hipW} ${Y_HIP}
+                                                Q ${CX - hipW * 0.96} ${Y_HIP + 24} ${CX - 3} ${Y_CROTCH}
+                                                L ${CX + 3} ${Y_CROTCH}
+                                                Q ${CX + hipW * 0.96} ${Y_HIP + 24} ${CX + hipW} ${Y_HIP}
+                                                Q ${CX + hipW * 1.04} ${Y_HIP - 10} ${CX + hhW} ${Y_HIP - 40}
+                                                Q ${CX + waistW * 0.98} ${Y_WAIST + 20} ${CX + waistW} ${Y_WAIST}
+                                                Q ${CX + waistW * 1.05} ${Y_WAIST - 16} ${CX + ubW} ${Y_BUST + 46}
+                                                Q ${CX + bustW * 0.92} ${Y_BUST + 36} ${CX + bustW} ${Y_BUST + 6}
+                                                Q ${CX + bustW * 1.04} ${Y_BUST} ${CX + bustW * 0.94} 216
+                                                Q ${CX + shoulderW - 6} 186 ${CX + shoulderW} 156
+                                                Q ${CX + 40} 136 ${CX + 18} 126
+                                                Z
+                                            `}
+                                            fill="url(#stockmanLinenWeave)"
+                                        />
+                                        <path
+                                            d={`
+                                                M ${CX - 18} 126
+                                                Q ${CX - 40} 136 ${CX - shoulderW} 156
+                                                Q ${CX - shoulderW + 6} 186 ${CX - bustW * 0.94} 216
+                                                Q ${CX - bustW * 1.04} ${Y_BUST} ${CX - bustW} ${Y_BUST + 6}
+                                                Q ${CX - bustW * 0.92} ${Y_BUST + 36} ${CX - ubW} ${Y_BUST + 46}
+                                                Q ${CX - waistW * 1.05} ${Y_WAIST - 16} ${CX - waistW} ${Y_WAIST}
+                                                Q ${CX - waistW * 0.98} ${Y_WAIST + 20} ${CX - hhW} ${Y_HIP - 40}
+                                                Q ${CX - hipW * 1.04} ${Y_HIP - 10} ${CX - hipW} ${Y_HIP}
+                                                Q ${CX - hipW * 0.96} ${Y_HIP + 24} ${CX - 3} ${Y_CROTCH}
+                                                L ${CX + 3} ${Y_CROTCH}
+                                                Q ${CX + hipW * 0.96} ${Y_HIP + 24} ${CX + hipW} ${Y_HIP}
+                                                Q ${CX + hipW * 1.04} ${Y_HIP - 10} ${CX + hhW} ${Y_HIP - 40}
+                                                Q ${CX + waistW * 0.98} ${Y_WAIST + 20} ${CX + waistW} ${Y_WAIST}
+                                                Q ${CX + waistW * 1.05} ${Y_WAIST - 16} ${CX + ubW} ${Y_BUST + 46}
+                                                Q ${CX + bustW * 0.92} ${Y_BUST + 36} ${CX + bustW} ${Y_BUST + 6}
+                                                Q ${CX + bustW * 1.04} ${Y_BUST} ${CX + bustW * 0.94} 216
+                                                Q ${CX + shoulderW - 6} 186 ${CX + shoulderW} 156
+                                                Q ${CX + 40} 136 ${CX + 18} 126
+                                                Z
+                                            `}
+                                            fill="url(#stockmanBustVolumeGrad)"
+                                        />
+
+                                        {/* Relieve anatómico de copas de busto y placas de sisa Stockman */}
+                                        <ellipse cx={CX - bustW * 0.42} cy={Y_BUST + 2} rx={bustW * 0.34} ry={18} fill="rgba(255, 250, 240, 0.22)" stroke="rgba(120, 96, 68, 0.28)" strokeWidth="0.9" />
+                                        <ellipse cx={CX + bustW * 0.42} cy={Y_BUST + 2} rx={bustW * 0.34} ry={18} fill="rgba(255, 250, 240, 0.22)" stroke="rgba(120, 96, 68, 0.28)" strokeWidth="0.9" />
+                                        <path d={`M ${CX - shoulderW} 156 Q ${CX - shoulderW + 10} 186 ${CX - bustW * 0.94} 216`} fill="none" stroke="rgba(85, 66, 46, 0.55)" strokeWidth="2" />
+                                        <path d={`M ${CX + shoulderW} 156 Q ${CX + shoulderW - 10} 186 ${CX + bustW * 0.94} 216`} fill="none" stroke="rgba(85, 66, 46, 0.55)" strokeWidth="2" />
+
+                                        {/* Cintas Bolduc negras Stockman: Centro frente, Busto, Cintura y Cadera */}
+                                        <line x1={CX} y1={130} x2={CX} y2={Y_CROTCH - 2} stroke="rgba(34, 27, 22, 0.65)" strokeWidth="1.5" />
+                                        <path d={`M ${CX - bustW * 0.98} ${Y_BUST} Q ${CX} ${Y_BUST + 5} ${CX + bustW * 0.98} ${Y_BUST}`} fill="none" stroke="rgba(34, 27, 22, 0.50)" strokeWidth="1.2" />
+                                        <path d={`M ${CX - waistW} ${Y_WAIST} Q ${CX} ${Y_WAIST + 4} ${CX + waistW} ${Y_WAIST}`} fill="none" stroke="rgba(34, 27, 22, 0.70)" strokeWidth="1.6" />
+                                        <path d={`M ${CX - hipW} ${Y_HIP} Q ${CX} ${Y_HIP + 5} ${CX + hipW} ${Y_HIP}`} fill="none" stroke="rgba(34, 27, 22, 0.52)" strokeWidth="1.2" />
 
                                         {/* Costuras de estilo / Líneas princesa de sastrería */}
                                         <path
@@ -1142,9 +1257,9 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${CX - waistW * 0.48} ${Y_WAIST + 30} ${CX - hipW * 0.45} ${Y_HIP}
                                             `}
                                             fill="none"
-                                            stroke="rgba(212, 175, 55, 0.28)"
-                                            strokeWidth="1"
-                                            strokeDasharray="3 4"
+                                            stroke="rgba(64, 50, 38, 0.52)"
+                                            strokeWidth="1.1"
+                                            strokeDasharray="3 3"
                                         />
                                         <path
                                             d={`
@@ -1154,13 +1269,12 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${CX + waistW * 0.48} ${Y_WAIST + 30} ${CX + hipW * 0.45} ${Y_HIP}
                                             `}
                                             fill="none"
-                                            stroke="rgba(212, 175, 55, 0.28)"
-                                            strokeWidth="1"
-                                            strokeDasharray="3 4"
+                                            stroke="rgba(64, 50, 38, 0.52)"
+                                            strokeWidth="1.1"
+                                            strokeDasharray="3 3"
                                         />
 
-                                        {/* 4. BRAZOS COMPLETOS */}
-                                        {/* Brazo Izquierdo */}
+                                        {/* 4. BRAZOS DE REFERENCIA (TRASLÚCIDOS PARA MEDIDAS DE BRAZO / BÍCEPS / MUÑECA) */}
                                         <path
                                             d={`
                                                 M ${CX - shoulderW} 156
@@ -1175,12 +1289,11 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${184} 216 ${CX - bustW * 0.94} 216
                                                 Z
                                             `}
-                                            fill="url(#mannequinSilhouetteGrad)"
-                                            stroke="url(#coutureStrokeGrad)"
-                                            strokeWidth="1.5"
+                                            fill="url(#stockmanLimbGrad)"
+                                            stroke="rgba(197, 168, 128, 0.45)"
+                                            strokeWidth="1.2"
                                         />
 
-                                        {/* Brazo Derecho */}
                                         <path
                                             d={`
                                                 M ${CX + shoulderW} 156
@@ -1195,34 +1308,35 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${CX + shoulderW + 6} 210 ${CX + shoulderW} 156
                                                 Z
                                             `}
-                                            fill="url(#mannequinSilhouetteGrad)"
-                                            stroke="url(#coutureStrokeGrad)"
-                                            strokeWidth="1.5"
+                                            fill="url(#stockmanLimbGrad)"
+                                            stroke="rgba(197, 168, 128, 0.45)"
+                                            strokeWidth="1.2"
                                         />
 
-                                        {/* Relieves anatómicos frontales sobre el maniquí */}
-                                        <circle cx={CX - shoulderW} cy={156} r={2.8} fill="#D4AF37" opacity={0.6} />
-                                        <circle cx={CX + shoulderW} cy={156} r={2.8} fill="#D4AF37" opacity={0.6} />
-                                        <circle cx={CX - bustW * 0.42} cy={Y_BUST} r={3} fill="#D4AF37" opacity={0.7} />
-                                        <circle cx={CX + bustW * 0.42} cy={Y_BUST} r={3} fill="#D4AF37" opacity={0.7} />
+                                        {/* Puntos de referencia anatómica sobre el maniquí Stockman */}
+                                        <circle cx={CX - shoulderW} cy={156} r={2.8} fill="#D4AF37" opacity={0.85} />
+                                        <circle cx={CX + shoulderW} cy={156} r={2.8} fill="#D4AF37" opacity={0.85} />
+                                        <circle cx={CX - bustW * 0.42} cy={Y_BUST} r={2.8} fill="#3A2D22" opacity={0.75} />
+                                        <circle cx={CX + bustW * 0.42} cy={Y_BUST} r={2.8} fill="#3A2D22" opacity={0.75} />
                                         <ellipse cx={249} cy={612} rx={6} ry={7} fill="none" stroke="rgba(212, 175, 55, 0.4)" strokeWidth="0.8" />
                                         <ellipse cx={351} cy={612} rx={6} ry={7} fill="none" stroke="rgba(212, 175, 55, 0.4)" strokeWidth="0.8" />
                                     </g>
                                 ) : (
                                     <g id="parametricFullBodyBackMannequin">
-                                        {/* 1. CABEZA Y CUELLO POSTERIOR */}
-                                        <ellipse cx={CX} cy={34} rx={10} ry={4} fill="#8A6D3B" stroke="#D4AF37" strokeWidth="0.8" />
-                                        <path d={`M ${CX - 6} 34 L ${CX - 3} 24 L ${CX + 3} 24 L ${CX + 6} 34 Z`} fill="#5C4520" stroke="#A78350" strokeWidth="0.8" />
-                                        <circle cx={CX} cy={22} r={3.5} fill="#D4AF37" />
+                                        {/* 1. REMATE STOCKMAN Y CUELLO POSTERIOR */}
+                                        <ellipse cx={CX} cy={34} rx={12} ry={4.5} fill="url(#stockmanWoodGrad)" stroke="#D4AF37" strokeWidth="0.9" />
+                                        <path d={`M ${CX - 7} 34 L ${CX - 4} 23 L ${CX + 4} 23 L ${CX + 7} 34 Z`} fill="url(#stockmanWoodGrad)" stroke="#C8A25A" strokeWidth="0.8" />
+                                        <circle cx={CX} cy={21} r={4} fill="#D4AF37" stroke="#6E532E" strokeWidth="0.7" />
 
                                         <ellipse
                                             cx={CX}
                                             cy={64}
                                             rx={demographic === 'man' ? 24 : demographic === 'girl' || demographic === 'boy' ? 21 : 22}
                                             ry={demographic === 'man' ? 30 : demographic === 'girl' || demographic === 'boy' ? 26 : 28}
-                                            fill="url(#mannequinSilhouetteGrad)"
-                                            stroke="url(#coutureStrokeGrad)"
-                                            strokeWidth="1.4"
+                                            fill="url(#stockmanLimbGrad)"
+                                            stroke="rgba(212, 175, 55, 0.45)"
+                                            strokeWidth="1.1"
+                                            strokeDasharray="3 3"
                                         />
 
                                         <path
@@ -1231,12 +1345,13 @@ export function AtelierGrandAnatomicalMannequin({
                                             stroke="url(#coutureStrokeGrad)"
                                             strokeWidth="1.4"
                                         />
+                                        <rect x={CX - 15} y={88} width={30} height={5} rx={2} fill="url(#stockmanWoodGrad)" stroke="#C8A25A" strokeWidth="0.7" />
 
                                         {/* VÉRTEBRA C7 (PROMINENTE) EN NACIMIENTO DE CUELLO TRASERO */}
                                         <circle cx={CX} cy={126} r={3.4} fill="#D4AF37" />
                                         <circle cx={CX} cy={126} r={7} fill="none" stroke="rgba(212, 175, 55, 0.45)" strokeWidth="1" />
 
-                                        {/* 2. PIERNAS POSTERIORES: Curva de pantorrilla, corva y tobillo */}
+                                        {/* 2. PIERNAS POSTERIORES DE REFERENCIA */}
                                         <path
                                             d={`
                                                 M ${CX - hipW + 4} ${Y_HIP + 6}
@@ -1253,9 +1368,9 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${260} ${Y_CROTCH + 12} ${CX - 3} ${Y_CROTCH}
                                                 Z
                                             `}
-                                            fill="url(#mannequinSilhouetteGrad)"
-                                            stroke="url(#coutureStrokeGrad)"
-                                            strokeWidth="1.5"
+                                            fill="url(#stockmanLimbGrad)"
+                                            stroke="rgba(197, 168, 128, 0.45)"
+                                            strokeWidth="1.2"
                                         />
 
                                         <path
@@ -1274,16 +1389,16 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${CX + hipW + 2} ${Y_HIP + 36} ${CX + hipW - 4} ${Y_HIP + 6}
                                                 Z
                                             `}
-                                            fill="url(#mannequinSilhouetteGrad)"
-                                            stroke="url(#coutureStrokeGrad)"
-                                            strokeWidth="1.5"
+                                            fill="url(#stockmanLimbGrad)"
+                                            stroke="rgba(197, 168, 128, 0.45)"
+                                            strokeWidth="1.2"
                                         />
 
                                         {/* Pliegues posteriores de rodilla (corvas poplíteas) */}
                                         <path d={`M 234 612 Q 248 615 264 612`} fill="none" stroke="rgba(212, 175, 55, 0.40)" strokeWidth="1.2" />
                                         <path d={`M 336 612 Q 350 615 366 612`} fill="none" stroke="rgba(212, 175, 55, 0.40)" strokeWidth="1.2" />
 
-                                        {/* 3. TORSO POSTERIOR (ESPALDA) */}
+                                        {/* 3. TORSO POSTERIOR STOCKMAN (ESPALDA) */}
                                         <path
                                             d={`
                                                 M ${CX - 18} 126
@@ -1310,29 +1425,54 @@ export function AtelierGrandAnatomicalMannequin({
                                             stroke="url(#coutureStrokeGrad)"
                                             strokeWidth="1.6"
                                         />
+                                        <path
+                                            d={`
+                                                M ${CX - 18} 126
+                                                Q ${CX - 40} 136 ${CX - shoulderW} 156
+                                                Q ${CX - shoulderW + 6} 186 ${CX - bustW * 0.94} 216
+                                                Q ${CX - bustW * 1.04} ${Y_BUST} ${CX - bustW} ${Y_BUST + 6}
+                                                Q ${CX - bustW * 0.92} ${Y_BUST + 36} ${CX - ubW} ${Y_BUST + 46}
+                                                Q ${CX - waistW * 1.05} ${Y_WAIST - 16} ${CX - waistW} ${Y_WAIST}
+                                                Q ${CX - waistW * 0.98} ${Y_WAIST + 20} ${CX - hhW} ${Y_HIP - 40}
+                                                Q ${CX - hipW * 1.04} ${Y_HIP - 10} ${CX - hipW} ${Y_HIP}
+                                                Q ${CX - hipW * 0.96} ${Y_HIP + 24} ${CX - 3} ${Y_CROTCH}
+                                                L ${CX + 3} ${Y_CROTCH}
+                                                Q ${CX + hipW * 0.96} ${Y_HIP + 24} ${CX + hipW} ${Y_HIP}
+                                                Q ${CX + hipW * 1.04} ${Y_HIP - 10} ${CX + hhW} ${Y_HIP - 40}
+                                                Q ${CX + waistW * 0.98} ${Y_WAIST + 20} ${CX + waistW} ${Y_WAIST}
+                                                Q ${CX + waistW * 1.05} ${Y_WAIST - 16} ${CX + ubW} ${Y_BUST + 46}
+                                                Q ${CX + bustW * 0.92} ${Y_BUST + 36} ${CX + bustW} ${Y_BUST + 6}
+                                                Q ${CX + bustW * 1.04} ${Y_BUST} ${CX + bustW * 0.94} 216
+                                                Q ${CX + shoulderW - 6} 186 ${CX + shoulderW} 156
+                                                Q ${CX + 40} 136 ${CX + 18} 126
+                                                Z
+                                            `}
+                                            fill="url(#stockmanLinenWeave)"
+                                        />
 
-                                        {/* COLUMNA VERTEBRAL DORSAL (DESDE C7 HASTA CINTURA Y SACRO) */}
+                                        {/* Cintas Bolduc Stockman espalda (Centro espalda, cintura, cadera) */}
                                         <line
                                             x1={CX}
                                             y1={126}
                                             x2={CX}
-                                            y2={Y_WAIST + 48}
-                                            stroke="rgba(212, 175, 55, 0.40)"
-                                            strokeWidth="1.2"
-                                            strokeDasharray="4 4"
+                                            y2={Y_CROTCH - 2}
+                                            stroke="rgba(34, 27, 22, 0.65)"
+                                            strokeWidth="1.5"
                                         />
+                                        <path d={`M ${CX - waistW} ${Y_WAIST} Q ${CX} ${Y_WAIST + 4} ${CX + waistW} ${Y_WAIST}`} fill="none" stroke="rgba(34, 27, 22, 0.70)" strokeWidth="1.6" />
+                                        <path d={`M ${CX - hipW} ${Y_HIP} Q ${CX} ${Y_HIP + 5} ${CX + hipW} ${Y_HIP}`} fill="none" stroke="rgba(34, 27, 22, 0.52)" strokeWidth="1.2" />
 
                                         {/* OMÓPLATOS / ESCÁPULAS ANATÓMICAS DORSALES */}
                                         <path
                                             d={`M ${CX - 22} 175 Q ${CX - 44} 205 ${CX - 24} 235`}
                                             fill="none"
-                                            stroke="rgba(212, 175, 55, 0.36)"
+                                            stroke="rgba(64, 50, 38, 0.45)"
                                             strokeWidth="1.2"
                                         />
                                         <path
                                             d={`M ${CX + 22} 175 Q ${CX + 44} 205 ${CX + 24} 235`}
                                             fill="none"
-                                            stroke="rgba(212, 175, 55, 0.36)"
+                                            stroke="rgba(64, 50, 38, 0.45)"
                                             strokeWidth="1.2"
                                         />
 
@@ -1342,7 +1482,7 @@ export function AtelierGrandAnatomicalMannequin({
                                             y1={196}
                                             x2={CX + shoulderW * 0.72}
                                             y2={196}
-                                            stroke="rgba(212, 175, 55, 0.32)"
+                                            stroke="rgba(64, 50, 38, 0.40)"
                                             strokeWidth="1"
                                             strokeDasharray="3 3"
                                         />
@@ -1353,30 +1493,22 @@ export function AtelierGrandAnatomicalMannequin({
                                             y1={216}
                                             x2={CX + bustW * 0.90}
                                             y2={216}
-                                            stroke="rgba(212, 175, 55, 0.28)"
+                                            stroke="rgba(64, 50, 38, 0.35)"
                                             strokeWidth="1"
                                             strokeDasharray="3 3"
                                         />
 
-                                        {/* CURVATURA GLÚTEA Y HENDIDURA INTERGLÚTEA POSTERIOR */}
+                                        {/* CURVATURA GLÚTEA */}
                                         <path
                                             d={`M ${CX - 6} ${Y_HIP - 12} Q ${CX - hipW * 0.44} ${Y_HIP + 20} ${CX - 3} ${Y_CROTCH + 8}`}
                                             fill="none"
-                                            stroke="rgba(212, 175, 55, 0.32)"
+                                            stroke="rgba(64, 50, 38, 0.42)"
                                             strokeWidth="1.2"
                                         />
                                         <path
                                             d={`M ${CX + 6} ${Y_HIP - 12} Q ${CX + hipW * 0.44} ${Y_HIP + 20} ${CX + 3} ${Y_CROTCH + 8}`}
                                             fill="none"
-                                            stroke="rgba(212, 175, 55, 0.32)"
-                                            strokeWidth="1.2"
-                                        />
-                                        <line
-                                            x1={CX}
-                                            y1={Y_HIP - 15}
-                                            x2={CX}
-                                            y2={Y_CROTCH + 10}
-                                            stroke="rgba(212, 175, 55, 0.35)"
+                                            stroke="rgba(64, 50, 38, 0.42)"
                                             strokeWidth="1.2"
                                         />
 
@@ -1388,9 +1520,9 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${CX - waistW * 0.44} ${Y_WAIST + 30} ${CX - hipW * 0.42} ${Y_HIP}
                                             `}
                                             fill="none"
-                                            stroke="rgba(212, 175, 55, 0.22)"
-                                            strokeWidth="1"
-                                            strokeDasharray="3 4"
+                                            stroke="rgba(64, 50, 38, 0.48)"
+                                            strokeWidth="1.1"
+                                            strokeDasharray="3 3"
                                         />
                                         <path
                                             d={`
@@ -1399,12 +1531,12 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${CX + waistW * 0.44} ${Y_WAIST + 30} ${CX + hipW * 0.42} ${Y_HIP}
                                             `}
                                             fill="none"
-                                            stroke="rgba(212, 175, 55, 0.22)"
-                                            strokeWidth="1"
-                                            strokeDasharray="3 4"
+                                            stroke="rgba(64, 50, 38, 0.48)"
+                                            strokeWidth="1.1"
+                                            strokeDasharray="3 3"
                                         />
 
-                                        {/* 4. BRAZOS COMPLETOS POSTERIORES */}
+                                        {/* 4. BRAZOS POSTERIORES DE REFERENCIA */}
                                         <path
                                             d={`
                                                 M ${CX - shoulderW} 156
@@ -1419,9 +1551,9 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${184} 216 ${CX - bustW * 0.94} 216
                                                 Z
                                             `}
-                                            fill="url(#mannequinSilhouetteGrad)"
-                                            stroke="url(#coutureStrokeGrad)"
-                                            strokeWidth="1.5"
+                                            fill="url(#stockmanLimbGrad)"
+                                            stroke="rgba(197, 168, 128, 0.45)"
+                                            strokeWidth="1.2"
                                         />
 
                                         <path
@@ -1438,13 +1570,13 @@ export function AtelierGrandAnatomicalMannequin({
                                                 Q ${CX + shoulderW + 6} 210 ${CX + shoulderW} 156
                                                 Z
                                             `}
-                                            fill="url(#mannequinSilhouetteGrad)"
-                                            stroke="url(#coutureStrokeGrad)"
-                                            strokeWidth="1.5"
+                                            fill="url(#stockmanLimbGrad)"
+                                            stroke="rgba(197, 168, 128, 0.45)"
+                                            strokeWidth="1.2"
                                         />
 
-                                        <circle cx={CX - shoulderW} cy={156} r={2.8} fill="#D4AF37" opacity={0.6} />
-                                        <circle cx={CX + shoulderW} cy={156} r={2.8} fill="#D4AF37" opacity={0.6} />
+                                        <circle cx={CX - shoulderW} cy={156} r={2.8} fill="#D4AF37" opacity={0.85} />
+                                        <circle cx={CX + shoulderW} cy={156} r={2.8} fill="#D4AF37" opacity={0.85} />
                                     </g>
                                 )}
                             </g>

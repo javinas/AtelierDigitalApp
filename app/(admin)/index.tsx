@@ -25,6 +25,7 @@ import {
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useAuth } from '../../src/context/AuthContext';
+import { useJournalShowcaseSummary } from '../../src/hooks/useJournalShowcaseSummary';
 import { supabase } from '../../src/supabase';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
@@ -91,6 +92,7 @@ type FilterRole = 'all' | 'admin' | 'designer' | 'client';
 export default function AdminHomeScreen() {
     const { profile, signOut } = useAuth();
     const { width } = useWindowDimensions();
+    const journalShowcase = useJournalShowcaseSummary();
     const isDesktop = width >= 960;
     const isMobile = width < 680;
 
@@ -1271,7 +1273,7 @@ export default function AdminHomeScreen() {
                         ]}
                     >
                         <Image
-                            source={RUNWAY7_POSTER}
+                            source={journalShowcase.posterSource || RUNWAY7_POSTER}
                             style={styles.adminJournalPosterImg}
                             resizeMode="contain"
                         />
@@ -1281,18 +1283,57 @@ export default function AdminHomeScreen() {
                             <Text style={styles.adminJournalEyebrow}>
                                 ✦ THE JOURNAL · EVENTOS Y PRENSA
                             </Text>
-                            <View style={styles.activeBadge}>
-                                <Text style={styles.activeBadgeText}>PUBLICADO</Text>
+                            <View
+                                style={[
+                                    styles.activeBadge,
+                                    !journalShowcase.isPublished && styles.adminJournalDraftBadge,
+                                ]}
+                            >
+                                <Text
+                                    style={[
+                                        styles.activeBadgeText,
+                                        !journalShowcase.isPublished && styles.adminJournalDraftBadgeText,
+                                    ]}
+                                >
+                                    {journalShowcase.isPublished ? 'PUBLICADO' : 'BORRADOR'}
+                                </Text>
                             </View>
                         </View>
                         <Text style={styles.adminJournalTitle}>
-                            Runway 7 · New York Fashion Week
+                            {journalShowcase.title}
                         </Text>
+                        {journalShowcase.subtitle ? (
+                            <Text style={styles.adminJournalSubtitle}>
+                                {journalShowcase.subtitle}
+                            </Text>
+                        ) : null}
                         <Text style={styles.adminJournalDesc}>
-                            Administra eventos internacionales, galería oficial de campaña,
-                            artículos bilingües (ES/EN) e importación de fuentes de prensa como
-                            borradores.
+                            {journalShowcase.description}
                         </Text>
+                        {journalShowcase.loaded ? (
+                            <View style={styles.adminJournalStatsRow}>
+                                <View style={styles.adminJournalStatChip}>
+                                    <Text style={styles.adminJournalStatChipText}>
+                                        {journalShowcase.publishedEventsCount}{' '}
+                                        {journalShowcase.publishedEventsCount === 1 ? 'evento publicado' : 'eventos publicados'}
+                                    </Text>
+                                </View>
+                                <View style={styles.adminJournalStatChip}>
+                                    <Text style={styles.adminJournalStatChipText}>
+                                        {journalShowcase.publishedPostsCount}{' '}
+                                        {journalShowcase.publishedPostsCount === 1 ? 'artículo' : 'artículos'}
+                                    </Text>
+                                </View>
+                                {journalShowcase.draftItemsCount > 0 ? (
+                                    <View style={[styles.adminJournalStatChip, styles.adminJournalStatChipDraft]}>
+                                        <Text style={[styles.adminJournalStatChipText, styles.adminJournalStatChipDraftText]}>
+                                            {journalShowcase.draftItemsCount}{' '}
+                                            {journalShowcase.draftItemsCount === 1 ? 'borrador' : 'borradores'}
+                                        </Text>
+                                    </View>
+                                ) : null}
+                            </View>
+                        ) : null}
                         <View style={styles.adminJournalBtns}>
                             <TouchableOpacity
                                 onPress={() => router.push('/(admin)/journal-admin' as any)}
@@ -2680,6 +2721,44 @@ const styles = StyleSheet.create({
         fontFamily: typography.serif,
         fontSize: 22,
         color: '#FAF8F4',
+    },
+    adminJournalSubtitle: {
+        fontFamily: typography.serif,
+        fontSize: 13,
+        fontStyle: 'italic',
+        color: colors.champagneGold,
+    },
+    adminJournalDraftBadge: {
+        backgroundColor: 'rgba(197, 160, 89, 0.18)',
+        borderColor: 'rgba(197, 160, 89, 0.45)',
+    },
+    adminJournalDraftBadgeText: {
+        color: colors.champagneGold,
+    },
+    adminJournalStatsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    adminJournalStatChip: {
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+        borderWidth: 1,
+        borderColor: 'rgba(197, 160, 89, 0.25)',
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+    },
+    adminJournalStatChipText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#E5DCCB',
+    },
+    adminJournalStatChipDraft: {
+        backgroundColor: 'rgba(197, 160, 89, 0.14)',
+        borderColor: 'rgba(197, 160, 89, 0.45)',
+    },
+    adminJournalStatChipDraftText: {
+        color: colors.champagneGold,
     },
     adminJournalDesc: {
         fontSize: 13,

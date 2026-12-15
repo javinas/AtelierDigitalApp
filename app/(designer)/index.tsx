@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAtelierSettings } from '../../src/context/AtelierSettingsContext';
+import { useJournalShowcaseSummary } from '../../src/hooks/useJournalShowcaseSummary';
 import { supabase } from '../../src/supabase';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
@@ -58,6 +59,7 @@ export default function DesignerHomeScreen() {
     const { user, profile, signOut } = useAuth();
     const { publicSettings } = useAtelierSettings();
     const { width } = useWindowDimensions();
+    const journalShowcase = useJournalShowcaseSummary();
 
     const [pulse, setPulse] = useState<AtelierPulseSnapshot>({
         clientsCount: null,
@@ -653,7 +655,7 @@ export default function DesignerHomeScreen() {
                             ]}
                         >
                             <Image
-                                source={RUNWAY7_POSTER}
+                                source={journalShowcase.posterSource || RUNWAY7_POSTER}
                                 style={styles.journalPosterImg}
                                 resizeMode="contain"
                             />
@@ -666,22 +668,59 @@ export default function DesignerHomeScreen() {
                                         ✦ THE JOURNAL · PRENSA & EVENTOS
                                     </Text>
                                 </View>
-                                <View style={styles.journalLiveBadge}>
-                                    <Text style={styles.journalLiveBadgeText}>● PUBLICADO EN WEB</Text>
+                                <View
+                                    style={[
+                                        styles.journalLiveBadge,
+                                        !journalShowcase.isPublished && styles.journalDraftBadge,
+                                    ]}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.journalLiveBadgeText,
+                                            !journalShowcase.isPublished && styles.journalDraftBadgeText,
+                                        ]}
+                                    >
+                                        {journalShowcase.isPublished ? '● PUBLICADO EN WEB' : '● BORRADOR INTERNO'}
+                                    </Text>
                                 </View>
                             </View>
 
                             <Text style={styles.journalShowcaseTitle}>
-                                Runway 7 · New York Fashion Week
+                                {journalShowcase.title}
                             </Text>
-                            <Text style={styles.journalShowcaseItalic}>
-                                Colección “Barranquilla: Alma del Caribe” · 10 de febrero de 2027
-                            </Text>
+                            {journalShowcase.subtitle ? (
+                                <Text style={styles.journalShowcaseItalic}>
+                                    {journalShowcase.subtitle}
+                                </Text>
+                            ) : null}
                             <Text style={styles.journalShowcaseText}>
-                                Gestiona tus eventos internacionales, sube y ordena las fotografías
-                                oficiales de campaña, publica artículos bilingües (ES/EN) e importa
-                                fuentes de prensa como borradores antes de salir al aire.
+                                {journalShowcase.description}
                             </Text>
+
+                            {journalShowcase.loaded ? (
+                                <View style={styles.journalStatsRow}>
+                                    <View style={styles.journalStatChip}>
+                                        <Text style={styles.journalStatChipText}>
+                                            {journalShowcase.publishedEventsCount}{' '}
+                                            {journalShowcase.publishedEventsCount === 1 ? 'evento publicado' : 'eventos publicados'}
+                                        </Text>
+                                    </View>
+                                    <View style={styles.journalStatChip}>
+                                        <Text style={styles.journalStatChipText}>
+                                            {journalShowcase.publishedPostsCount}{' '}
+                                            {journalShowcase.publishedPostsCount === 1 ? 'artículo publicado' : 'artículos publicados'}
+                                        </Text>
+                                    </View>
+                                    {journalShowcase.draftItemsCount > 0 ? (
+                                        <View style={[styles.journalStatChip, styles.journalStatChipDraft]}>
+                                            <Text style={[styles.journalStatChipText, styles.journalStatChipDraftText]}>
+                                                {journalShowcase.draftItemsCount}{' '}
+                                                {journalShowcase.draftItemsCount === 1 ? 'borrador' : 'borradores'}
+                                            </Text>
+                                        </View>
+                                    ) : null}
+                                </View>
+                            ) : null}
 
                             <View style={styles.journalActionsRow}>
                                 <TouchableOpacity
@@ -1511,6 +1550,40 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         letterSpacing: 0.8,
         color: '#9BE29F',
+    },
+    journalDraftBadge: {
+        backgroundColor: 'rgba(197, 160, 89, 0.18)',
+        borderWidth: 1,
+        borderColor: 'rgba(197, 160, 89, 0.45)',
+    },
+    journalDraftBadgeText: {
+        color: colors.champagneGold,
+    },
+    journalStatsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginTop: 2,
+    },
+    journalStatChip: {
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+        borderWidth: 1,
+        borderColor: 'rgba(197, 160, 89, 0.25)',
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+    },
+    journalStatChipText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#E5DCCB',
+    },
+    journalStatChipDraft: {
+        backgroundColor: 'rgba(197, 160, 89, 0.14)',
+        borderColor: 'rgba(197, 160, 89, 0.45)',
+    },
+    journalStatChipDraftText: {
+        color: colors.champagneGold,
     },
     journalShowcaseTitle: {
         fontFamily: typography.serif,

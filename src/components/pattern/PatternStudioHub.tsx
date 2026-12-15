@@ -82,9 +82,7 @@ export const PatternStudioHub: React.FC<PatternStudioHubProps> = ({
                         .in('status', ['open', 'in_progress']),
                     supabase
                         .from('pattern_executions')
-                        .select(
-                            'id, garment_type, status, created_at, creation_id, client:clients(full_name), creation:creations(id, name)'
-                        )
+                        .select('id, garment_type, status, created_at, creation_id, client_id')
                         .order('created_at', { ascending: false })
                         .limit(1)
                         .maybeSingle(),
@@ -94,8 +92,47 @@ export const PatternStudioHub: React.FC<PatternStudioHubProps> = ({
 
                 const latestRow =
                     latestRes.status === 'fulfilled' && latestRes.value.data
-                        ? (latestRes.value.data as any)
+                        ? (latestRes.value.data as {
+                              id: string;
+                              garment_type: string | null;
+                              status: string | null;
+                              created_at: string;
+                              creation_id: string | null;
+                              client_id: string | null;
+                          })
                         : null;
+
+                let latestClientName: string | null = null;
+                let latestCreationName: string | null = null;
+
+                if (latestRow) {
+                    const [clientLookup, creationLookup] = await Promise.allSettled([
+                        latestRow.client_id
+                            ? supabase
+                                  .from('clients')
+                                  .select('full_name')
+                                  .eq('id', latestRow.client_id)
+                                  .maybeSingle()
+                            : Promise.resolve({ data: null }),
+                        latestRow.creation_id
+                            ? supabase
+                                  .from('creations')
+                                  .select('name')
+                                  .eq('id', latestRow.creation_id)
+                                  .maybeSingle()
+                            : Promise.resolve({ data: null }),
+                    ]);
+
+                    if (!mounted) return;
+                    latestClientName =
+                        clientLookup.status === 'fulfilled'
+                            ? ((clientLookup.value as any).data?.full_name ?? null)
+                            : null;
+                    latestCreationName =
+                        creationLookup.status === 'fulfilled'
+                            ? ((creationLookup.value as any).data?.name ?? null)
+                            : null;
+                }
 
                 setMetrics({
                     patternsCount: patRes.status === 'fulfilled' ? patRes.value.count || 0 : 0,
@@ -109,8 +146,8 @@ export const PatternStudioHub: React.FC<PatternStudioHubProps> = ({
                               status: latestRow.status || null,
                               created_at: latestRow.created_at,
                               creation_id: latestRow.creation_id || null,
-                              clientName: latestRow.client?.full_name || null,
-                              creationName: latestRow.creation?.name || null,
+                              clientName: latestClientName,
+                              creationName: latestCreationName,
                           }
                         : null,
                 });
@@ -556,7 +593,8 @@ const hubLocal = StyleSheet.create({
     },
     kpiCard: {
         flexGrow: 1,
-        minWidth: 130,
+        flexBasis: 115,
+        minWidth: 112,
         backgroundColor: '#FAF7F2',
         borderWidth: 1,
         borderColor: '#E6D9C8',
