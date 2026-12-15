@@ -108,8 +108,9 @@ function notifyConsentListeners(consent: AnalyticsConsentState): void {
 function ensureGtagQueue(win: Window): (...args: unknown[]) => void {
     win.dataLayer = win.dataLayer || [];
     if (typeof win.gtag !== 'function') {
-        win.gtag = function gtagProxy(...args: unknown[]) {
-            win.dataLayer!.push(args);
+        win.gtag = function gtagProxy() {
+            // gtag.js exige objetos Arguments reales en dataLayer (ignora Arrays)
+            win.dataLayer!.push(arguments);
         };
     }
     return win.gtag;

@@ -233,6 +233,7 @@ test.describe('M13 · Analítica Web y Marketing — Validación Integral', () =
         const trackerSrc = readRepoFile('src/services/webAnalyticsTracker.ts');
         expect(trackerSrc).toContain("analytics_storage: 'denied'");
         expect(trackerSrc).toContain('ad_personalization');
+        expect(trackerSrc).toContain('dataLayer!.push(arguments)');
 
         const moduleSrc = readRepoFile('src/components/analytics/WebAnalyticsModule.tsx');
         expect(moduleSrc).not.toContain('Math.random');
