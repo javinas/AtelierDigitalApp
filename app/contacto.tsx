@@ -22,6 +22,10 @@ import {
     LegalConsentCheckbox,
     PrivacyNoticeBanner,
 } from '../src/components/PrivacyNoticeBanner';
+import {
+    trackContactFormSubmit,
+    trackSocialMediaClick,
+} from '../src/services/webAnalyticsTracker';
 
 export default function ContactoScreen() {
     const { width } = useWindowDimensions();
@@ -104,6 +108,7 @@ export default function ContactoScreen() {
                   servicioSeleccionado;
 
         // Simulamos el procesamiento local del formulario validado
+        trackContactFormSubmit(servicioSeleccionado || 'general');
         setTimeout(() => {
             setSubmittedData({
                 nombre: nombre.trim(),
@@ -129,6 +134,7 @@ export default function ContactoScreen() {
     };
 
     const openInstagram = () => {
+        trackSocialMediaClick('instagram', 'contacto_page');
         Linking.openURL('https://www.instagram.com/carrollkatherine/').catch((err) =>
             console.warn('Error al abrir Instagram:', err)
         );

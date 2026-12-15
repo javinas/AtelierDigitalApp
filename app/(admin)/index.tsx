@@ -1466,6 +1466,29 @@ export default function AdminHomeScreen() {
                         </Text>
                     </TouchableOpacity>
                 </View>
+
+                <View style={styles.moduleCard}>
+                    <View style={styles.moduleCardHeader}>
+                        <Text style={styles.moduleTitle}>M13 – Analítica Web y Marketing</Text>
+                        <View style={styles.activeBadge}>
+                            <Text style={styles.activeBadgeText}>GA4 DATA API</Text>
+                        </View>
+                    </View>
+                    <Text style={styles.moduleDescription}>
+                        Mide visitantes, sesiones, páginas vistas, tiempo real de interacción,
+                        fuentes de tráfico, dispositivos y acciones comerciales de la landing pública.
+                    </Text>
+
+                    <TouchableOpacity
+                        onPress={() => router.push('/(admin)/analytics-admin' as any)}
+                        style={styles.openSettingsButton}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.openSettingsButtonText}>
+                            Abrir M13 – Analítica Web →
+                        </Text>
+                    </TouchableOpacity>
+                </View>
             </View>
 
             {/* Botón de Cierre de Sesión */}

@@ -15,6 +15,7 @@ import PublicFooter from '../src/components/PublicFooter';
 import { colors } from '../src/theme/colors';
 import { typography } from '../src/theme/typography';
 import { SERVICES } from '../src/data/servicesData';
+import { trackCollectionView } from '../src/services/webAnalyticsTracker';
 
 export default function ServiciosScreen() {
     const { width } = useWindowDimensions();
@@ -95,12 +96,13 @@ export default function ServiciosScreen() {
 
                                 <TouchableOpacity
                                     style={styles.consultButton}
-                                    onPress={() =>
+                                    onPress={() => {
+                                        trackCollectionView(item.id, item.title);
                                         router.push({
                                             pathname: '/contacto',
                                             params: { servicio: item.id },
-                                        })
-                                    }
+                                        });
+                                    }}
                                     activeOpacity={0.88}
                                 >
                                     <Text style={styles.consultButtonText}>

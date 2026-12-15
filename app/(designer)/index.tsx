@@ -839,6 +839,34 @@ export default function DesignerHomeScreen() {
                     </View>
                 </View>
 
+                {/* M13 · Analítica Web & Marketing */}
+                <View style={styles.analyticsFeatureCard}>
+                    <View style={styles.analyticsFeatureTextCol}>
+                        <Text style={styles.featureWideEyebrow}>
+                            M13 · ANALÍTICA WEB (WWW.BYKATHERINECARROLL.COM)
+                        </Text>
+                        <Text style={styles.featureWideTitle}>
+                            M13 – Analítica Web y Marketing
+                        </Text>
+                        <Text style={styles.featureWideDesc}>
+                            Consulta visitantes reales, sesiones, páginas más visitadas, evolución
+                            diaria, fuentes de tráfico, desplazamiento, clics comerciales y
+                            dispositivos de la landing pública, con exportación a CSV y privacidad
+                            Consent Mode v2.
+                        </Text>
+                    </View>
+                    <TouchableOpacity
+                        style={styles.experienceButton}
+                        onPress={() => router.push('/(designer)/analytics' as any)}
+                        activeOpacity={0.88}
+                    >
+                        <Text style={styles.experienceButtonText}>
+                            ABRIR M13 · ANALÍTICA WEB
+                        </Text>
+                        <Text style={styles.experienceButtonArrow}>→</Text>
+                    </TouchableOpacity>
+                </View>
+
                 {/* ============================================================== */}
                 {/* 8. MANIFIESTO EDITORIAL — Franja Oscura                        */}
                 {/* ============================================================== */}
@@ -1584,6 +1612,25 @@ const styles = StyleSheet.create({
     },
     journalStatChipDraftText: {
         color: colors.champagneGold,
+    },
+    analyticsFeatureCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        padding: 22,
+        marginTop: 20,
+        marginBottom: 8,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 16,
+    },
+    analyticsFeatureTextCol: {
+        flex: 1,
+        minWidth: 260,
+        gap: 6,
     },
     journalShowcaseTitle: {
         fontFamily: typography.serif,

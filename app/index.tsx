@@ -23,6 +23,10 @@ import {
 } from '../src/context/LandingLanguageContext';
 import { LanguageSelector } from '../src/components/LanguageSelector';
 import { EditorialJournalSection } from '../src/components/journal/EditorialJournalSection';
+import {
+    trackCollectionView,
+    trackContactClick,
+} from '../src/services/webAnalyticsTracker';
 import { resolveHomeContinueRoute } from '../src/utils/homeRoute';
 
 function HomeScreenContent() {
@@ -579,12 +583,13 @@ function HomeScreenContent() {
 
                                     <TouchableOpacity
                                         style={styles.featuredCta}
-                                        onPress={() =>
+                                        onPress={() => {
+                                            trackCollectionView(service.id, sText.title);
                                             router.push({
                                                 pathname: '/contacto',
                                                 params: { servicio: service.id },
-                                            })
-                                        }
+                                            });
+                                        }}
                                         activeOpacity={0.88}
                                     >
                                         <Text style={styles.featuredCtaText}>{t.featuredServices.ctaCard}</Text>
@@ -736,7 +741,10 @@ function HomeScreenContent() {
                     </Text>
                     <TouchableOpacity
                         style={styles.finalHomeBtn}
-                        onPress={() => router.push('/contacto')}
+                        onPress={() => {
+                            trackContactClick('home_final_banner');
+                            router.push('/contacto');
+                        }}
                         activeOpacity={0.88}
                     >
                         <Text style={styles.finalHomeBtnText}>{t.contactBanner.cta}</Text>

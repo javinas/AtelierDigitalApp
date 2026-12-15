@@ -40,6 +40,11 @@ import {
     resolveEditorialImageSource,
 } from '../../src/utils/editorialHelpers';
 import { applyEditorialSeoMetadata } from '../../src/utils/editorialSeo';
+import {
+    trackGalleryInteraction,
+    trackImageInteraction,
+    trackJournalArticleView,
+} from '../../src/services/webAnalyticsTracker';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 
@@ -66,6 +71,9 @@ function ArticleDetailContent() {
             setPost(res.post);
             setRelatedEvent(res.relatedEvent);
             setLoading(false);
+            if (res.post?.slug) {
+                trackJournalArticleView(res.post.slug);
+            }
         })();
         return () => {
             active = false;
@@ -192,6 +200,7 @@ function ArticleDetailContent() {
                         <TouchableOpacity
                             style={styles.coverStage}
                             onPress={() => {
+                                trackImageInteraction(post.slug, 'article_cover');
                                 setLightboxIndex(0);
                                 setLightboxVisible(true);
                             }}
@@ -267,6 +276,7 @@ function ArticleDetailContent() {
                                                 isDesktop && styles.galleryCardDesktop,
                                             ]}
                                             onPress={() => {
+                                                trackGalleryInteraction(post.slug, idx);
                                                 setLightboxIndex(
                                                     (post.cover_image_path ? 1 : 0) + idx,
                                                 );

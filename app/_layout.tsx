@@ -5,6 +5,7 @@ import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { AtelierSettingsProvider } from '../src/context/AtelierSettingsContext';
+import { WebAnalyticsBridge } from '../src/components/analytics/WebAnalyticsBridge';
 import { colors } from '../src/theme/colors';
 import { typography } from '../src/theme/typography';
 import { injectGlobalWebStyles } from '../src/theme/webStyles';
@@ -43,6 +44,7 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === 'finances' ||
             currentGroup === 'agenda' ||
             currentGroup === 'journal-studio' ||
+            currentGroup === 'analytics' ||
             pathname === '/creations' ||
             pathname === '/clients' ||
             pathname === '/patterns' ||
@@ -53,6 +55,7 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             pathname === '/finances' ||
             pathname === '/agenda' ||
             pathname === '/journal-studio' ||
+            pathname === '/analytics' ||
             isDesignerClientPortal;
         const isClientPortalExperience =
             currentGroup === 'mi-portal' ||
@@ -74,7 +77,9 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === 'journal-admin' ||
             pathname === '/journal-admin' ||
             currentGroup === 'finances-admin' ||
-            pathname === '/finances-admin';
+            pathname === '/finances-admin' ||
+            currentGroup === 'analytics-admin' ||
+            pathname === '/analytics-admin';
         const isSettingsLeaf =
             currentGroup === 'settings' ||
             currentScreen === 'settings' ||
@@ -272,6 +277,7 @@ export default function RootLayout() {
                             contentStyle: { backgroundColor: colors.ivoryWarm },
                         }}
                     />
+                    <WebAnalyticsBridge />
                 </NavigationGate>
             </AtelierSettingsProvider>
         </AuthProvider>

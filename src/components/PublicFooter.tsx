@@ -18,6 +18,7 @@ import {
     formatAtelierPublicLocation,
     normalizeInstagramHandle,
 } from '../utils/atelierFormatters';
+import { trackSocialMediaClick } from '../services/webAnalyticsTracker';
 
 export default function PublicFooter() {
     const { width } = useWindowDimensions();
@@ -36,6 +37,7 @@ export default function PublicFooter() {
     );
 
     const openInstagram = () => {
+        trackSocialMediaClick('instagram', 'public_footer');
         Linking.openURL(instagramUrl).catch((err) =>
             console.warn('Error al abrir Instagram:', err)
         );

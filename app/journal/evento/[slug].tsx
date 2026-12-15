@@ -42,6 +42,11 @@ import {
     resolveEditorialImageSource,
 } from '../../../src/utils/editorialHelpers';
 import { applyEditorialSeoMetadata } from '../../../src/utils/editorialSeo';
+import {
+    trackGalleryInteraction,
+    trackImageInteraction,
+    trackRunway7ContentView,
+} from '../../../src/services/webAnalyticsTracker';
 import { colors } from '../../../src/theme/colors';
 import { typography } from '../../../src/theme/typography';
 
@@ -68,6 +73,9 @@ function EventDetailContent() {
             setEvent(res.event);
             setRelatedPosts(res.relatedPosts);
             setLoading(false);
+            if (res.event?.slug) {
+                trackRunway7ContentView(res.event.slug);
+            }
         })();
         return () => {
             active = false;
@@ -165,6 +173,7 @@ function EventDetailContent() {
                         <TouchableOpacity
                             style={[styles.heroPosterCol, isDesktop && styles.heroPosterColDesktop]}
                             onPress={() => {
+                                trackImageInteraction(event.slug, 'event_poster');
                                 setLightboxIndex(0);
                                 setLightboxVisible(true);
                             }}
@@ -307,6 +316,7 @@ function EventDetailContent() {
                                                 isDesktop && styles.galleryCardDesktop,
                                             ]}
                                             onPress={() => {
+                                                trackGalleryInteraction(event.slug, idx);
                                                 setLightboxIndex(idx + 1);
                                                 setLightboxVisible(true);
                                             }}
