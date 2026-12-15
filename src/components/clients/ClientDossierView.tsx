@@ -76,6 +76,8 @@ const getPatternGarmentPhoto = (garmentType: string, creation?: Creation | null)
 interface ClientDossierViewProps {
     client: Client;
     onBack: () => void;
+    returnOriginLabel?: string | null;
+    onReturnToOrigin?: () => void;
     onEditClient?: (client: Client) => void;
     onOpenCad?: (params: {
         clientId: string;
@@ -90,6 +92,8 @@ interface ClientDossierViewProps {
 export function ClientDossierView({
     client,
     onBack,
+    returnOriginLabel,
+    onReturnToOrigin,
     onEditClient,
     onOpenCad,
     onOpenCreation,
@@ -441,9 +445,27 @@ export function ClientDossierView({
             {/* Barra superior editorial de navegación */}
             <View style={styles.topBar}>
                 <View style={styles.topBarInner}>
-                    <TouchableOpacity onPress={onBack} style={styles.backButton} activeOpacity={0.8}>
-                        <Text style={styles.backButtonText}>← Directorio de Clientas</Text>
-                    </TouchableOpacity>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                        {onReturnToOrigin && returnOriginLabel ? (
+                            <TouchableOpacity
+                                onPress={onReturnToOrigin}
+                                style={[
+                                    styles.backButton,
+                                    { backgroundColor: '#171411', borderColor: '#A78350' },
+                                ]}
+                                activeOpacity={0.85}
+                            >
+                                <Text style={[styles.backButtonText, { color: '#F8F2E9' }]}>
+                                    ← {returnOriginLabel}
+                                </Text>
+                            </TouchableOpacity>
+                        ) : null}
+                        <TouchableOpacity onPress={onBack} style={styles.backButton} activeOpacity={0.8}>
+                            <Text style={styles.backButtonText}>
+                                {onReturnToOrigin ? 'Directorio de Clientas' : '← Directorio de Clientas'}
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
 
                     {isWideHeader && (
                         <View style={styles.topBarBrandCenter}>

@@ -13,6 +13,7 @@ import {
     APPOINTMENT_TYPE_LABELS,
     LOCATION_SPACE_LABELS,
 } from './agendaLabels';
+import { getInitials } from './agendaFormatters';
 import { agendaStyles as styles } from './agendaStyles';
 
 export interface AppointmentCardProps {
@@ -24,6 +25,7 @@ export interface AppointmentCardProps {
     onEdit?: (item: UnifiedAgendaItem) => void;
     onCancel?: (item: UnifiedAgendaItem, reason: string) => Promise<boolean> | boolean;
     onShareOrExport?: (item: UnifiedAgendaItem) => void;
+    onNotifyClient?: (item: UnifiedAgendaItem) => void;
     onOpenClient?: (clientId: string) => void;
     onOpenCreation?: (creationId: string) => void;
     onOpenFittings?: () => void;
@@ -38,6 +40,7 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
     onEdit,
     onCancel,
     onShareOrExport,
+    onNotifyClient,
     onOpenClient,
     onOpenCreation,
     onOpenFittings,
@@ -110,16 +113,23 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
             </View>
 
             {(item.client_name || item.creation_name || item.supplier_name || item.assigned_staff) && (
-                <View style={{ gap: 2 }}>
+                <View style={{ gap: 4 }}>
                     {item.client_name ? (
-                        <Text style={styles.cardMetaText}>
-                            👤 Clienta: <Text style={{ fontWeight: '700', color: colors.atelierBlack }}>{item.client_name}</Text>
-                            {item.person_name ? ` (Sujeto: ${item.person_name})` : ''}
-                            {item.client_phone ? ` · ${item.client_phone}` : ''}
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                            <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: '#171411', alignItems: 'center', justifyContent: 'center' }}>
+                                <Text style={{ color: '#F8F2E9', fontSize: 10, fontWeight: '700' }}>
+                                    {getInitials(item.client_name)}
+                                </Text>
+                            </View>
+                            <Text style={[styles.cardMetaText, { flex: 1 }]}>
+                                <Text style={{ fontWeight: '700', color: colors.atelierBlack }}>{item.client_name}</Text>
+                                {item.person_name ? ` · Sujeto: ${item.person_name}` : ''}
+                                {item.client_phone ? ` · ${item.client_phone}` : ''}
+                            </Text>
+                        </View>
                     ) : (
                         <Text style={styles.cardMetaText}>
-                            🏷️ Actividad sin clienta asociada (interna / proveedor)
+                            🏷️ Actividad interna de taller o proveedor
                         </Text>
                     )}
 
@@ -236,6 +246,19 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({
                         activeOpacity={0.8}
                     >
                         <Text style={styles.actionBtnText}>Ir a Fitting M06 →</Text>
+                    </TouchableOpacity>
+                )}
+
+                {item.client_id && onNotifyClient && !isCancelled && (
+                    <TouchableOpacity
+                        disabled={busy}
+                        onPress={() => onNotifyClient(item)}
+                        style={[styles.actionBtn, { borderColor: '#3D6346', backgroundColor: '#F1F7F2' }]}
+                        activeOpacity={0.8}
+                    >
+                        <Text style={[styles.actionBtnText, { color: '#246B38' }]}>
+                            ✉ Notificar Clienta
+                        </Text>
                     </TouchableOpacity>
                 )}
 

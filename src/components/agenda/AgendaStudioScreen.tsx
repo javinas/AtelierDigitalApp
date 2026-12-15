@@ -45,7 +45,13 @@ import { agendaStyles as styles } from './agendaStyles';
 import { AgendaExportShareModal } from './AgendaExportShareModal';
 import { AppointmentCard } from './AppointmentCard';
 import { AppointmentFormModal } from './AppointmentFormModal';
+import { ClientAppointmentNotifyModal } from './ClientAppointmentNotifyModal';
 import { PrintableAgendaModal } from './PrintableAgendaModal';
+import {
+    formatBogotaShortDateEs,
+    formatWeekRangeEs,
+    humanizeAgendaErrorMessage,
+} from './agendaFormatters';
 
 export interface AgendaStudioScreenProps {
     onBack: () => void;
@@ -67,6 +73,7 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
     const { width } = useWindowDimensions();
     const isAuthorized = role === 'designer' || role === 'admin';
     const isDesktop = width >= 980;
+    const isMobile = width < 720;
 
     const [todayBogota, setTodayBogota] = useState<string>(() => getBogotaIsoDate());
     const [selectedDate, setSelectedDate] = useState<string>(() => getBogotaIsoDate());
@@ -85,11 +92,13 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
     const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
     const [quickFilter, setQuickFilter] = useState<QuickModeFilter>('active');
     const [spaceFilter, setSpaceFilter] = useState<AtelierLocationSpace | 'all'>('all');
-    const [mobileFiltersExpanded, setMobileFiltersExpanded] = useState<boolean>(false);
+    const [showAdvancedFilters, setShowAdvancedFilters] = useState<boolean>(false);
 
-    // Modal crear / reprogramar
+    // Modal crear / reprogramar / notificar clienta
     const [modalVisible, setModalVisible] = useState<boolean>(false);
     const [editingItem, setEditingItem] = useState<UnifiedAgendaItem | null>(null);
+    const [notifyItem, setNotifyItem] = useState<UnifiedAgendaItem | null>(null);
+    const [lastSavedAppointmentId, setLastSavedAppointmentId] = useState<string | null>(null);
 
     // Modales de exportación e impresión / calendarios externos (solo lectura)
     const [exportModalVisible, setExportModalVisible] = useState<boolean>(false);
@@ -187,12 +196,17 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
         });
     }, [items, quickFilter, sourceFilter, spaceFilter, searchQuery]);
 
-    const activeFiltersCount =
+    const advancedFiltersCount =
         (sourceFilter !== 'all' ? 1 : 0) +
-        (quickFilter !== 'active' ? 1 : 0) +
-        (spaceFilter !== 'all' ? 1 : 0) +
-        (searchQuery.trim() ? 1 : 0);
-    const showFiltersBlock = isDesktop || mobileFiltersExpanded;
+        (spaceFilter !== 'all' ? 1 : 0);
+
+    const lastSavedNotifyItem = useMemo(
+        () =>
+            lastSavedAppointmentId
+                ? items.find((i) => i.appointment_id === lastSavedAppointmentId && Boolean(i.client_id)) || null
+                : null,
+        [items, lastSavedAppointmentId],
+    );
 
     const itemsInViewRange = useMemo(() => {
         return filteredItems.filter(
@@ -248,9 +262,10 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
         });
         setMutating(false);
         if (error) {
-            setErrorBanner(error.message);
+            setErrorBanner(humanizeAgendaErrorMessage(error.message));
             return;
         }
+        setLastSavedAppointmentId(null);
         setSuccessBanner(`Cita “${item.title}” confirmada.`);
         await loadAgenda(true);
     };
@@ -268,9 +283,10 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
         });
         setMutating(false);
         if (error) {
-            setErrorBanner(error.message);
+            setErrorBanner(humanizeAgendaErrorMessage(error.message));
             return;
         }
+        setLastSavedAppointmentId(null);
         setSuccessBanner(`Actividad “${item.title}” marcada como realizada.`);
         await loadAgenda(true);
     };
@@ -288,9 +304,10 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
         });
         setMutating(false);
         if (error) {
-            setErrorBanner(error.message);
+            setErrorBanner(humanizeAgendaErrorMessage(error.message));
             return false;
         }
+        setLastSavedAppointmentId(null);
         setSuccessBanner(`Cita “${item.title}” cancelada en bitácora; horario liberado.`);
         await loadAgenda(true);
         return true;
@@ -315,11 +332,12 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
         );
     }
 
+    const weekRangeLabel = formatWeekRangeEs(weekDates[0], weekDates[6]);
     const periodHeading =
         viewMode === 'day'
             ? formatBogotaDateHeading(selectedDate)
             : viewMode === 'week'
-              ? `Semana ${weekDates[0]} → ${weekDates[6]}`
+              ? `Semana · ${weekRangeLabel}`
               : formatBogotaMonthHeading(selectedDate);
 
     return (
@@ -340,10 +358,10 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                     <View style={styles.dateNavRow}>
                         <TouchableOpacity
                             onPress={() => loadAgenda(true)}
-                            style={styles.navMiniBtn}
+                            style={[styles.navMiniBtn, { backgroundColor: 'rgba(255,255,255,0.08)', borderColor: 'rgba(230,217,200,0.3)' }]}
                             disabled={refreshing}
                         >
-                            <Text style={styles.navMiniBtnText}>
+                            <Text style={[styles.navMiniBtnText, { color: '#F8F2E9' }]}>
                                 {refreshing ? 'Actualizando...' : '↻ Actualizar'}
                             </Text>
                         </TouchableOpacity>
@@ -353,9 +371,9 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                                 setExportFocusedItem(null);
                                 setExportModalVisible(true);
                             }}
-                            style={[styles.navMiniBtn, { borderColor: colors.champagneGold, backgroundColor: '#FFFDF8' }]}
+                            style={[styles.navMiniBtn, { backgroundColor: 'rgba(167,131,80,0.16)', borderColor: '#A78350' }]}
                         >
-                            <Text style={styles.navMiniBtnText}>⤓ Exportar / Calendarios</Text>
+                            <Text style={[styles.navMiniBtnText, { color: '#F8F2E9' }]}>⤓ Exportar / Calendarios</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
@@ -386,9 +404,24 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                 ) : null}
 
                 {successBanner ? (
-                    <View style={styles.bannerSuccess}>
+                    <View style={[styles.bannerSuccess, { flexWrap: 'wrap' }]}>
                         <Text style={styles.bannerTextSuccess}>{successBanner}</Text>
-                        <TouchableOpacity onPress={() => setSuccessBanner(null)}>
+                        {lastSavedNotifyItem ? (
+                            <TouchableOpacity
+                                onPress={() => setNotifyItem(lastSavedNotifyItem)}
+                                style={[styles.actionBtn, { borderColor: '#3D6346', backgroundColor: '#FFFFFF' }]}
+                            >
+                                <Text style={[styles.actionBtnText, { color: '#246B38' }]}>
+                                    ✉ Enviar a {lastSavedNotifyItem.client_name || 'Clienta'}
+                                </Text>
+                            </TouchableOpacity>
+                        ) : null}
+                        <TouchableOpacity
+                            onPress={() => {
+                                setSuccessBanner(null);
+                                setLastSavedAppointmentId(null);
+                            }}
+                        >
                             <Text style={styles.bannerCloseText}>✕</Text>
                         </TouchableOpacity>
                     </View>
@@ -396,22 +429,22 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
 
                 {/* 4 KPIs DE ATELIER */}
                 <View style={styles.kpiGrid}>
-                    <View style={styles.kpiCard}>
+                    <View style={[styles.kpiCard, { borderTopColor: '#A78350', minWidth: isMobile ? '46%' : 150 }]}>
                         <Text style={styles.kpiLabel}>Citas & Hitos Hoy</Text>
                         <Text style={styles.kpiValue}>{overview.todayCount}</Text>
-                        <Text style={styles.kpiSub}>Hoy {todayBogota} (BOG)</Text>
+                        <Text style={styles.kpiSub}>{formatBogotaShortDateEs(todayBogota)} · BOG</Text>
                     </View>
-                    <View style={styles.kpiCard}>
+                    <View style={[styles.kpiCard, { borderTopColor: '#8A6A4A', minWidth: isMobile ? '46%' : 150 }]}>
                         <Text style={styles.kpiLabel}>Pruebas (7 días)</Text>
                         <Text style={styles.kpiValue}>{overview.weekFittingsCount}</Text>
                         <Text style={styles.kpiSub}>Consolida M06 + M08</Text>
                     </View>
-                    <View style={styles.kpiCard}>
+                    <View style={[styles.kpiCard, { borderTopColor: '#3D6346', minWidth: isMobile ? '46%' : 150 }]}>
                         <Text style={styles.kpiLabel}>Entregas (7 días)</Text>
                         <Text style={styles.kpiValue}>{overview.upcomingDeliveriesCount}</Text>
                         <Text style={styles.kpiSub}>Sin duplicar M03/M08</Text>
                     </View>
-                    <View style={styles.kpiCard}>
+                    <View style={[styles.kpiCard, { borderTopColor: '#2C5E8A', minWidth: isMobile ? '46%' : 150 }]}>
                         <Text style={styles.kpiLabel}>Por Confirmar</Text>
                         <Text style={styles.kpiValue}>{overview.pendingConfirmationCount}</Text>
                         <Text style={styles.kpiSub}>Citas M08 programadas</Text>
@@ -463,41 +496,54 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                         </View>
                     </View>
 
-                    {!isDesktop && (
+                    <View style={styles.filtersRow}>
+                        <TextInput
+                            value={searchQuery}
+                            onChangeText={setSearchQuery}
+                            placeholder="Buscar por clienta, creación, proveedor o espacio..."
+                            placeholderTextColor={colors.textMuted}
+                            style={styles.searchInput}
+                        />
                         <TouchableOpacity
-                            onPress={() => setMobileFiltersExpanded((prev) => !prev)}
+                            onPress={() => setShowAdvancedFilters((prev) => !prev)}
                             style={[
                                 styles.navMiniBtn,
-                                {
-                                    flexDirection: 'row',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    backgroundColor: colors.ivoryWarm,
-                                },
-                                activeFiltersCount > 0 && { borderColor: colors.champagneGold },
+                                { backgroundColor: colors.ivoryWarm },
+                                advancedFiltersCount > 0 && { borderColor: colors.champagneGold },
                             ]}
                         >
                             <Text style={styles.navMiniBtnText}>
-                                🔍 Filtros y búsqueda{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ''}
-                            </Text>
-                            <Text style={styles.navMiniBtnText}>
-                                {mobileFiltersExpanded ? '▲ Ocultar' : '▼ Mostrar'}
+                                ⚙ Origen y espacios{advancedFiltersCount > 0 ? ` (${advancedFiltersCount})` : ''} {showAdvancedFilters ? '▲' : '▼'}
                             </Text>
                         </TouchableOpacity>
-                    )}
+                    </View>
 
-                    {showFiltersBlock && (
-                        <>
-                            <View style={styles.filtersRow}>
-                                <TextInput
-                                    value={searchQuery}
-                                    onChangeText={setSearchQuery}
-                                    placeholder="Buscar por clienta, creación, proveedor o espacio..."
-                                    placeholderTextColor={colors.textMuted}
-                                    style={styles.searchInput}
-                                />
-                            </View>
+                    <View style={styles.chipScroll}>
+                        {([
+                            { id: 'active', label: 'Activas' },
+                            { id: 'pending_confirm', label: 'Por confirmar' },
+                            { id: 'internal_only', label: 'Solo internas / prov.' },
+                            { id: 'include_cancelled', label: 'Incluir canceladas' },
+                        ] as { id: QuickModeFilter; label: string }[]).map((qf) => (
+                            <TouchableOpacity
+                                key={qf.id}
+                                onPress={() => setQuickFilter(qf.id)}
+                                style={[styles.filterChip, quickFilter === qf.id && styles.filterChipActive]}
+                            >
+                                <Text
+                                    style={[
+                                        styles.filterChipText,
+                                        quickFilter === qf.id && styles.filterChipTextActive,
+                                    ]}
+                                >
+                                    {qf.label}
+                                </Text>
+                            </TouchableOpacity>
+                        ))}
+                    </View>
 
+                    {showAdvancedFilters && (
+                        <View style={{ gap: 10, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#EFE6D8' }}>
                             <View style={styles.chipScroll}>
                                 {([
                                     { id: 'all', label: 'Todo el Atelier' },
@@ -518,28 +564,6 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                                             ]}
                                         >
                                             {sf.label}
-                                        </Text>
-                                    </TouchableOpacity>
-                                ))}
-
-                                {([
-                                    { id: 'active', label: 'Activas' },
-                                    { id: 'pending_confirm', label: 'Por confirmar' },
-                                    { id: 'internal_only', label: 'Sin clienta (Internas/Prov.)' },
-                                    { id: 'include_cancelled', label: 'Incluir canceladas' },
-                                ] as { id: QuickModeFilter; label: string }[]).map((qf) => (
-                                    <TouchableOpacity
-                                        key={qf.id}
-                                        onPress={() => setQuickFilter(qf.id)}
-                                        style={[styles.filterChip, quickFilter === qf.id && styles.filterChipActive]}
-                                    >
-                                        <Text
-                                            style={[
-                                                styles.filterChipText,
-                                                quickFilter === qf.id && styles.filterChipTextActive,
-                                            ]}
-                                        >
-                                            {qf.label}
                                         </Text>
                                     </TouchableOpacity>
                                 ))}
@@ -566,7 +590,7 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                                     </TouchableOpacity>
                                 ))}
                             </View>
-                        </>
+                        </View>
                     )}
                 </View>
 
@@ -582,10 +606,18 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                         <View style={[styles.primaryColumn, !isDesktop && { width: '100%' }]}>
                             {viewMode === 'week' && (
                                 <View style={styles.sectionCard}>
-                                    <Text style={styles.sectionTitle}>Vista Semanal ({weekDates[0]} → {weekDates[6]})</Text>
-                                    <View style={styles.weekGrid}>
+                                    <Text style={styles.sectionTitle}>Vista Semanal · {weekRangeLabel}</Text>
+                                    <ScrollView
+                                        horizontal={isMobile}
+                                        showsHorizontalScrollIndicator={false}
+                                        contentContainerStyle={[
+                                            styles.weekGrid,
+                                            isMobile && { flexWrap: 'nowrap' },
+                                        ]}
+                                    >
                                         {weekDates.map((d, idx) => {
-                                            const dayCount = filteredItems.filter((it) => it.bogota_date === d).length;
+                                            const dayEvents = filteredItems.filter((it) => it.bogota_date === d);
+                                            const dayCount = dayEvents.length;
                                             const isSelected = d === selectedDate;
                                             const isToday = d === todayBogota;
                                             return (
@@ -594,22 +626,36 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                                                     onPress={() => setSelectedDate(d)}
                                                     style={[
                                                         styles.weekDayBtn,
+                                                        isMobile && { minWidth: 96, flex: 0 },
                                                         isSelected && styles.weekDayBtnSelected,
                                                     ]}
                                                 >
                                                     <Text style={[styles.kpiLabel, isToday && { color: colors.champagneGold }]}>
                                                         {WEEKDAY_SHORT_ES[idx]} {isToday ? '· HOY' : ''}
                                                     </Text>
-                                                    <Text style={{ fontSize: 15, fontWeight: '700', color: colors.atelierBlack }}>
-                                                        {d.slice(8)}
+                                                    <Text style={{ fontSize: 16, fontWeight: '700', color: colors.atelierBlack }}>
+                                                        {Number(d.slice(8))}
                                                     </Text>
-                                                    <Text style={styles.kpiSub}>
-                                                        {dayCount} {dayCount === 1 ? 'actividad' : 'actividades'}
-                                                    </Text>
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                                                        {dayEvents.slice(0, 4).map((ev) => (
+                                                            <View
+                                                                key={ev.agenda_item_id}
+                                                                style={{
+                                                                    width: 6,
+                                                                    height: 6,
+                                                                    borderRadius: 3,
+                                                                    backgroundColor: AGENDA_SOURCE_META[ev.source_kind].accent,
+                                                                }}
+                                                            />
+                                                        ))}
+                                                        <Text style={styles.kpiSub}>
+                                                            {dayCount} {dayCount === 1 ? 'cita' : 'citas'}
+                                                        </Text>
+                                                    </View>
                                                 </TouchableOpacity>
                                             );
                                         })}
-                                    </View>
+                                    </ScrollView>
                                 </View>
                             )}
 
@@ -715,6 +761,7 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                                                         setExportFocusedItem(it);
                                                         setExportModalVisible(true);
                                                     }}
+                                                    onNotifyClient={(it) => setNotifyItem(it)}
                                                     onOpenClient={onOpenClient}
                                                     onOpenCreation={onOpenCreation}
                                                     onOpenFittings={onOpenFittings}
@@ -767,6 +814,7 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                                                         setExportFocusedItem(it);
                                                         setExportModalVisible(true);
                                                     }}
+                                                    onNotifyClient={(it) => setNotifyItem(it)}
                                                     onOpenClient={onOpenClient}
                                                     onOpenCreation={onOpenCreation}
                                                     onOpenFittings={onOpenFittings}
@@ -781,7 +829,7 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                         {/* PANEL LATERAL / INFERIOR: RESUMEN DEL DÍA Y PRÓXIMAS ACTIVIDADES */}
                         <View style={[styles.sideColumn, !isDesktop && { width: '100%' }]}>
                             <View style={styles.sectionCard}>
-                                <Text style={styles.eyebrow}>✦ HOY EN EL ATELIER ({todayBogota})</Text>
+                                <Text style={styles.eyebrow}>✦ HOY EN EL ATELIER ({formatBogotaShortDateEs(todayBogota)})</Text>
                                 <Text style={styles.sectionTitle}>Resumen del Día</Text>
                                 {overview.todayItems.length === 0 ? (
                                     <Text style={styles.sectionSubtitle}>
@@ -830,7 +878,7 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                                                 style={[styles.cardNotesBox, { gap: 2 }]}
                                             >
                                                 <Text style={{ fontSize: 11, fontWeight: '700', color: colors.bronze }}>
-                                                    {it.bogota_date} · {it.bogota_start_time} · {AGENDA_SOURCE_META[it.source_kind].badge}
+                                                    {formatBogotaShortDateEs(it.bogota_date)} · {it.bogota_start_time} · {AGENDA_SOURCE_META[it.source_kind].badge}
                                                 </Text>
                                                 <Text style={{ fontSize: 13, fontWeight: '700', color: colors.atelierBlack }}>
                                                     {it.title}
@@ -857,9 +905,10 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                     setModalVisible(false);
                     setEditingItem(null);
                 }}
-                onSaved={async (_appointment, msg) => {
+                onSaved={async (appointment, msg) => {
                     setModalVisible(false);
                     setEditingItem(null);
+                    setLastSavedAppointmentId(appointment.client_id ? appointment.id : null);
                     setSuccessBanner(msg);
                     await loadAgenda(true);
                 }}
@@ -898,6 +947,12 @@ export const AgendaStudioScreen: React.FC<AgendaStudioScreenProps> = ({
                 visible={Boolean(printableDataset)}
                 dataset={printableDataset}
                 onClose={() => setPrintableDataset(null)}
+            />
+
+            <ClientAppointmentNotifyModal
+                visible={Boolean(notifyItem)}
+                item={notifyItem}
+                onClose={() => setNotifyItem(null)}
             />
         </View>
     );

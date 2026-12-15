@@ -14,6 +14,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useAuth } from '../../src/context/AuthContext';
 import { useAtelierSettings } from '../../src/context/AtelierSettingsContext';
 import { useJournalShowcaseSummary } from '../../src/hooks/useJournalShowcaseSummary';
+import { usePendingRegistrationsCount } from '../../src/hooks/usePendingRegistrationsCount';
 import { supabase } from '../../src/supabase';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
@@ -60,6 +61,7 @@ export default function DesignerHomeScreen() {
     const { publicSettings } = useAtelierSettings();
     const { width } = useWindowDimensions();
     const journalShowcase = useJournalShowcaseSummary();
+    const { pendingCount: pendingRegistrationsCount } = usePendingRegistrationsCount();
 
     const [pulse, setPulse] = useState<AtelierPulseSnapshot>({
         clientsCount: null,
@@ -516,6 +518,34 @@ export default function DesignerHomeScreen() {
                         </View>
                     </View>
                 </View>
+
+                {pendingRegistrationsCount > 0 ? (
+                    <TouchableOpacity
+                        style={styles.pendingRegAlertBanner}
+                        onPress={() =>
+                            router.push('/(designer)/clients?tab=pending_registrations' as any)
+                        }
+                        activeOpacity={0.86}
+                    >
+                        <View style={styles.pendingRegAlertTextCol}>
+                            <Text style={styles.pendingRegAlertEyebrow}>
+                                🔔 SEGURIDAD M09 · SOLICITUDES DE INGRESO
+                            </Text>
+                            <Text style={styles.pendingRegAlertTitle}>
+                                Tienes {pendingRegistrationsCount} registro
+                                {pendingRegistrationsCount === 1 ? '' : 's'} pendiente
+                                {pendingRegistrationsCount === 1 ? '' : 's'} de aprobación
+                            </Text>
+                            <Text style={styles.pendingRegAlertSub}>
+                                Cuentas creadas desde la landing web esperando vinculación en M01 y
+                                autorización de Portal M09.
+                            </Text>
+                        </View>
+                        <View style={styles.pendingRegAlertCta}>
+                            <Text style={styles.pendingRegAlertCtaText}>Revisar Bandeja →</Text>
+                        </View>
+                    </TouchableOpacity>
+                ) : null}
 
                 {/* ============================================================== */}
                 {/* 3. PULSO EN VIVO DEL ATELIER (4 KPIs elegantes en tiempo real) */}
@@ -1806,5 +1836,50 @@ const styles = StyleSheet.create({
         fontSize: 11,
         color: colors.textMuted,
         textAlign: 'center',
+    },
+    pendingRegAlertBanner: {
+        backgroundColor: '#171411',
+        borderWidth: 1,
+        borderColor: '#A78350',
+        borderRadius: 12,
+        paddingHorizontal: 18,
+        paddingVertical: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 12,
+    },
+    pendingRegAlertTextCol: {
+        flex: 1,
+        minWidth: 220,
+        gap: 3,
+    },
+    pendingRegAlertEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.4,
+        color: '#A78350',
+    },
+    pendingRegAlertTitle: {
+        fontFamily: typography.serif,
+        fontSize: 17,
+        fontWeight: '700',
+        color: '#F8F2E9',
+    },
+    pendingRegAlertSub: {
+        fontSize: 12,
+        color: '#D7C7B2',
+    },
+    pendingRegAlertCta: {
+        backgroundColor: '#A78350',
+        borderRadius: 8,
+        paddingVertical: 9,
+        paddingHorizontal: 14,
+    },
+    pendingRegAlertCtaText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#171411',
     },
 });

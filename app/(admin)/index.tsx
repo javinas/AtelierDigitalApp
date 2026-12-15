@@ -26,6 +26,7 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useAuth } from '../../src/context/AuthContext';
 import { useJournalShowcaseSummary } from '../../src/hooks/useJournalShowcaseSummary';
+import { usePendingRegistrationsCount } from '../../src/hooks/usePendingRegistrationsCount';
 import { supabase } from '../../src/supabase';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
@@ -93,6 +94,7 @@ export default function AdminHomeScreen() {
     const { profile, signOut } = useAuth();
     const { width } = useWindowDimensions();
     const journalShowcase = useJournalShowcaseSummary();
+    const { pendingCount: pendingRegistrationsCount } = usePendingRegistrationsCount();
     const isDesktop = width >= 960;
     const isMobile = width < 680;
 
@@ -630,6 +632,33 @@ export default function AdminHomeScreen() {
                     </View>
                 </View>
             </View>
+
+            {pendingRegistrationsCount > 0 ? (
+                <TouchableOpacity
+                    style={styles.pendingRegAlertBanner}
+                    onPress={() =>
+                        router.push('/(admin)/clients?tab=pending_registrations' as any)
+                    }
+                    activeOpacity={0.86}
+                >
+                    <View style={styles.pendingRegAlertTextCol}>
+                        <Text style={styles.pendingRegAlertEyebrow}>
+                            🔔 M09 ZERO TRUST · REGISTROS PENDIENTES
+                        </Text>
+                        <Text style={styles.pendingRegAlertTitle}>
+                            {pendingRegistrationsCount} cuenta
+                            {pendingRegistrationsCount === 1 ? '' : 's'} nueva
+                            {pendingRegistrationsCount === 1 ? '' : 's'} esperando aprobación de ingreso
+                        </Text>
+                        <Text style={styles.pendingRegAlertSub}>
+                            Revisa sus datos, vincula o crea su ficha en M01 y habilita su acceso al Portal M09.
+                        </Text>
+                    </View>
+                    <View style={styles.pendingRegAlertCta}>
+                        <Text style={styles.pendingRegAlertCtaText}>Revisar Solicitudes →</Text>
+                    </View>
+                </TouchableOpacity>
+            ) : null}
 
             {/* ZONA 3: Navegación Visual Moderna en Tarjetas Editoriales (3×2 Desktop / 2×3 Móvil) */}
             <View
@@ -3136,5 +3165,51 @@ const styles = StyleSheet.create({
         fontSize: 11,
         fontWeight: '700',
         color: colors.atelierBlack,
+    },
+    pendingRegAlertBanner: {
+        backgroundColor: '#171411',
+        borderWidth: 1,
+        borderColor: '#A78350',
+        borderRadius: 12,
+        paddingHorizontal: 18,
+        paddingVertical: 14,
+        marginBottom: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 12,
+    },
+    pendingRegAlertTextCol: {
+        flex: 1,
+        minWidth: 220,
+        gap: 3,
+    },
+    pendingRegAlertEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.4,
+        color: '#A78350',
+    },
+    pendingRegAlertTitle: {
+        fontFamily: typography.serif,
+        fontSize: 17,
+        fontWeight: '700',
+        color: '#F8F2E9',
+    },
+    pendingRegAlertSub: {
+        fontSize: 12,
+        color: '#D7C7B2',
+    },
+    pendingRegAlertCta: {
+        backgroundColor: '#A78350',
+        borderRadius: 8,
+        paddingVertical: 9,
+        paddingHorizontal: 14,
+    },
+    pendingRegAlertCtaText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#171411',
     },
 });

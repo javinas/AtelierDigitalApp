@@ -14,6 +14,7 @@ import {
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import { fetchClients } from '../../services/clientService';
@@ -30,10 +31,14 @@ import {
     generateAgendaIdempotencyKey,
     getBogotaIsoDate,
     getBogotaMonthGridDates,
-    isAutomatedTestClientRecord,
     scheduleAtelierAppointment,
     updateAtelierAppointment,
 } from '../../services/agendaService';
+import {
+    getInitials,
+    humanizeAgendaErrorMessage,
+    isHiddenTestClient,
+} from './agendaFormatters';
 import { colors } from '../../theme/colors';
 import {
     AppointmentType,
@@ -50,6 +55,7 @@ import {
     APPOINTMENT_TYPE_LABELS,
     APPOINTMENT_TYPE_OPTIONS,
     DURATION_PRESET_MINUTES,
+    LOCATION_SPACE_LABELS,
     LOCATION_SPACE_OPTIONS,
     WEEKDAY_SHORT_ES,
 } from './agendaLabels';
@@ -90,6 +96,9 @@ const AppointmentFormContent: React.FC<AppointmentFormModalProps> = ({
     onSaved,
     onConflictReload,
 }) => {
+    const { width: viewportWidth } = useWindowDimensions();
+    const isWideModal = viewportWidth >= 820;
+
     const isEditing = Boolean(initialItem && initialItem.source_kind === 'm08_appointment' && initialItem.appointment_id);
     const initialBogota = useMemo(
         () => (isEditing && initialItem ? extractBogotaDateAndTime(initialItem.starts_at) : null),
@@ -134,6 +143,7 @@ const AppointmentFormContent: React.FC<AppointmentFormModalProps> = ({
         isEditing && initialItem ? initialItem.supplier_id : null
     );
     const [clientFilter, setClientFilter] = useState('');
+    const [showTestClients, setShowTestClients] = useState(false);
 
     const [assignedStaff, setAssignedStaff] = useState(
         isEditing && initialItem ? initialItem.assigned_staff || 'Katherine Carroll' : 'Katherine Carroll'
@@ -173,14 +183,54 @@ const AppointmentFormContent: React.FC<AppointmentFormModalProps> = ({
         };
     }, []);
 
+    const hiddenTestClientsCount = useMemo(
+        () => clients.filter((c) => isHiddenTestClient(c) && c.id !== clientId).length,
+        [clients, clientId],
+    );
+
     const filteredClients = useMemo(() => {
         const visiblePool = clients.filter(
-            (c) => c.id === clientId || !isAutomatedTestClientRecord(c.full_name)
+            (c) => showTestClients || c.id === clientId || !isHiddenTestClient(c),
         );
         const q = clientFilter.trim().toLowerCase();
-        if (!q) return visiblePool.slice(0, 12);
-        return visiblePool.filter((c) => c.full_name.toLowerCase().includes(q)).slice(0, 12);
-    }, [clients, clientFilter, clientId]);
+        if (!q) return visiblePool.slice(0, 14);
+        return visiblePool
+            .filter(
+                (c) =>
+                    c.full_name.toLowerCase().includes(q) ||
+                    (c.phone || '').toLowerCase().includes(q) ||
+                    (c.city || '').toLowerCase().includes(q),
+            )
+            .slice(0, 14);
+    }, [clients, clientFilter, clientId, showTestClients]);
+
+    const selectedClientRecord = useMemo(
+        () => clients.find((c) => c.id === clientId) || null,
+        [clients, clientId],
+    );
+
+    const busyTimePresets = useMemo(() => {
+        const busy = new Set<string>();
+        if (locationSpace === 'virtual' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+            return busy;
+        }
+        for (const preset of TIME_PRESETS) {
+            const pStart = buildBogotaTimestamptz(dateStr, preset);
+            const pEnd = addMinutesToBogotaIso(dateStr, preset, durationMinutes);
+            if (!pStart || !pEnd) continue;
+            const overlaps = findLocalSpaceOverlaps(
+                existingItems,
+                locationSpace,
+                pStart,
+                pEnd,
+                isEditing ? initialItem?.appointment_id : null,
+            );
+            if (overlaps.length > 0) {
+                busy.add(preset);
+            }
+        }
+        return busy;
+    }, [existingItems, locationSpace, dateStr, durationMinutes, isEditing, initialItem?.appointment_id]);
 
     const creationsForSelectedClient = useMemo(() => {
         if (!clientId) return [];
@@ -301,7 +351,7 @@ const AppointmentFormContent: React.FC<AppointmentFormModalProps> = ({
             setSaving(false);
 
             if (error || !data?.appointment) {
-                setErrorMessage(error?.message || 'No se pudo actualizar la cita.');
+                setErrorMessage(humanizeAgendaErrorMessage(error?.message || 'No se pudo actualizar la cita.'));
                 setIsConcurrencyError(error?.code === M08_ERROR_NAMES.CONCURRENCY_CONFLICT);
                 return;
             }
@@ -326,7 +376,7 @@ const AppointmentFormContent: React.FC<AppointmentFormModalProps> = ({
         setSaving(false);
 
         if (error || !data?.appointment) {
-            setErrorMessage(error?.message || 'No se pudo programar la cita.');
+            setErrorMessage(humanizeAgendaErrorMessage(error?.message || 'No se pudo programar la cita.'));
             return;
         }
         onSaved(data.appointment, 'Compromiso agendado correctamente (hora Colombia).');
@@ -348,25 +398,9 @@ const AppointmentFormContent: React.FC<AppointmentFormModalProps> = ({
                     </View>
 
                     <ScrollView contentContainerStyle={styles.modalBody}>
-                        {errorMessage ? (
-                            <View style={styles.bannerError}>
-                                <Text style={styles.bannerTextError}>{errorMessage}</Text>
-                                {isConcurrencyError && onConflictReload ? (
-                                    <TouchableOpacity onPress={onConflictReload} style={styles.actionBtn}>
-                                        <Text style={styles.actionBtnText}>Recargar agenda</Text>
-                                    </TouchableOpacity>
-                                ) : null}
-                            </View>
-                        ) : null}
-
-                        {localOverlaps.length > 0 && (
-                            <View style={[styles.bannerError, { backgroundColor: '#FFF8E7', borderColor: '#F2D48E' }]}>
-                                <Text style={[styles.bannerTextError, { color: '#9A6700' }]}>
-                                    ⚠ Conflicto horario en este espacio con “{localOverlaps[0].title}” ({localOverlaps[0].bogota_start_time}–{localOverlaps[0].bogota_end_time}). La base de datos bloqueará reservas simultáneas en el mismo espacio.
-                                </Text>
-                            </View>
-                        )}
-
+                        <View style={isWideModal ? { flexDirection: 'row', gap: 18, alignItems: 'flex-start' } : { gap: 14 }}>
+                            <View style={isWideModal ? { flex: 1, minWidth: 0, gap: 14 } : { gap: 14 }}>
+                                <Text style={[styles.eyebrow, { marginBottom: -6 }]}>1. ACTIVIDAD & CLIENTA / TALLER</Text>
                         <View>
                             <Text style={styles.fieldLabel}>Tipo de Actividad o Cita</Text>
                             <View style={styles.chipScroll}>
@@ -402,7 +436,10 @@ const AppointmentFormContent: React.FC<AppointmentFormModalProps> = ({
                                 style={styles.input}
                             />
                         </View>
+                            </View>
 
+                            <View style={isWideModal ? { flex: 1, minWidth: 0, gap: 14 } : { gap: 14 }}>
+                                <Text style={[styles.eyebrow, { marginBottom: -6 }]}>2. FECHA, HORARIO Y ESPACIO</Text>
                         <View style={{ gap: 8 }}>
                             <Text style={styles.fieldLabel}>Fecha de la Cita (Calendario Bogotá)</Text>
                             <View
@@ -657,22 +694,31 @@ const AppointmentFormContent: React.FC<AppointmentFormModalProps> = ({
                             </View>
 
                             <View style={styles.chipScroll}>
-                                {TIME_PRESETS.map((t) => (
-                                    <TouchableOpacity
-                                        key={t}
-                                        onPress={() => setStartTimeStr(t)}
-                                        style={[styles.filterChip, startTimeStr === t && styles.filterChipActive]}
-                                    >
-                                        <Text
+                                {TIME_PRESETS.map((t) => {
+                                    const isBusy = busyTimePresets.has(t);
+                                    const isSel = startTimeStr === t;
+                                    return (
+                                        <TouchableOpacity
+                                            key={t}
+                                            onPress={() => setStartTimeStr(t)}
                                             style={[
-                                                styles.filterChipText,
-                                                startTimeStr === t && styles.filterChipTextActive,
+                                                styles.filterChip,
+                                                isBusy && !isSel && { backgroundColor: '#FFF8E7', borderColor: '#F2D48E' },
+                                                isSel && styles.filterChipActive,
                                             ]}
                                         >
-                                            {t}
-                                        </Text>
-                                    </TouchableOpacity>
-                                ))}
+                                            <Text
+                                                style={[
+                                                    styles.filterChipText,
+                                                    isBusy && !isSel && { color: '#9A6700' },
+                                                    isSel && styles.filterChipTextActive,
+                                                ]}
+                                            >
+                                                {t}{isBusy ? ' · Ocupada' : ''}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
                             </View>
 
                             <View style={styles.chipScroll}>
@@ -722,13 +768,59 @@ const AppointmentFormContent: React.FC<AppointmentFormModalProps> = ({
                                 ))}
                             </View>
                         </View>
+                            </View>
+                        </View>
+
+                        <Text style={[styles.eyebrow, { marginTop: 4, marginBottom: -4 }]}>
+                            3. CLIENTA, CREACIÓN & DETALLES DE TALLER
+                        </Text>
 
                         <View style={{ gap: 8 }}>
-                            <Text style={styles.fieldLabel}>Clienta asociada (opcional)</Text>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                                <Text style={[styles.fieldLabel, { marginBottom: 0 }]}>Clienta asociada (opcional)</Text>
+                                {hiddenTestClientsCount > 0 ? (
+                                    <TouchableOpacity onPress={() => setShowTestClients((p) => !p)}>
+                                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#8A6A4A' }}>
+                                            {showTestClients ? 'Ocultar pruebas' : `Mostrar pruebas (${hiddenTestClientsCount})`}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ) : null}
+                            </View>
+
+                            {selectedClientRecord ? (
+                                <View style={[styles.cardNotesBox, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }]}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                                        <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#171411', alignItems: 'center', justifyContent: 'center' }}>
+                                            <Text style={{ color: '#F8F2E9', fontSize: 11, fontWeight: '700' }}>
+                                                {getInitials(selectedClientRecord.full_name)}
+                                            </Text>
+                                        </View>
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.atelierBlack }}>
+                                                {selectedClientRecord.full_name}
+                                            </Text>
+                                            <Text style={styles.cardMetaText}>
+                                                {selectedClientRecord.phone || 'Sin teléfono'}
+                                                {selectedClientRecord.city ? ` · ${selectedClientRecord.city}` : ''}
+                                            </Text>
+                                        </View>
+                                    </View>
+                                    <TouchableOpacity
+                                        onPress={() => {
+                                            setClientId(null);
+                                            setCreationId(null);
+                                        }}
+                                        style={styles.actionBtn}
+                                    >
+                                        <Text style={styles.actionBtnText}>✕ Quitar</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            ) : null}
+
                             <TextInput
                                 value={clientFilter}
                                 onChangeText={setClientFilter}
-                                placeholder="Filtrar clienta por nombre..."
+                                placeholder="Buscar clienta por nombre, teléfono o ciudad..."
                                 placeholderTextColor={colors.textMuted}
                                 style={styles.input}
                             />
@@ -930,18 +1022,39 @@ const AppointmentFormContent: React.FC<AppointmentFormModalProps> = ({
                     </ScrollView>
 
                     <View style={styles.modalFooter}>
-                        <TouchableOpacity onPress={onClose} style={styles.actionBtn} disabled={saving}>
-                            <Text style={styles.actionBtnText}>Cancelar</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                            onPress={handleSave}
-                            style={styles.primaryActionBtn}
-                            disabled={saving}
-                        >
-                            <Text style={styles.primaryActionBtnText}>
-                                {saving ? 'Guardando...' : isEditing ? 'Guardar Cambios' : 'Programar en Agenda'}
-                            </Text>
-                        </TouchableOpacity>
+                        {errorMessage ? (
+                            <View style={styles.bannerError}>
+                                <Text style={styles.bannerTextError}>{errorMessage}</Text>
+                                {isConcurrencyError && onConflictReload ? (
+                                    <TouchableOpacity onPress={onConflictReload} style={styles.actionBtn}>
+                                        <Text style={styles.actionBtnText}>Recargar agenda</Text>
+                                    </TouchableOpacity>
+                                ) : null}
+                            </View>
+                        ) : null}
+
+                        {localOverlaps.length > 0 ? (
+                            <View style={[styles.bannerError, { backgroundColor: '#FFF8E7', borderColor: '#F2D48E' }]}>
+                                <Text style={[styles.bannerTextError, { color: '#9A6700' }]}>
+                                    ⚠ Conflicto horario en {LOCATION_SPACE_LABELS[locationSpace] || locationSpace} con “{localOverlaps[0].title}” ({localOverlaps[0].bogota_start_time}–{localOverlaps[0].bogota_end_time}). Elige otra hora o espacio antes de guardar.
+                                </Text>
+                            </View>
+                        ) : null}
+
+                        <View style={styles.modalFooterButtons}>
+                            <TouchableOpacity onPress={onClose} style={styles.actionBtn} disabled={saving}>
+                                <Text style={styles.actionBtnText}>Cancelar</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={handleSave}
+                                style={styles.primaryActionBtn}
+                                disabled={saving}
+                            >
+                                <Text style={styles.primaryActionBtnText}>
+                                    {saving ? 'Guardando...' : isEditing ? 'Guardar Cambios' : 'Programar en Agenda'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
                 </View>
             </View>

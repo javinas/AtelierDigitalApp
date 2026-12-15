@@ -468,3 +468,92 @@ export async function cancelAtelierAppointment(
         return { data: null, error: formatAgendaError(err) };
     }
 }
+
+export interface SendAgendaReminderEmailPayload {
+    recipient_email: string;
+    client_name?: string;
+    subject: string;
+    message_body: string;
+    appointment_title?: string;
+    appointment_type_label?: string;
+    creation_name?: string | null;
+    bogota_date: string;
+    bogota_start_time: string;
+    bogota_end_time: string;
+    location_display?: string;
+    include_calendar_invite?: boolean;
+    agenda_item_id?: string;
+}
+
+export interface SendAgendaReminderEmailResult {
+    success: boolean;
+    recipient_email?: string;
+    log_id?: string | null;
+    calendar_attached?: boolean;
+    google_calendar_url?: string;
+    message?: string;
+    error?: string;
+    code?: string;
+}
+
+async function extractReminderFunctionError(error: unknown): Promise<string | null> {
+    if (!error || typeof error !== 'object') return null;
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+        try {
+            const cloned = typeof ctx.clone === 'function' ? ctx.clone() : ctx;
+            const parsed = (await cloned.json()) as { error?: string; message?: string };
+            const serverMsg = (parsed?.error || parsed?.message || '').trim();
+            if (serverMsg) return serverMsg;
+        } catch {
+            // Intentar leer como texto si no es JSON
+        }
+        try {
+            const clonedText = typeof ctx.clone === 'function' ? ctx.clone() : ctx;
+            const txt = (await clonedText.text()).trim();
+            if (txt) return txt.slice(0, 260);
+        } catch {
+            // Continuar con fallback
+        }
+    }
+    const msg = (error as { message?: string }).message;
+    return msg ? msg.trim() : null;
+}
+
+/**
+ * Envía el recordatorio de cita con invitación .ics y botón Google Calendar
+ * a través de la Edge Function autenticada `send-agenda-reminder-email`.
+ */
+export async function sendAgendaReminderEmail(
+    payload: SendAgendaReminderEmailPayload
+): Promise<SendAgendaReminderEmailResult> {
+    try {
+        const { data, error } = await supabase.functions.invoke('send-agenda-reminder-email', {
+            body: payload,
+        });
+
+        if (error) {
+            const extracted = await extractReminderFunctionError(error);
+            return {
+                success: false,
+                error: extracted || 'No fue posible enviar el recordatorio por correo.',
+            };
+        }
+
+        const parsed = (data || {}) as SendAgendaReminderEmailResult;
+        if (!parsed.success) {
+            return {
+                success: false,
+                code: parsed.code,
+                error: parsed.error || 'No fue posible completar el envío del correo.',
+            };
+        }
+
+        return parsed;
+    } catch (err: unknown) {
+        return {
+            success: false,
+            error: err instanceof Error ? err.message : 'Error inesperado al contactar el servicio de correo.',
+        };
+    }
+}

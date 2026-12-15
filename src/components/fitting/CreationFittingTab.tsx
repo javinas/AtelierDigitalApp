@@ -61,6 +61,8 @@ import {
 import { FittingApprovalModal } from './FittingApprovalModal';
 import { DeliveryCeremonyModal } from './DeliveryCeremonyModal';
 import { PrintableDeliveryCertificateModal } from './PrintableDeliveryCertificateModal';
+import { ClientAppointmentNotifyModal } from '../agenda/ClientAppointmentNotifyModal';
+import { mapFittingSessionToAgendaItem } from '../agenda/agendaFormatters';
 
 interface M02FittingContextState {
     patternExecutions: unknown[];
@@ -106,6 +108,7 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
     } | null>(null);
     const [sendingDeliveryEmail, setSendingDeliveryEmail] = useState<boolean>(false);
     const [certificateSession, setCertificateSession] = useState<FittingSession | null>(null);
+    const [notifySession, setNotifySession] = useState<FittingSession | null>(null);
 
     // --------------------------------------------------------------------------
     // ESTADO DE MODALES
@@ -820,6 +823,7 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
                                 }
                                 sendingDeliveryEmail={sendingDeliveryEmail}
                                 onEdit={handleOpenEditSession}
+                                onNotifyClient={(sess) => setNotifySession(sess)}
                                 onApprove={handleOpenApproveSession}
                                 onAddAdjustment={handleOpenAddAdjustment}
                                 onDeliver={handleOpenDelivery}
@@ -1012,6 +1016,14 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
                 onSendWhatsApp={(sess) => void handleSendDeliveryWhatsApp(sess)}
                 onSendEmail={(sess) => void handleSendDeliveryEmail(sess)}
                 onClose={() => setCertificateSession(null)}
+            />
+
+            <ClientAppointmentNotifyModal
+                visible={Boolean(notifySession)}
+                item={notifySession ? mapFittingSessionToAgendaItem(notifySession, creation) : null}
+                initialClientEmail={creation.client?.email || ''}
+                initialClientPhone={creation.client?.phone || ''}
+                onClose={() => setNotifySession(null)}
             />
         </View>
     );

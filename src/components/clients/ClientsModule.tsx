@@ -36,6 +36,8 @@ import { typography } from '../../theme/typography';
 import { FormInput } from '../FormInput';
 import { FormButton } from '../FormButton';
 import { ClientDossierView } from './ClientDossierView';
+import { PendingRegistrationsInbox } from './PendingRegistrationsInbox';
+import { usePendingRegistrationsCount } from '../../hooks/usePendingRegistrationsCount';
 import { router } from 'expo-router';
 import {
     Client,
@@ -72,6 +74,9 @@ interface ClientsModuleProps {
     onBack: () => void;
     titleBack?: string;
     initialDossierClientId?: string | null;
+    initialTab?: 'directory' | 'pending_registrations';
+    returnOriginLabel?: string | null;
+    onReturnToOrigin?: () => void;
     onNavigateToCreations?: (creationId?: string) => void;
     onNavigateToPattern?: (params: {
         clientId: string;
@@ -85,6 +90,9 @@ export function ClientsModule({
     onBack,
     titleBack = '← Volver al Atelier Diseñadora',
     initialDossierClientId,
+    initialTab = 'directory',
+    returnOriginLabel,
+    onReturnToOrigin,
     onNavigateToCreations,
     onNavigateToPattern,
 }: ClientsModuleProps) {
@@ -97,8 +105,16 @@ export function ClientsModule({
     const isTablet = windowWidth >= 768 && windowWidth < 1180;
     const isMobile = windowWidth < 768;
 
-    // Estado del Expediente Integral
+    // Estado del Expediente Integral y sección activa (Directorio vs Bandeja Pendientes)
     const [dossierClient, setDossierClient] = useState<Client | null>(null);
+    const [activeSection, setActiveSection] = useState<'directory' | 'pending_registrations'>(
+        initialTab
+    );
+    const {
+        pendingCount,
+        setPendingCount,
+        refresh: refreshPendingCount,
+    } = usePendingRegistrationsCount();
 
     // Estados de lista y filtros
     const [clients, setClients] = useState<Client[]>([]);
@@ -178,6 +194,34 @@ export function ClientsModule({
             cancelled = true;
         };
     }, [loadClients]);
+
+    useEffect(() => {
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled && initialTab) {
+                setActiveSection(initialTab);
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [initialTab]);
+
+    const handleOpenDossierFromInbox = useCallback(async (clientId: string) => {
+        const res = await fetchClients('all');
+        if (!res.error) {
+            setClients(res.data);
+            const found = res.data.find((c) => c.id === clientId);
+            if (found) {
+                setDossierClient(found);
+                return;
+            }
+        }
+        const localFound = clients.find((c) => c.id === clientId);
+        if (localFound) {
+            setDossierClient(localFound);
+        }
+    }, [clients]);
 
     // Conteo de registros de prueba/demostración
     const testDemoCount = useMemo(
@@ -641,6 +685,8 @@ export function ClientsModule({
             <ClientDossierView
                 client={dossierClient}
                 onBack={() => setDossierClient(null)}
+                returnOriginLabel={returnOriginLabel}
+                onReturnToOrigin={onReturnToOrigin}
                 onEditClient={(c) => {
                     setDossierClient(null);
                     handleOpenEdit(c);
@@ -733,6 +779,58 @@ export function ClientsModule({
                 </View>
             )}
 
+            {/* Selector de vista: Directorio vs Solicitudes Pendientes */}
+            <View style={styles.sectionSwitcherRow}>
+                <TouchableOpacity
+                    onPress={() => setActiveSection('directory')}
+                    style={[
+                        styles.sectionSwitchBtn,
+                        activeSection === 'directory' && styles.sectionSwitchBtnActive,
+                    ]}
+                    activeOpacity={0.85}
+                >
+                    <Text
+                        style={[
+                            styles.sectionSwitchText,
+                            activeSection === 'directory' && styles.sectionSwitchTextActive,
+                        ]}
+                    >
+                        Directorio de Clientas ({counts.total})
+                    </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                    onPress={() => setActiveSection('pending_registrations')}
+                    style={[
+                        styles.sectionSwitchBtn,
+                        pendingCount > 0 && activeSection !== 'pending_registrations' && styles.sectionSwitchBtnAlert,
+                        activeSection === 'pending_registrations' && styles.sectionSwitchBtnActive,
+                    ]}
+                    activeOpacity={0.85}
+                >
+                    <Text
+                        style={[
+                            styles.sectionSwitchText,
+                            activeSection === 'pending_registrations' && styles.sectionSwitchTextActive,
+                        ]}
+                    >
+                        🔔 Solicitudes Pendientes ({pendingCount})
+                    </Text>
+                </TouchableOpacity>
+            </View>
+
+            {activeSection === 'pending_registrations' ? (
+                <PendingRegistrationsInbox
+                    clients={clients}
+                    onClientsChanged={() => {
+                        void loadClients();
+                        void refreshPendingCount();
+                    }}
+                    onOpenClientDossier={(clientId) => void handleOpenDossierFromInbox(clientId)}
+                    onPendingCountChange={(count) => setPendingCount(count)}
+                />
+            ) : (
+                <>
             {/* Barra Editorial de Búsqueda y Filtros de Estado */}
             <View style={styles.controlsCard}>
                 <View style={styles.searchBox}>
@@ -1024,6 +1122,8 @@ export function ClientsModule({
                         );
                     })}
                 </View>
+            )}
+                </>
             )}
 
             {/* MODAL: FORMULARIO CREAR / EDITAR CLIENTA CON FOTOGRAFÍA EDITORIAL */}
@@ -2717,5 +2817,36 @@ const styles = StyleSheet.create({
     styleChipTextActive: {
         color: '#FCF6BA',
         fontWeight: '700',
+    },
+    sectionSwitcherRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginBottom: 16,
+    },
+    sectionSwitchBtn: {
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#E2D6C3',
+        backgroundColor: '#FAF7F2',
+    },
+    sectionSwitchBtnAlert: {
+        borderColor: '#A78350',
+        backgroundColor: '#FBF3E4',
+    },
+    sectionSwitchBtnActive: {
+        backgroundColor: '#171411',
+        borderColor: '#171411',
+    },
+    sectionSwitchText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#171411',
+        fontFamily: typography.sans,
+    },
+    sectionSwitchTextActive: {
+        color: '#F8F2E9',
     },
 });

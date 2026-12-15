@@ -89,6 +89,13 @@ export interface SmtpTransportConfig {
     socketTimeout: number;
 }
 
+export interface SmtpMailAttachment {
+    filename: string;
+    content: string;
+    contentType?: string;
+    encoding?: string;
+}
+
 export interface SmtpMailOptions {
     from: string;
     to: string;
@@ -96,6 +103,7 @@ export interface SmtpMailOptions {
     subject: string;
     html: string;
     text: string;
+    attachments?: SmtpMailAttachment[];
 }
 
 export interface SmtpSendInfo {
@@ -133,6 +141,7 @@ export interface DispatchByPurposeParams {
     subject: string;
     html: string;
     text: string;
+    attachments?: SmtpMailAttachment[];
     dedupeKey?: string;
     sensitiveValues?: readonly string[];
     supabaseAdmin?: any;
@@ -840,6 +849,9 @@ export async function dispatchEmailByPurpose(
                         subject: cleanSubject,
                         html: params.html,
                         text: params.text,
+                        ...(params.attachments && params.attachments.length > 0
+                            ? { attachments: params.attachments }
+                            : {}),
                     }),
                 validated.config.socketTimeout
             );

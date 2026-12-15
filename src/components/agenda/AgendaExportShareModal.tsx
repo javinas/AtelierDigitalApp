@@ -805,9 +805,11 @@ const AgendaExportShareContent: React.FC<AgendaExportShareModalProps> = ({
                 </ScrollView>
 
                 <View style={styles.modalFooter}>
-                    <TouchableOpacity onPress={onClose} style={styles.actionBtn}>
-                        <Text style={styles.actionBtnText}>Cerrar</Text>
-                    </TouchableOpacity>
+                    <View style={styles.modalFooterButtons}>
+                        <TouchableOpacity onPress={onClose} style={styles.actionBtn}>
+                            <Text style={styles.actionBtnText}>Cerrar</Text>
+                        </TouchableOpacity>
+                    </View>
                 </View>
             </View>
         </View>

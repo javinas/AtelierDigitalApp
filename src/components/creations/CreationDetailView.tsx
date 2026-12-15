@@ -56,6 +56,8 @@ import {
 export interface CreationDetailViewProps {
     selectedCreation: Creation;
     setSelectedCreation: (c: Creation | null) => void;
+    returnOriginLabel?: string | null;
+    onReturnToOrigin?: () => void;
     handleOpenEditModal: () => void;
     handleChangeStatus: (status: CreationStatus) => void;
     onOpenClient?: (clientId: string) => void;
@@ -69,6 +71,8 @@ export interface CreationDetailViewProps {
 export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
     selectedCreation,
     setSelectedCreation,
+    returnOriginLabel,
+    onReturnToOrigin,
     handleOpenEditModal,
     handleChangeStatus,
     onOpenClient,
@@ -178,13 +182,33 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
     return (
         <ScrollView contentContainerStyle={styles.detailScrollContent}>
             {/* Barra de navegación interna del detalle */}
-            <View style={styles.detailNavBar}>
-                <TouchableOpacity
-                    onPress={() => setSelectedCreation(null)}
-                    style={styles.detailBackBtn}
-                >
-                    <Text style={styles.detailBackBtnText}>← Volver a la Lista de Creaciones</Text>
-                </TouchableOpacity>
+            <View style={[styles.detailNavBar, { flexWrap: 'wrap', gap: 8 }]}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+                    {onReturnToOrigin && returnOriginLabel ? (
+                        <TouchableOpacity
+                            onPress={onReturnToOrigin}
+                            style={{
+                                backgroundColor: '#171411',
+                                borderWidth: 1,
+                                borderColor: '#A78350',
+                                borderRadius: 6,
+                                paddingHorizontal: 12,
+                                paddingVertical: 6,
+                            }}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#F8F2E9' }}>
+                                ← {returnOriginLabel}
+                            </Text>
+                        </TouchableOpacity>
+                    ) : null}
+                    <TouchableOpacity
+                        onPress={() => setSelectedCreation(null)}
+                        style={styles.detailBackBtn}
+                    >
+                        <Text style={styles.detailBackBtnText}>← Volver a la Lista de Creaciones</Text>
+                    </TouchableOpacity>
+                </View>
 
                 <View style={styles.detailNavActions}>
                     <TouchableOpacity

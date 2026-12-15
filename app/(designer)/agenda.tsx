@@ -14,13 +14,21 @@ export default function DesignerAgendaRoute() {
             onOpenClient={(clientId: string) => {
                 router.push({
                     pathname: '/(designer)/clients',
-                    params: { client_id: clientId },
+                    params: {
+                        client_id: clientId,
+                        returnTo: '/(designer)/agenda',
+                        returnLabel: 'Volver a Agenda M08',
+                    },
                 });
             }}
             onOpenCreation={(creationId: string) => {
                 router.push({
                     pathname: '/(designer)/creations',
-                    params: { creation_id: creationId },
+                    params: {
+                        creation_id: creationId,
+                        returnTo: '/(designer)/agenda',
+                        returnLabel: 'Volver a Agenda M08',
+                    },
                 });
             }}
             onOpenFittings={() => router.push('/(designer)/fittings')}

@@ -27,6 +27,7 @@ export interface FittingSessionCardProps {
     isUpdatingPortalVisibility?: boolean;
     sendingDeliveryEmail?: boolean;
     onEdit?: (session: FittingSession) => void;
+    onNotifyClient?: (session: FittingSession) => void;
     onApprove?: (session: FittingSession) => void;
     onAddAdjustment?: (session: FittingSession) => void;
     onDeliver?: (session: FittingSession) => void;
@@ -47,6 +48,7 @@ export const FittingSessionCard: React.FC<FittingSessionCardProps> = ({
     isUpdatingPortalVisibility = false,
     sendingDeliveryEmail = false,
     onEdit,
+    onNotifyClient,
     onApprove,
     onAddAdjustment,
     onDeliver,
@@ -421,6 +423,16 @@ export const FittingSessionCard: React.FC<FittingSessionCardProps> = ({
                         activeOpacity={0.8}
                     >
                         <Text style={styles.secondaryBtnText}>Editar Cita</Text>
+                    </TouchableOpacity>
+                )}
+
+                {!isSealed && !isDelivered && onNotifyClient && (
+                    <TouchableOpacity
+                        style={styles.secondaryBtn}
+                        onPress={() => onNotifyClient(session)}
+                        activeOpacity={0.8}
+                    >
+                        <Text style={styles.secondaryBtnText}>✉ Recordar Cita</Text>
                     </TouchableOpacity>
                 )}
 

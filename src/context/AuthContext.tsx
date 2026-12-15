@@ -17,7 +17,11 @@ interface AuthContextType {
         password: string,
         fullName: string,
         consents?: RegistrationConsents,
-    ) => Promise<{ error: string | null; needsEmailConfirmation: boolean }>;
+    ) => Promise<{
+        error: string | null;
+        needsEmailConfirmation: boolean;
+        userId?: string | null;
+    }>;
     signOut: () => Promise<{ error: string | null }>;
     resetPassword: (email: string) => Promise<{ error: string | null }>;
     refreshProfile: () => Promise<void>;
@@ -314,6 +318,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return {
                 error: null,
                 needsEmailConfirmation,
+                userId: data?.user?.id ?? null,
             };
         } catch (err: any) {
             return {

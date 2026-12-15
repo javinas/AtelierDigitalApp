@@ -33,6 +33,8 @@ export interface CreationsModuleProps {
     onBack: () => void;
     titleBack?: string;
     initialCreationId?: string | null;
+    returnOriginLabel?: string | null;
+    onReturnToOrigin?: () => void;
     onOpenClient?: (clientId: string) => void;
 }
 
@@ -40,6 +42,8 @@ export function CreationsModule({
     onBack,
     titleBack = '← Volver al Atelier',
     initialCreationId,
+    returnOriginLabel,
+    onReturnToOrigin,
     onOpenClient,
 }: CreationsModuleProps) {
     const state = useCreationsState({ initialCreationId });
@@ -164,6 +168,8 @@ export function CreationsModule({
                 <CreationDetailView
                     selectedCreation={selectedCreation}
                     setSelectedCreation={setSelectedCreation}
+                    returnOriginLabel={returnOriginLabel}
+                    onReturnToOrigin={onReturnToOrigin}
                     handleOpenEditModal={handleOpenEditModal}
                     handleChangeStatus={handleChangeStatus}
                     onOpenClient={onOpenClient}

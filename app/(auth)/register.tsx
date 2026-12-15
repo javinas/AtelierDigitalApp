@@ -22,6 +22,7 @@ import {
     PrivacyNoticeBanner,
 } from '../../src/components/PrivacyNoticeBanner';
 import { LEGAL_DOCUMENT_VERSIONS } from '../../src/constants/legalDocuments';
+import { notifyNewClientRegistration } from '../../src/services/registrationReviewService';
 
 export default function RegisterScreen() {
     const { signUp } = useAuth();
@@ -30,6 +31,7 @@ export default function RegisterScreen() {
 
     const [fullName, setFullName] = useState('');
     const [email, setEmail] = useState('');
+    const [phone, setPhone] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
 
@@ -88,7 +90,7 @@ export default function RegisterScreen() {
         }
 
         setLoading(true);
-        const { error, needsEmailConfirmation } = await signUp(
+        const { error, needsEmailConfirmation, userId } = await signUp(
             email,
             password,
             fullName,
@@ -105,8 +107,16 @@ export default function RegisterScreen() {
 
         if (error) {
             setErrorMessage(error);
-        } else if (needsEmailConfirmation) {
-            setConfirmationSent(true);
+        } else {
+            void notifyNewClientRegistration({
+                userId,
+                email: email.trim(),
+                fullName: fullName.trim(),
+                phone: phone.trim() || undefined,
+            });
+            if (needsEmailConfirmation) {
+                setConfirmationSent(true);
+            }
         }
     };
 
@@ -226,6 +236,15 @@ export default function RegisterScreen() {
                                         onChangeText={setEmail}
                                         autoCapitalize="none"
                                         keyboardType="email-address"
+                                        editable={!loading}
+                                    />
+
+                                    <FormInput
+                                        label="Teléfono / WhatsApp (opcional)"
+                                        placeholder="Ej. +57 300 000 0000"
+                                        value={phone}
+                                        onChangeText={setPhone}
+                                        keyboardType="phone-pad"
                                         editable={!loading}
                                     />
 
