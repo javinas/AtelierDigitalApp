@@ -24,6 +24,10 @@ import {
     formatQuoteHeaderTaxId,
 } from '../../utils/atelierFormatters';
 import { FITTING_ROUND_LABELS } from './fittingLabels';
+import {
+    buildDeliveryCertificateHtmlA4,
+    printEditorialHtmlA4,
+} from '../../utils/editorialPrintA4';
 
 export interface PrintableDeliveryCertificateModalProps {
     visible: boolean;
@@ -97,9 +101,25 @@ export const PrintableDeliveryCertificateModal: React.FC<
         'Katherine Carroll';
 
     const handlePrint = () => {
-        if (Platform.OS === 'web' && typeof window !== 'undefined') {
-            window.print();
-        }
+        if (Platform.OS !== 'web') return;
+        const html = buildDeliveryCertificateHtmlA4({
+            logoUrl: effectiveLogoUrl,
+            commercialName: publicSettings.commercial_name,
+            brandMetaLine,
+            taxIdLine,
+            deliveredDate,
+            roundLabel,
+            clientName,
+            clientContact:
+                creation.client?.email || creation.client?.phone || 'Encargo Privado de Atelier',
+            creationName: creation.name,
+            authorizedBy,
+            directorTitle:
+                publicSettings.creative_director_title || 'Directora Creativa · Diseñadora',
+            verifiedItems,
+            deliveryNotes: session.delivery_notes,
+        });
+        printEditorialHtmlA4(html, `Acta Entrega - ${creation.name}`);
     };
 
     return (

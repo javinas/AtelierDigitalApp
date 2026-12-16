@@ -32,6 +32,10 @@ import {
     formatAtelierPublicLocation,
     formatQuoteHeaderTaxId,
 } from '../../utils/atelierFormatters';
+import {
+    buildClearanceCertificateHtmlA4,
+    printEditorialHtmlA4,
+} from '../../utils/editorialPrintA4';
 
 export interface PrintableClearanceModalProps {
     visible: boolean;
@@ -147,11 +151,37 @@ export const PrintableClearanceModal: React.FC<PrintableClearanceModalProps> = (
     };
 
     const handlePrint = () => {
-        if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function') {
-            window.print();
-        } else {
+        if (Platform.OS !== 'web') {
             setInlineNotice('La impresión directa A4 está disponible desde la vista Web.');
+            return;
         }
+        const html = buildClearanceCertificateHtmlA4({
+            logoUrl: effectiveLogoUrl,
+            commercialName: publicSettings.commercial_name || 'By Katherine Carroll',
+            brandMetaLine,
+            taxIdLine,
+            clientName,
+            clientEmail: clientEmail || null,
+            creationName: creation.name,
+            quoteNumber: activeQuote?.quote_number || null,
+            clearanceDateFormatted: formatAtelierDate(clearanceDate),
+            currency,
+            quotedTotalFormatted: formatMoney(quotedTotal),
+            totalPaidFormatted: formatMoney(totalPaid),
+            pendingBalanceFormatted: formatMoney(pendingBalance),
+            payments: clientPayments.map((p) => {
+                const label = MOVEMENT_TYPE_LABELS[p.movement_type] || 'Pago';
+                const method = PAYMENT_METHOD_LABELS[p.payment_method] || p.payment_method;
+                const ref = p.reference_number ? ` · Ref: ${p.reference_number}` : '';
+                return {
+                    date: p.movement_date,
+                    concept: label,
+                    methodAndRef: `${method}${ref}`,
+                    amountFormatted: formatMoney(Number(p.amount)),
+                };
+            }),
+        });
+        printEditorialHtmlA4(html, `Paz y Salvo - ${creation.name}`);
     };
 
     const handleShareWhatsApp = async () => {

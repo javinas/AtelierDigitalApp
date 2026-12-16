@@ -24,6 +24,10 @@ import {
     formatQuoteHeaderTaxId,
 } from '../../utils/atelierFormatters';
 import { resolvePrintableQuoteSnapshot } from '../../utils/quoteDefaults';
+import {
+    buildQuoteHtmlA4,
+    printEditorialHtmlA4,
+} from '../../utils/editorialPrintA4';
 
 export interface PrintableQuoteModalProps {
     visible: boolean;
@@ -86,9 +90,74 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({
         formatAtelierCurrency(amount, currency, publicSettings, { includeCode: false });
 
     const handlePrint = () => {
-        if (Platform.OS === 'web' && typeof window !== 'undefined') {
-            window.print();
-        }
+        if (Platform.OS !== 'web') return;
+
+        const includeMatBreakdown =
+            displayMode === 'detailed' &&
+            Boolean(
+                quote.proposal_snapshot?.materials &&
+                    quote.proposal_snapshot.materials.length > 0 &&
+                    Math.abs(
+                        (quote.proposal_snapshot.materials_cost || 0) -
+                            (calc.materials_subtotal || 0)
+                    ) < 0.01
+            );
+
+        const materialsLines = (quote.proposal_snapshot?.materials || []).map((m) => {
+            const matTitle = m.material_name || m.name || 'Material de taller';
+            if (includeMatBreakdown) {
+                const qty = m.billable_quantity ?? m.billable_qty ?? 1;
+                return {
+                    label: `${matTitle} (${qty} ${m.unit || 'u'}): ${formatMoney(m.subtotal || 0)}`,
+                };
+            }
+            return { label: matTitle };
+        });
+
+        const html = buildQuoteHtmlA4({
+            logoUrl: effectiveLogoUrl,
+            commercialName: publicSettings.commercial_name,
+            brandMetaLine,
+            taxIdLine,
+            quoteNumber: quote.quote_number,
+            createdDate: formatAtelierDate(quote.created_at, publicSettings),
+            validUntilDate: formatAtelierDate(quote.valid_until, publicSettings),
+            estimatedDeliveryDays: persisted.estimatedDeliveryDays,
+            clientName: quote.client_name_snapshot,
+            creationName: quote.creation_name_snapshot,
+            currency,
+            displayMode,
+            materialsLines,
+            materialsAmountFormatted: formatAmountOnly(calc.materials_subtotal || 0),
+            laborAmountFormatted: formatAmountOnly(calc.labor_subtotal || 0),
+            discountLabel:
+                calc.discount_amount > 0
+                    ? `Cortesía Comercial / Descuento Especial (${calc.discount_percentage}%)`
+                    : null,
+            discountAmountFormatted:
+                calc.discount_amount > 0 ? `-${formatAmountOnly(calc.discount_amount)}` : null,
+            taxLabel:
+                calc.tax_amount > 0
+                    ? `Impuesto sobre las Ventas (IVA ${calc.tax_percentage}%)`
+                    : null,
+            taxAmountFormatted:
+                calc.tax_amount > 0 ? `+${formatAmountOnly(calc.tax_amount)}` : null,
+            hasAdvance: persisted.hasAdvance,
+            advancePercentage: persisted.advancePercentage,
+            advanceAmountFormatted: formatMoney(persisted.advanceAmount),
+            balancePercentage: persisted.balancePercentage,
+            balanceAmountFormatted: formatMoney(persisted.balanceAmount),
+            totalAmountFormatted: formatAmountOnly(calc.total),
+            currencyFullLabel:
+                currency === 'USD' ? 'DÓLARES AMERICANOS (USD)' : 'PESOS COLOMBIANOS (COP)',
+            paymentInstructions: persisted.paymentInstructions,
+            termsAndConditions: quote.terms_and_conditions,
+            directorName: publicSettings.creative_director_name || 'Katherine Carroll',
+            directorTitle:
+                publicSettings.creative_director_title || 'Directora Creativa · Diseñadora',
+        });
+
+        printEditorialHtmlA4(html, `Cotizacion ${quote.quote_number} - ${quote.creation_name_snapshot}`);
     };
 
     return (

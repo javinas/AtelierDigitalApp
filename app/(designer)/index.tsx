@@ -175,28 +175,6 @@ export default function DesignerHomeScreen() {
         },
         {
             num: '02',
-            tag: 'M04 · BIBLIOTECA DE AUTOR',
-            title: 'DISEÑO & MOODBOARD',
-            tagline: '“Da forma al concepto antes del primer trazo.”',
-            summary:
-                'Tableros conceptuales por creación, arquitectura de siluetas, armonías cromáticas de firma y archivo permanente de autor.',
-            cta: 'ABRIR BIBLIOTECA',
-            image: CARD_DESIGN,
-            onPress: () => router.push('/(designer)/library'),
-        },
-        {
-            num: '03',
-            tag: 'M03 · COTIZACIONES A4 & TALLER',
-            title: 'CREACIONES',
-            tagline: '“Convierte una idea en una prenda única.”',
-            summary:
-                'Encargos a medida, propuestas textiles, cotizaciones A4 con numeración atómica (COT/PRJ) y seguimiento de 8 etapas.',
-            cta: 'EXPLORAR CREACIONES',
-            image: CARD_CREATIONS,
-            onPress: () => router.push('/(designer)/creations'),
-        },
-        {
-            num: '04',
             tag: 'M02 · MOTOR PARAMÉTRICO CAD',
             title: 'PATRONAJE CAD',
             tagline: '“Precisión matemática para cada silueta.”',
@@ -213,6 +191,28 @@ export default function DesignerHomeScreen() {
                     router.push({ pathname: '/(designer)/patterns', params: { workflow: 'bank' } }),
             },
         },
+        {
+            num: '03',
+            tag: 'M03 · COTIZACIONES A4 & TALLER',
+            title: 'CREACIONES',
+            tagline: '“Convierte una idea en una prenda única.”',
+            summary:
+                'Encargos a medida, propuestas textiles, cotizaciones A4 con numeración atómica (COT/PRJ) y seguimiento de 8 etapas.',
+            cta: 'EXPLORAR CREACIONES',
+            image: CARD_CREATIONS,
+            onPress: () => router.push('/(designer)/creations'),
+        },
+        {
+            num: '04',
+            tag: 'M04 · BIBLIOTECA DE AUTOR',
+            title: 'DISEÑO & MOODBOARD',
+            tagline: '“Da forma al concepto antes del primer trazo.”',
+            summary:
+                'Tableros conceptuales por creación, arquitectura de siluetas, armonías cromáticas de firma y archivo permanente de autor.',
+            cta: 'ABRIR BIBLIOTECA',
+            image: CARD_DESIGN,
+            onPress: () => router.push('/(designer)/library'),
+        },
     ];
 
     const operationModules: ModuleCardConfig[] = [
@@ -222,7 +222,7 @@ export default function DesignerHomeScreen() {
             title: 'MATERIALES & TELAS',
             tagline: '“La nobleza del textil define la caída.”',
             summary:
-                'Catálogo visual de telas e insumos, proveedores de confianza, bitácora de inventario y gestión de TRM manual de referencia.',
+                'Catálogo visual de telas e insumos, proveedores de confianza, bitácora de inventario, selector visual de color y TRM oficial en vivo.',
             cta: 'ABRIR MATERIALES',
             image: CARD_FABRICS,
             onPress: () => router.push('/(designer)/materials'),
@@ -414,6 +414,15 @@ export default function DesignerHomeScreen() {
                             </TouchableOpacity>
 
                             <TouchableOpacity
+                                style={styles.analyticsHeaderBtn}
+                                onPress={() => router.push('/(designer)/analytics' as any)}
+                                activeOpacity={0.85}
+                                accessibilityLabel="Abrir Módulo 13 de Analítica Web y Marketing"
+                            >
+                                <Text style={styles.analyticsHeaderBtnText}>📊 Analítica M13</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
                                 style={styles.settingsButton}
                                 onPress={() => router.push('/(designer)/settings')}
                                 activeOpacity={0.8}
@@ -511,7 +520,7 @@ export default function DesignerHomeScreen() {
                                         Katherine Carroll · Haute Couture
                                     </Text>
                                     <Text style={styles.imageCaptionSub}>
-                                        Confección artesanal · Piezas de autor · M01–M09 activos
+                                        Confección artesanal · Piezas de autor · M01–M09 & M13 activos
                                     </Text>
                                 </View>
                             </View>
@@ -639,8 +648,8 @@ export default function DesignerHomeScreen() {
                         <Text style={styles.sectionEyebrow}>✦ CREACIÓN & DISEÑO DE AUTOR</Text>
                         <Text style={styles.sectionTitle}>Del Concepto al Patrón Maestro</Text>
                         <Text style={styles.sectionSubtitle}>
-                            Clientas, dirección estética, encargos a medida e ingeniería paramétrica
-                            CAD en un flujo limpio y armonioso.
+                            Clientas, ingeniería paramétrica CAD, encargos a medida y biblioteca de
+                            diseño de autor en un flujo limpio y armonioso.
                         </Text>
                     </View>
                     <View style={styles.sectionHeaderLine} />
@@ -837,7 +846,7 @@ export default function DesignerHomeScreen() {
                             <View style={styles.experienceImageDimmer} />
                             <View style={styles.experienceTag}>
                                 <Text style={styles.experienceTagText}>
-                                    ETAPA 2 COMPLETA · IDENTIDAD & PERFIL
+                                    CONFIGURACIÓN · IDENTIDAD & PERFIL
                                 </Text>
                             </View>
                         </View>
@@ -1077,6 +1086,20 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         color: colors.champagneGold,
         letterSpacing: 0.4,
+    },
+    analyticsHeaderBtn: {
+        backgroundColor: '#FBF3E4',
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+    },
+    analyticsHeaderBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+        letterSpacing: 0.3,
     },
     settingsButton: {
         backgroundColor: colors.ivoryWarm,

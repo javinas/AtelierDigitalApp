@@ -1,28 +1,30 @@
 // ==============================================================================
-// ATELIER DIGITAL — MÓDULO 04: PANTALLA BIBLIOTECA DE DISEÑO & ARCHIVO DE AUTOR
+// ATELIER DIGITAL — MÓDULO 04: BIBLIOTECA DE DISEÑO, LOOKBOOK & ARCHIVO DE AUTOR
 // Archivo: src/components/design/DesignLibraryScreen.tsx
+// ==============================================================================
+// Estética Obsidian & Champagne Gold con:
+//   1. Archivo Visual & Textil (Lookbook con Lightbox, Sello de Autor claro y Modal 2 cols)
+//   2. Armonías Cromáticas de Firma (Muestrario Pantone editable + copiar HEX en 1 clic)
+//   3. Guía Visual de Siluetas, Escotes & Mangas (sin códigos técnicos en inglés + editable)
 // ==============================================================================
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     Image,
+    Platform,
     ScrollView,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
     View,
+    useWindowDimensions,
 } from 'react-native';
-import { colors } from '../../theme/colors';
 import {
     archiveDesignLibraryItem,
-    createDesignLibraryItem,
     fetchDesignLibrary,
-    pickAndUploadDesignImage,
     toggleDesignLibrarySignature,
-    updateDesignLibraryItem,
 } from '../../services/designService';
 import {
     NECKLINE_OPTIONS,
@@ -30,8 +32,11 @@ import {
     SILHOUETTE_OPTIONS,
     SLEEVE_OPTIONS,
 } from '../../services/designMockData';
-import {
-    CreateLibraryItemDTO,
+import { colors } from '../../theme/colors';
+import { typography } from '../../theme/typography';
+import type {
+    ColorFinishType,
+    ColorRoleType,
     DesignLibraryCategory,
     DesignLibraryItem,
 } from '../../types/design';
@@ -39,6 +44,12 @@ import {
     CREATION_EDITORIAL_IMAGES,
     DEFAULT_CREATION_IMAGE,
 } from '../creations/creationsModel';
+import {
+    DesignPaletteEditorModal,
+    DuplicatePalettePreset,
+} from './DesignPaletteEditorModal';
+import { DesignResourceEditorModal } from './DesignResourceEditorModal';
+import { DesignResourceLightboxModal } from './DesignResourceLightboxModal';
 
 export interface DesignLibraryScreenProps {
     onBack: () => void;
@@ -55,7 +66,7 @@ const CATEGORY_LABELS: Record<DesignLibraryCategory, string> = {
     historical_archive: 'Archivo Insignia KC',
 };
 
-const CATEGORIES: Array<{ key: DesignLibraryCategory | 'all'; label: string }> = [
+const CATEGORIES: { key: DesignLibraryCategory | 'all'; label: string }[] = [
     { key: 'all', label: 'Todo el Archivo' },
     { key: 'silhouette', label: '👗 Siluetas' },
     { key: 'neckline', label: '💎 Escotes & Cuellos' },
@@ -65,547 +76,651 @@ const CATEGORIES: Array<{ key: DesignLibraryCategory | 'all'; label: string }> =
     { key: 'historical_archive', label: '🏛 Piezas Insignia' },
 ];
 
+const FINISH_LABELS_ES: Record<ColorFinishType, string> = {
+    silk_sheen: 'Brillo Seda',
+    satin: 'Satén Duchesse',
+    matte: 'Crepé Mate',
+    metallic: 'Hilo Metálico',
+    translucent: 'Tul Ilusión',
+    velvet: 'Terciopelo',
+};
+
+const ROLE_LABELS_ES: Record<ColorRoleType, string> = {
+    primary: 'Tela Principal',
+    secondary: 'Contraste',
+    accent: 'Acento Sastre',
+    lining: 'Forrería Seda',
+    embroidery: 'Bordado',
+};
+
+const ARCHITECTURE_VISUAL_IMAGE_MAP: Record<string, string> = {
+    hourglass_corset: 'corset',
+    evase_imperial: 'dress',
+    mermaid_bias: 'dress',
+    tailored_bespoke: 'jacket',
+    column_draped: 'dress',
+    princess_volume: 'skirt',
+    sweetheart_deep: 'corset',
+    bateau_royal: 'bodice',
+    peak_lapel: 'jacket',
+    asymmetric_moulage: 'bodice',
+    halter_couture: 'bodice',
+    portrait_off_shoulder: 'blouse',
+    sleeveless_clean: 'bodice',
+    tailored_two_piece: 'jacket',
+    bishop_silk: 'sleeve',
+    juliet_structured: 'sleeve',
+    cape_draped: 'coat',
+    french_three_quarter: 'blouse',
+};
+
 export const DesignLibraryScreen: React.FC<DesignLibraryScreenProps> = ({
     onBack,
     onOpenCreations,
 }) => {
-    const [items, setItems] = useState<DesignLibraryItem[]>([]);
+    const { width } = useWindowDimensions();
+    const isDesktop = width >= 1040;
+    const isTablet = width >= 720 && width < 1040;
+    const isMobile = width < 720;
+
+    const [allItems, setAllItems] = useState<DesignLibraryItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [selectedCategory, setSelectedCategory] = useState<DesignLibraryCategory | 'all'>('all');
     const [searchQuery, setSearchQuery] = useState('');
     const [onlySignature, setOnlySignature] = useState(false);
-    const [activeSection, setActiveSection] = useState<'catalog' | 'palettes' | 'architecture'>('catalog');
+    const [activeSection, setActiveSection] = useState<'catalog' | 'palettes' | 'architecture'>(
+        'catalog'
+    );
 
-    // Estado para nuevo / edición de recurso
-    const [showCreateForm, setShowCreateForm] = useState(false);
-    const [editingItem, setEditingItem] = useState<DesignLibraryItem | null>(null);
-    const [newTitle, setNewTitle] = useState('');
-    const [newCategory, setNewCategory] = useState<DesignLibraryCategory>('silhouette');
-    const [newSubtitle, setNewSubtitle] = useState('Sello de Autor · By Katherine Carroll');
-    const [newDescription, setNewDescription] = useState('');
-    const [newTechNotes, setNewTechNotes] = useState('');
-    const [newImageKey, setNewImageKey] = useState('dress');
-    const [newImageUrl, setNewImageUrl] = useState('');
-    const [newStoragePath, setNewStoragePath] = useState<string | null>(null);
-    const [uploadingImage, setUploadingImage] = useState(false);
-    const [newTags, setNewTags] = useState('');
-    const [saving, setSaving] = useState(false);
-    const [actionError, setActionError] = useState<string | null>(null);
+    const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+    const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
 
-    const loadCatalog = useCallback(async () => {
+    // Modales
+    const [resourceModalOpen, setResourceModalOpen] = useState(false);
+    const [editingResource, setEditingResource] = useState<DesignLibraryItem | null>(null);
+    const [defaultModalCategory, setDefaultModalCategory] =
+        useState<DesignLibraryCategory>('silhouette');
+
+    const [paletteModalOpen, setPaletteModalOpen] = useState(false);
+    const [editingPalette, setEditingPalette] = useState<DesignLibraryItem | null>(null);
+    const [duplicatePalettePreset, setDuplicatePalettePreset] =
+        useState<DuplicatePalettePreset | null>(null);
+
+    const [lightboxItem, setLightboxItem] = useState<DesignLibraryItem | null>(null);
+
+    const loadAllLibrary = useCallback(async () => {
         setLoading(true);
         try {
-            const { data } = await fetchDesignLibrary({
-                category: selectedCategory,
-                searchQuery,
-                onlySignature,
-            });
-            setItems(data);
+            const { data } = await fetchDesignLibrary({});
+            setAllItems(data);
         } finally {
             setLoading(false);
         }
-    }, [selectedCategory, searchQuery, onlySignature]);
+    }, []);
 
     useEffect(() => {
-        loadCatalog();
-    }, [loadCatalog]);
-
-    const stats = useMemo(() => {
-        return {
-            total: items.length,
-            signature: items.filter((i) => i.is_signature).length,
-            silhouettes: items.filter((i) => i.category === 'silhouette' || i.category === 'historical_archive').length,
-            textiles: items.filter((i) => i.category === 'fabric_drape' || i.category === 'embroidery_finish').length,
+        let active = true;
+        fetchDesignLibrary({}).then(({ data }) => {
+            if (!active) return;
+            setAllItems(data);
+            setLoading(false);
+        });
+        return () => {
+            active = false;
         };
-    }, [items]);
+    }, []);
+
+    const visualItems = useMemo(
+        () => allItems.filter((i) => i.category !== 'color_palette'),
+        [allItems]
+    );
+
+    const customPalettes = useMemo(
+        () => allItems.filter((i) => i.category === 'color_palette'),
+        [allItems]
+    );
+
+    const filteredVisualItems = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return visualItems.filter((item) => {
+            if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
+            if (onlySignature && !item.is_signature) return false;
+            if (!q) return true;
+            return (
+                item.title.toLowerCase().includes(q) ||
+                item.code.toLowerCase().includes(q) ||
+                item.description.toLowerCase().includes(q) ||
+                (item.subtitle || '').toLowerCase().includes(q) ||
+                item.tags.some((t) => t.toLowerCase().includes(q))
+            );
+        });
+    }, [visualItems, selectedCategory, onlySignature, searchQuery]);
+
+    const guideCustomCounts = useMemo(() => {
+        const customSilhouettes = visualItems.filter((i) => i.category === 'silhouette');
+        const customNecklines = visualItems.filter((i) => i.category === 'neckline');
+        const customSleeves = visualItems.filter((i) => i.category === 'sleeve');
+        return {
+            customSilhouettes,
+            customNecklines,
+            customSleeves,
+            totalGuides:
+                SILHOUETTE_OPTIONS.length +
+                NECKLINE_OPTIONS.length +
+                SLEEVE_OPTIONS.length +
+                customSilhouettes.length +
+                customNecklines.length +
+                customSleeves.length,
+        };
+    }, [visualItems]);
+
+    const stats = useMemo(
+        () => ({
+            totalVisual: visualItems.length,
+            signatureCount: visualItems.filter((i) => i.is_signature).length,
+            palettesCount: SIGNATURE_COLOR_PALETTES.length + customPalettes.length,
+            guidesCount: guideCustomCounts.totalGuides,
+        }),
+        [visualItems, customPalettes.length, guideCustomCounts.totalGuides]
+    );
+
+    const openCreateResourceModal = (cat: DesignLibraryCategory = 'silhouette') => {
+        setEditingResource(null);
+        setDefaultModalCategory(cat);
+        setResourceModalOpen(true);
+    };
+
+    const openEditResourceModal = (item: DesignLibraryItem) => {
+        setEditingResource(item);
+        setDefaultModalCategory(item.category);
+        setResourceModalOpen(true);
+    };
+
+    const openCreatePaletteModal = (preset?: DuplicatePalettePreset) => {
+        setEditingPalette(null);
+        setDuplicatePalettePreset(preset || null);
+        setPaletteModalOpen(true);
+    };
+
+    const openEditPaletteModal = (item: DesignLibraryItem) => {
+        setEditingPalette(item);
+        setDuplicatePalettePreset(null);
+        setPaletteModalOpen(true);
+    };
 
     const handleToggleSignature = async (item: DesignLibraryItem) => {
-        setActionError(null);
-        const { error } = await toggleDesignLibrarySignature(item.id, !item.is_signature);
+        const nextVal = !item.is_signature;
+        const { error } = await toggleDesignLibrarySignature(item.id, nextVal);
         if (error) {
-            setActionError(error);
-            Alert.alert('Aviso', error);
+            setBanner({ type: 'error', text: error });
             return;
         }
-        await loadCatalog();
+        setBanner({
+            type: 'success',
+            text: nextVal
+                ? `★ "${item.title}" marcado como Sello de Autor.`
+                : `"${item.title}" actualizado sin distintivo de Sello de Autor.`,
+        });
+        await loadAllLibrary();
     };
 
-    const handleArchiveItem = async (id: string) => {
-        setActionError(null);
-        const { success, error } = await archiveDesignLibraryItem(id);
-        if (error || !success) {
-            const msg = error || 'No fue posible archivar el recurso.';
-            setActionError(msg);
-            Alert.alert('Aviso', msg);
+    const handleArchiveItem = async (item: DesignLibraryItem) => {
+        const { success, error } = await archiveDesignLibraryItem(item.id);
+        setConfirmArchiveId(null);
+        if (!success || error) {
+            setBanner({
+                type: 'error',
+                text: error || 'No fue posible archivar el elemento.',
+            });
             return;
         }
-        await loadCatalog();
+        setBanner({
+            type: 'success',
+            text: `✓ "${item.title}" archivado del catálogo activo.`,
+        });
+        await loadAllLibrary();
     };
 
-    const handleStartEditItem = (item: DesignLibraryItem) => {
-        setActionError(null);
-        setEditingItem(item);
-        setNewCategory(item.category);
-        setNewTitle(item.title);
-        setNewSubtitle(item.subtitle || '');
-        setNewDescription(item.description);
-        setNewTechNotes(item.technical_notes || '');
-        setNewImageKey(item.image_key || 'dress');
-        setNewImageUrl(item.image_url || '');
-        setNewStoragePath(item.storage_path || null);
-        setNewTags((item.tags || []).join(', '));
-        setShowCreateForm(true);
-    };
-
-    const handleUploadImage = async () => {
-        setUploadingImage(true);
-        setActionError(null);
-        const { uri, storagePath, error } = await pickAndUploadDesignImage('library');
-        setUploadingImage(false);
-        if (error) {
-            setActionError(error);
-            Alert.alert('Aviso', error);
-            return;
-        }
-        if (uri) {
-            setNewImageUrl(uri);
-            setNewStoragePath(storagePath);
-        }
-    };
-
-    const handleCreateResource = async () => {
-        if (!newTitle.trim() || !newDescription.trim()) return;
-        setSaving(true);
-        setActionError(null);
-        try {
-            const parsedTags = newTags
-                .split(',')
-                .map((t) => t.trim())
-                .filter(Boolean);
-
-            if (editingItem) {
-                const { data, error } = await updateDesignLibraryItem(editingItem.id, {
-                    category: newCategory,
-                    title: newTitle.trim(),
-                    subtitle: newSubtitle.trim() || null,
-                    description: newDescription.trim(),
-                    technical_notes: newTechNotes.trim() || null,
-                    image_key: newImageKey,
-                    image_url: newImageUrl.trim() || null,
-                    storage_path: newStoragePath,
-                    tags: parsedTags,
+    const handleCopyHex = async (hex: string) => {
+        if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+            try {
+                await navigator.clipboard.writeText(hex);
+                setBanner({
+                    type: 'success',
+                    text: `✓ Código cromático ${hex} copiado al portapapeles.`,
                 });
-                if (error || !data) {
-                    const msg = error || 'No fue posible actualizar el recurso.';
-                    setActionError(msg);
-                    Alert.alert('Aviso', msg);
-                    return;
-                }
-            } else {
-                const dto: CreateLibraryItemDTO = {
-                    category: newCategory,
-                    title: newTitle.trim(),
-                    subtitle: newSubtitle.trim() || null,
-                    description: newDescription.trim(),
-                    technical_notes: newTechNotes.trim() || null,
-                    image_key: newImageKey,
-                    image_url: newImageUrl.trim() || null,
-                    storage_path: newStoragePath,
-                    tags: parsedTags,
-                    is_signature: true,
-                };
-                const { data, error } = await createDesignLibraryItem(dto);
-                if (error || !data) {
-                    const msg = error || 'No fue posible catalogar el recurso.';
-                    setActionError(msg);
-                    Alert.alert('Aviso', msg);
-                    return;
-                }
+                return;
+            } catch {
+                // Fallback
             }
-            setEditingItem(null);
-            setNewTitle('');
-            setNewDescription('');
-            setNewTechNotes('');
-            setNewImageUrl('');
-            setNewStoragePath(null);
-            setNewTags('');
-            setShowCreateForm(false);
-            await loadCatalog();
-        } finally {
-            setSaving(false);
         }
+        setBanner({ type: 'success', text: `Código de color: ${hex}` });
     };
+
+    const gridColsWebStyle =
+        Platform.OS === 'web'
+            ? ({
+                  display: 'grid',
+                  gridTemplateColumns: isDesktop
+                      ? 'repeat(3, minmax(0, 1fr))'
+                      : isTablet
+                        ? 'repeat(2, minmax(0, 1fr))'
+                        : 'minmax(0, 1fr)',
+                  gap: 16,
+              } as any)
+            : undefined;
+
+    const twoColsWebStyle =
+        Platform.OS === 'web'
+            ? ({
+                  display: 'grid',
+                  gridTemplateColumns: isDesktop || isTablet ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)',
+                  gap: 16,
+              } as any)
+            : undefined;
 
     return (
         <View style={s.screen}>
-            {/* BARRA SUPERIOR EDITORIAL */}
-            <View style={s.topBar}>
-                <TouchableOpacity onPress={onBack} style={s.backBtn} activeOpacity={0.8}>
-                    <Text style={s.backBtnText}>← Volver al Atelier Diseñadora</Text>
-                </TouchableOpacity>
-
-                <View style={s.topActions}>
-                    {onOpenCreations && (
-                        <TouchableOpacity
-                            style={s.secondaryTopBtn}
-                            onPress={onOpenCreations}
-                            activeOpacity={0.85}
-                        >
-                            <Text style={s.secondaryTopBtnText}>Ir a Creaciones (M03)</Text>
+            {/* CABECERA EDITORIAL OBSIDIAN & CHAMPAGNE GOLD */}
+            <View style={s.headerBar}>
+                <View style={s.headerInner}>
+                    <View style={s.headerTopRow}>
+                        <TouchableOpacity onPress={onBack} style={s.backBtn} activeOpacity={0.8}>
+                            <Text style={s.backBtnText}>← Volver al Atelier Diseñadora</Text>
                         </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                        style={s.primaryTopBtn}
-                        onPress={() => {
-                            if (showCreateForm) {
-                                setShowCreateForm(false);
-                                setEditingItem(null);
-                            } else {
-                                setEditingItem(null);
-                                setShowCreateForm(true);
-                            }
-                        }}
-                        activeOpacity={0.85}
-                    >
-                        <Text style={s.primaryTopBtnText}>
-                            {showCreateForm ? 'Cerrar Formulario' : '+ Catalogar Recurso de Autor'}
+
+                        <View style={s.topActions}>
+                            {onOpenCreations ? (
+                                <TouchableOpacity
+                                    style={s.secondaryTopBtn}
+                                    onPress={onOpenCreations}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={s.secondaryTopBtnText}>Ir a Creaciones (M03)</Text>
+                                </TouchableOpacity>
+                            ) : null}
+
+                            <TouchableOpacity
+                                style={s.primaryTopBtn}
+                                onPress={() =>
+                                    activeSection === 'palettes'
+                                        ? openCreatePaletteModal()
+                                        : openCreateResourceModal(
+                                              activeSection === 'architecture'
+                                                  ? 'silhouette'
+                                                  : 'silhouette'
+                                          )
+                                }
+                                activeOpacity={0.85}
+                            >
+                                <Text style={s.primaryTopBtnText}>
+                                    {activeSection === 'palettes'
+                                        ? '+ Nueva Armonía Cromática'
+                                        : activeSection === 'architecture'
+                                          ? '+ Agregar a la Guía'
+                                          : '+ Catalogar Recurso de Autor'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
+                    <View style={s.headerTitleBlock}>
+                        <Text style={s.eyebrow}>
+                            ✦ MÓDULO 04 · ATELIER DE AUTOR BY KATHERINE CARROLL
                         </Text>
-                    </TouchableOpacity>
+                        <Text style={s.heroTitle}>
+                            Biblioteca de Diseño, Lookbook & Archivo Creativo
+                        </Text>
+                        <Text style={s.heroSub}>
+                            Curaduría permanente de siluetas, caídas textiles, bordados, armonías
+                            cromáticas editables y guías técnicas conectadas a tus Moodboards M03.
+                        </Text>
+                    </View>
+
+                    {/* 4 KPIs CON BORDE SUPERIOR DORADO */}
+                    <View
+                        style={[
+                            s.statsRow,
+                            Platform.OS === 'web' &&
+                                ({
+                                    display: 'grid',
+                                    gridTemplateColumns: isMobile
+                                        ? 'repeat(2, minmax(0, 1fr))'
+                                        : 'repeat(4, minmax(0, 1fr))',
+                                    gap: 12,
+                                } as any),
+                        ]}
+                    >
+                        <View style={s.statCard}>
+                            <Text style={s.statVal}>{stats.totalVisual}</Text>
+                            <Text style={s.statLbl}>RECURSOS VISUALES</Text>
+                        </View>
+                        <View style={s.statCard}>
+                            <Text style={[s.statVal, { color: '#DFBD83' }]}>
+                                {stats.signatureCount}
+                            </Text>
+                            <Text style={s.statLbl}>SELLO DE AUTOR ★</Text>
+                        </View>
+                        <View style={s.statCard}>
+                            <Text style={s.statVal}>{stats.palettesCount}</Text>
+                            <Text style={s.statLbl}>ARMONÍAS CROMÁTICAS</Text>
+                        </View>
+                        <View style={s.statCard}>
+                            <Text style={s.statVal}>{stats.guidesCount}</Text>
+                            <Text style={s.statLbl}>GUÍAS DE ARQUITECTURA</Text>
+                        </View>
+                    </View>
                 </View>
             </View>
 
-            <ScrollView contentContainerStyle={s.scrollContent} showsVerticalScrollIndicator={false}>
-                {actionError ? (
+            <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
+                {/* BANNERS INLINE */}
+                {banner ? (
                     <View
-                        style={{
-                            backgroundColor: '#FAF2F2',
-                            borderWidth: 1,
-                            borderColor: '#E8C5C5',
-                            borderRadius: 8,
-                            padding: 12,
-                            marginBottom: 14,
-                        }}
+                        style={
+                            banner.type === 'error' ? s.bannerError : s.bannerSuccess
+                        }
                     >
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#9E3B3B' }}>
-                            ⚠ {actionError}
+                        <Text
+                            style={
+                                banner.type === 'error'
+                                    ? s.bannerErrorText
+                                    : s.bannerSuccessText
+                            }
+                        >
+                            {banner.text}
                         </Text>
+                        <TouchableOpacity onPress={() => setBanner(null)}>
+                            <Text style={s.dismissText}>✕</Text>
+                        </TouchableOpacity>
                     </View>
                 ) : null}
 
-                {/* HERO BANNER */}
-                <View style={s.heroCard}>
-                    <Text style={s.heroEyebrow}>✦ MÓDULO 04 · ATELIER DE AUTOR BY KATHERINE CARROLL</Text>
-                    <Text style={s.heroTitle}>Biblioteca de Diseño, Moodboard & Archivo Creativo</Text>
-                    <Text style={s.heroSubtitle}>
-                        Repositorio permanente de siluetas de alta costura, muestrario de caídas textiles, detalles de bordado Luneville,
-                        figurines históricos y armonías cromáticas reutilizables en los expedientes de cada clienta.
-                    </Text>
-
-                    <View style={s.kpiRow}>
-                        <View style={s.kpiBox}>
-                            <Text style={s.kpiValue}>{stats.total}</Text>
-                            <Text style={s.kpiLabel}>RECURSOS ACTIVOS</Text>
-                        </View>
-                        <View style={s.kpiBox}>
-                            <Text style={s.kpiValue}>{stats.signature}</Text>
-                            <Text style={s.kpiLabel}>SELLO DE AUTOR ★</Text>
-                        </View>
-                        <View style={s.kpiBox}>
-                            <Text style={s.kpiValue}>{SIGNATURE_COLOR_PALETTES.length}</Text>
-                            <Text style={s.kpiLabel}>PALETAS DE FIRMA</Text>
-                        </View>
-                        <View style={s.kpiBox}>
-                            <Text style={s.kpiValue}>{SILHOUETTE_OPTIONS.length}</Text>
-                            <Text style={s.kpiLabel}>SILUETAS BASE</Text>
-                        </View>
-                    </View>
-                </View>
-
-                {/* FORMULARIO COLAPSABLE DE CATALOGACIÓN */}
-                {showCreateForm && (
-                    <View style={s.createFormCard}>
-                        <Text style={s.formSectionTitle}>
-                            {editingItem
-                                ? `Editar Recurso de Autor (${editingItem.code})`
-                                : 'Catalogar Nuevo Recurso Permanente en la Biblioteca'}
-                        </Text>
-                        <Text style={s.formSectionSub}>
-                            Todo recurso añadido aquí estará disponible para vincularse en 1 clic al Moodboard de cualquier Creación.
-                        </Text>
-
-                        <Text style={s.fieldLabel}>CATEGORÍA DEL RECURSO</Text>
-                        <View style={s.chipsWrap}>
-                            {CATEGORIES.filter((c) => c.key !== 'all').map((cat) => {
-                                const active = newCategory === cat.key;
-                                return (
-                                    <TouchableOpacity
-                                        key={cat.key}
-                                        style={[s.chip, active && s.chipActive]}
-                                        onPress={() => setNewCategory(cat.key as DesignLibraryCategory)}
-                                    >
-                                        <Text style={[s.chipText, active && s.chipTextActive]}>{cat.label}</Text>
-                                    </TouchableOpacity>
-                                );
-                            })}
-                        </View>
-
-                        <View style={s.formGrid}>
-                            <View style={s.formCol}>
-                                <Text style={s.fieldLabel}>TÍTULO DEL RECURSO *</Text>
-                                <TextInput
-                                    style={s.input}
-                                    value={newTitle}
-                                    onChangeText={setNewTitle}
-                                    placeholder="Ej: Drapeado líquido en Charmeuse de Seda"
-                                    placeholderTextColor={colors.textMuted}
-                                />
-                            </View>
-                            <View style={s.formCol}>
-                                <Text style={s.fieldLabel}>COLECCIÓN / SUBTÍTULO</Text>
-                                <TextInput
-                                    style={s.input}
-                                    value={newSubtitle}
-                                    onChangeText={setNewSubtitle}
-                                    placeholder="Ej: Sello de Autor · By Katherine Carroll"
-                                    placeholderTextColor={colors.textMuted}
-                                />
-                            </View>
-                        </View>
-
-                        <View style={s.formGrid}>
-                            <View style={s.formCol}>
-                                <Text style={s.fieldLabel}>DIRECTRIZ TÉCNICA / CONSTRUCCIÓN</Text>
-                                <TextInput
-                                    style={s.input}
-                                    value={newTechNotes}
-                                    onChangeText={setNewTechNotes}
-                                    placeholder="Ej: Corte a 45° exactos, colgar 48h en maniquí antes de nivelar bajo"
-                                    placeholderTextColor={colors.textMuted}
-                                />
-                            </View>
-                            <View style={s.formCol}>
-                                <Text style={s.fieldLabel}>ETIQUETAS (SEPARADAS POR COMA)</Text>
-                                <TextInput
-                                    style={s.input}
-                                    value={newTags}
-                                    onChangeText={setNewTags}
-                                    placeholder="Ej: novia, drapeado, seda, espalda joya"
-                                    placeholderTextColor={colors.textMuted}
-                                />
-                            </View>
-                        </View>
-
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                            <Text style={s.fieldLabel}>FOTOGRAFÍA EDITORIAL DE REFERENCIA O ARCHIVO SUBIDO</Text>
-                            <TouchableOpacity
-                                style={s.secondaryTopBtn}
-                                onPress={handleUploadImage}
-                                disabled={uploadingImage}
-                            >
-                                <Text style={s.secondaryTopBtnText}>
-                                    {uploadingImage ? 'Subiendo...' : '📤 Subir Imagen / Boceto'}
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                        <View style={s.chipsWrap}>
-                            {['dress', 'bodice', 'jacket', 'corset', 'skirt', 'pants'].map((k) => {
-                                const active = newImageKey === k && !newImageUrl;
-                                return (
-                                    <TouchableOpacity
-                                        key={k}
-                                        style={[s.chip, active && s.chipActive]}
-                                        onPress={() => {
-                                            setNewImageKey(k);
-                                            setNewImageUrl('');
-                                        }}
-                                    >
-                                        <Text style={[s.chipText, active && s.chipTextActive]}>
-                                            {k.toUpperCase()}
-                                        </Text>
-                                    </TouchableOpacity>
-                                );
-                            })}
-                        </View>
-                        {newImageUrl ? (
-                            <Text style={{ fontSize: 11, color: colors.champagneGold, marginBottom: 10 }}>
-                                ✓ Imagen vinculada: {newImageUrl.slice(0, 70)}...
-                            </Text>
-                        ) : null}
-
-                        <Text style={s.fieldLabel}>DESCRIPCIÓN CONCEPTUAL DE AUTOR *</Text>
-                        <TextInput
-                            style={[s.input, { minHeight: 74, textAlignVertical: 'top' }]}
-                            value={newDescription}
-                            onChangeText={setNewDescription}
-                            placeholder="Descripción estética, caída de tela o intención sartorial..."
-                            placeholderTextColor={colors.textMuted}
-                            multiline
-                        />
-
-                        <View style={s.formActionsRow}>
-                            <TouchableOpacity
-                                style={s.secondaryTopBtn}
-                                onPress={() => setShowCreateForm(false)}
-                            >
-                                <Text style={s.secondaryTopBtnText}>Cancelar</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={s.primaryTopBtn}
-                                onPress={handleCreateResource}
-                                disabled={saving || !newTitle.trim() || !newDescription.trim()}
-                            >
-                                <Text style={s.primaryTopBtnText}>
-                                    {saving ? 'Guardando...' : 'Guardar en Biblioteca de Autor'}
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-                )}
-
-                {/* NAVEGACIÓN DE SECCIONES DE LA BIBLIOTECA */}
+                {/* PESTAÑAS PRINCIPALES */}
                 <View style={s.sectionTabsRow}>
                     <TouchableOpacity
-                        style={[s.sectionTab, activeSection === 'catalog' && s.sectionTabActive]}
+                        style={[
+                            s.sectionTab,
+                            activeSection === 'catalog' && s.sectionTabActive,
+                        ]}
                         onPress={() => setActiveSection('catalog')}
                     >
-                        <Text style={[s.sectionTabText, activeSection === 'catalog' && s.sectionTabTextActive]}>
-                            1. Archivo Visual & Textil ({items.length})
+                        <Text
+                            style={[
+                                s.sectionTabText,
+                                activeSection === 'catalog' && s.sectionTabTextActive,
+                            ]}
+                        >
+                            1. Archivo Visual & Textil ({stats.totalVisual})
                         </Text>
                     </TouchableOpacity>
+
                     <TouchableOpacity
-                        style={[s.sectionTab, activeSection === 'palettes' && s.sectionTabActive]}
+                        style={[
+                            s.sectionTab,
+                            activeSection === 'palettes' && s.sectionTabActive,
+                        ]}
                         onPress={() => setActiveSection('palettes')}
                     >
-                        <Text style={[s.sectionTabText, activeSection === 'palettes' && s.sectionTabTextActive]}>
-                            2. Armonías Cromáticas de Firma ({SIGNATURE_COLOR_PALETTES.length})
+                        <Text
+                            style={[
+                                s.sectionTabText,
+                                activeSection === 'palettes' && s.sectionTabTextActive,
+                            ]}
+                        >
+                            2. Armonías Cromáticas de Firma ({stats.palettesCount})
                         </Text>
                     </TouchableOpacity>
+
                     <TouchableOpacity
-                        style={[s.sectionTab, activeSection === 'architecture' && s.sectionTabActive]}
+                        style={[
+                            s.sectionTab,
+                            activeSection === 'architecture' && s.sectionTabActive,
+                        ]}
                         onPress={() => setActiveSection('architecture')}
                     >
-                        <Text style={[s.sectionTabText, activeSection === 'architecture' && s.sectionTabTextActive]}>
-                            3. Guía de Siluetas, Escotes & Mangas
+                        <Text
+                            style={[
+                                s.sectionTabText,
+                                activeSection === 'architecture' && s.sectionTabTextActive,
+                            ]}
+                        >
+                            3. Guía Visual de Siluetas, Escotes & Mangas ({stats.guidesCount})
                         </Text>
                     </TouchableOpacity>
                 </View>
 
-                {/* SECCIÓN 1: CATÁLOGO DE RECURSOS */}
-                {activeSection === 'catalog' && (
-                    <View>
+                {/* ================================================================= */}
+                {/* PESTAÑA 1: LOOKBOOK VISUAL & TEXTIL                               */}
+                {/* ================================================================= */}
+                {activeSection === 'catalog' ? (
+                    <>
                         <View style={s.filterCard}>
                             <View style={s.searchRow}>
                                 <TextInput
-                                    style={[s.input, { flex: 1, marginBottom: 0 }]}
+                                    style={s.searchInput}
+                                    placeholder="Buscar por código, título, técnica o etiqueta..."
+                                    placeholderTextColor="#8C827A"
                                     value={searchQuery}
                                     onChangeText={setSearchQuery}
-                                    placeholder="Buscar por código, título, técnica o etiqueta..."
-                                    placeholderTextColor={colors.textMuted}
                                 />
                                 <TouchableOpacity
-                                    style={[s.chip, onlySignature && s.chipActive]}
-                                    onPress={() => setOnlySignature((v) => !v)}
+                                    style={[
+                                        s.sigFilterBtn,
+                                        onlySignature && s.sigFilterBtnActive,
+                                    ]}
+                                    onPress={() => setOnlySignature(!onlySignature)}
                                 >
-                                    <Text style={[s.chipText, onlySignature && s.chipTextActive]}>
+                                    <Text
+                                        style={[
+                                            s.sigFilterText,
+                                            onlySignature && s.sigFilterTextActive,
+                                        ]}
+                                    >
                                         ★ Solo Sello de Autor
                                     </Text>
                                 </TouchableOpacity>
                             </View>
 
-                            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                                <View style={[s.chipsWrap, { marginTop: 12, marginBottom: 0 }]}>
-                                    {CATEGORIES.map((cat) => {
-                                        const active = selectedCategory === cat.key;
-                                        return (
-                                            <TouchableOpacity
-                                                key={cat.key}
-                                                style={[s.chip, active && s.chipActive]}
-                                                onPress={() => setSelectedCategory(cat.key)}
+                            <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={s.chipsRow}
+                            >
+                                {CATEGORIES.map((c) => {
+                                    const active = selectedCategory === c.key;
+                                    return (
+                                        <TouchableOpacity
+                                            key={c.key}
+                                            style={[s.catChip, active && s.catChipActive]}
+                                            onPress={() => setSelectedCategory(c.key)}
+                                        >
+                                            <Text
+                                                style={[
+                                                    s.catChipText,
+                                                    active && s.catChipTextActive,
+                                                ]}
                                             >
-                                                <Text style={[s.chipText, active && s.chipTextActive]}>
-                                                    {cat.label}
-                                                </Text>
-                                            </TouchableOpacity>
-                                        );
-                                    })}
-                                </View>
+                                                {c.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
                             </ScrollView>
                         </View>
 
                         {loading ? (
-                            <View style={{ padding: 40, alignItems: 'center' }}>
-                                <ActivityIndicator size="small" color={colors.champagneGold} />
+                            <View style={s.centerBox}>
+                                <ActivityIndicator size="large" color="#A78350" />
+                                <Text style={s.centerText}>
+                                    Abriendo archivo creativo de autor...
+                                </Text>
+                            </View>
+                        ) : filteredVisualItems.length === 0 ? (
+                            <View style={s.emptyBox}>
+                                <Text style={s.emptyTitle}>
+                                    Sin recursos para los filtros aplicados
+                                </Text>
+                                <Text style={s.emptySub}>
+                                    Prueba limpiando el buscador o cataloga una nueva pieza de autor.
+                                </Text>
+                                <TouchableOpacity
+                                    style={s.darkBtn}
+                                    onPress={() => openCreateResourceModal('silhouette')}
+                                >
+                                    <Text style={s.darkBtnText}>
+                                        + Catalogar Nuevo Recurso
+                                    </Text>
+                                </TouchableOpacity>
                             </View>
                         ) : (
-                            <View style={s.cardsGrid}>
-                                {items.map((item) => {
+                            <View style={[s.lookbookGrid, gridColsWebStyle]}>
+                                {filteredVisualItems.map((item) => {
                                     const imgSource = item.image_url
                                         ? { uri: item.image_url }
-                                        : CREATION_EDITORIAL_IMAGES[item.image_key || 'dress'] || DEFAULT_CREATION_IMAGE;
+                                        : item.image_key &&
+                                            CREATION_EDITORIAL_IMAGES[item.image_key]
+                                          ? CREATION_EDITORIAL_IMAGES[item.image_key]
+                                          : DEFAULT_CREATION_IMAGE;
+
+                                    const isConfirmingArchive = confirmArchiveId === item.id;
 
                                     return (
-                                        <View key={item.id} style={s.libraryCard}>
-                                            <Image
-                                                source={imgSource}
-                                                style={s.cardImage}
-                                                resizeMode="cover"
-                                            />
-                                            <View style={s.cardBody}>
-                                                <View style={s.cardHeaderRow}>
-                                                    <Text style={s.cardCategory}>
-                                                        {CATEGORY_LABELS[item.category]} · {item.code}
+                                        <View key={item.id} style={s.itemCard}>
+                                            <TouchableOpacity
+                                                onPress={() => setLightboxItem(item)}
+                                                activeOpacity={0.9}
+                                                style={s.itemPhotoWrap}
+                                            >
+                                                <Image
+                                                    source={imgSource}
+                                                    style={s.itemPhoto}
+                                                    resizeMode="cover"
+                                                />
+                                                <View style={s.photoOverlayRow}>
+                                                    <View style={s.zoomBadge}>
+                                                        <Text style={s.zoomBadgeText}>
+                                                            🔍 Ampliar
+                                                        </Text>
+                                                    </View>
+                                                </View>
+                                            </TouchableOpacity>
+
+                                            <View style={s.itemBody}>
+                                                <View style={s.itemTopMetaRow}>
+                                                    <Text style={s.itemCode}>
+                                                        {(
+                                                            CATEGORY_LABELS[item.category] ||
+                                                            item.category
+                                                        ).toUpperCase()}{' '}
+                                                        · {item.code}
                                                     </Text>
-                                                    <TouchableOpacity onPress={() => handleToggleSignature(item)}>
-                                                        <Text style={{ fontSize: 16, color: colors.champagneGold }}>
-                                                            {item.is_signature ? '★' : '☆'}
+
+                                                    <TouchableOpacity
+                                                        onPress={() =>
+                                                            void handleToggleSignature(item)
+                                                        }
+                                                        style={[
+                                                            s.signatureTogglePill,
+                                                            item.is_signature &&
+                                                                s.signatureTogglePillActive,
+                                                        ]}
+                                                        activeOpacity={0.8}
+                                                    >
+                                                        <Text
+                                                            style={[
+                                                                s.signatureToggleText,
+                                                                item.is_signature &&
+                                                                    s.signatureToggleTextActive,
+                                                            ]}
+                                                        >
+                                                            {item.is_signature
+                                                                ? '★ Sello de Autor'
+                                                                : '☆ Marcar Sello'}
                                                         </Text>
                                                     </TouchableOpacity>
                                                 </View>
 
-                                                <Text style={s.cardTitle}>{item.title}</Text>
+                                                <Text style={s.itemTitle}>{item.title}</Text>
                                                 {item.subtitle ? (
-                                                    <Text style={s.cardSubtitle}>{item.subtitle}</Text>
+                                                    <Text style={s.itemSub}>{item.subtitle}</Text>
                                                 ) : null}
-                                                <Text style={s.cardDesc}>{item.description}</Text>
+
+                                                <Text style={s.itemDesc} numberOfLines={3}>
+                                                    {item.description}
+                                                </Text>
 
                                                 {item.technical_notes ? (
-                                                    <View style={s.metaBadge}>
-                                                        <Text style={s.metaBadgeLabel}>NOTA TÉCNICA DE TALLER:</Text>
-                                                        <Text style={s.metaBadgeValue}>{item.technical_notes}</Text>
+                                                    <View style={s.techBox}>
+                                                        <Text style={s.techLabel}>
+                                                            NOTA TÉCNICA DE TALLER
+                                                        </Text>
+                                                        <Text
+                                                            style={s.techText}
+                                                            numberOfLines={3}
+                                                        >
+                                                            {item.technical_notes}
+                                                        </Text>
                                                     </View>
                                                 ) : null}
 
-                                                {item.tags.length > 0 && (
+                                                {item.tags && item.tags.length > 0 ? (
                                                     <View style={s.tagsRow}>
-                                                        {item.tags.map((tag, i) => (
-                                                            <View key={`${item.id}_t_${i}`} style={s.tagBadge}>
-                                                                <Text style={s.tagText}>#{tag}</Text>
+                                                        {item.tags.slice(0, 4).map((t, idx) => (
+                                                            <View key={idx} style={s.tagBadge}>
+                                                                <Text style={s.tagText}>#{t}</Text>
                                                             </View>
                                                         ))}
                                                     </View>
-                                                )}
+                                                ) : null}
 
-                                                <View
-                                                    style={{
-                                                        flexDirection: 'row',
-                                                        justifyContent: 'flex-end',
-                                                        gap: 12,
-                                                        marginTop: 10,
-                                                        paddingTop: 8,
-                                                        borderTopWidth: 1,
-                                                        borderTopColor: '#EFECE6',
-                                                    }}
-                                                >
-                                                    <TouchableOpacity onPress={() => handleStartEditItem(item)}>
-                                                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#8A6A4A' }}>
+                                                <View style={s.cardFooterActions}>
+                                                    <TouchableOpacity
+                                                        style={s.editPillBtn}
+                                                        onPress={() => openEditResourceModal(item)}
+                                                        activeOpacity={0.85}
+                                                    >
+                                                        <Text style={s.editPillBtnText}>
                                                             ✎ Editar
                                                         </Text>
                                                     </TouchableOpacity>
-                                                    <TouchableOpacity onPress={() => handleArchiveItem(item.id)}>
-                                                        <Text style={{ fontSize: 11, fontWeight: '600', color: '#9E3B3B' }}>
-                                                            🗄 Archivar
-                                                        </Text>
-                                                    </TouchableOpacity>
+
+                                                    {isConfirmingArchive ? (
+                                                        <View style={s.confirmInlineRow}>
+                                                            <TouchableOpacity
+                                                                style={s.confirmDeleteBtn}
+                                                                onPress={() =>
+                                                                    void handleArchiveItem(item)
+                                                                }
+                                                            >
+                                                                <Text style={s.confirmDeleteText}>
+                                                                    Confirmar
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                            <TouchableOpacity
+                                                                style={s.cancelInlineBtn}
+                                                                onPress={() =>
+                                                                    setConfirmArchiveId(null)
+                                                                }
+                                                            >
+                                                                <Text style={s.cancelInlineText}>
+                                                                    No
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        </View>
+                                                    ) : (
+                                                        <TouchableOpacity
+                                                            style={s.archivePillBtn}
+                                                            onPress={() =>
+                                                                setConfirmArchiveId(item.id)
+                                                            }
+                                                            activeOpacity={0.85}
+                                                        >
+                                                            <Text style={s.archivePillBtnText}>
+                                                                Archivar
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    )}
                                                 </View>
                                             </View>
                                         </View>
@@ -613,75 +728,415 @@ export const DesignLibraryScreen: React.FC<DesignLibraryScreenProps> = ({
                                 })}
                             </View>
                         )}
-                    </View>
-                )}
+                    </>
+                ) : null}
 
-                {/* SECCIÓN 2: ARMONÍAS CROMÁTICAS DE FIRMA */}
-                {activeSection === 'palettes' && (
-                    <View style={s.cardsGrid}>
-                        {SIGNATURE_COLOR_PALETTES.map((pal) => (
-                            <View key={pal.id} style={s.paletteCard}>
-                                <Text style={s.cardCategory}>{pal.season}</Text>
-                                <Text style={s.cardTitle}>{pal.name}</Text>
+                {/* ================================================================= */}
+                {/* PESTAÑA 2: ARMONÍAS CROMÁTICAS (PANTONE ATELIER EDITABLE)         */}
+                {/* ================================================================= */}
+                {activeSection === 'palettes' ? (
+                    <View style={{ gap: 16 }}>
+                        <View style={s.sectionIntroCard}>
+                            <View style={{ flex: 1, minWidth: 220 }}>
+                                <Text style={s.eyebrowDark}>
+                                    MUESTRARIO CROMÁTICO DE LA CASA
+                                </Text>
+                                <Text style={s.sectionIntroTitle}>
+                                    Armonías Cromáticas de Firma & Personalizadas
+                                </Text>
+                                <Text style={s.sectionIntroSub}>
+                                    Crea o edita tus propias paletas de colección. Cualquier armonía
+                                    nueva queda disponible al instante dentro del Moodboard de tus
+                                    Creaciones (M03). Toca cualquier código HEX para copiarlo.
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={s.darkBtn}
+                                onPress={() => openCreatePaletteModal()}
+                                activeOpacity={0.85}
+                            >
+                                <Text style={s.darkBtnText}>+ Nueva Armonía Cromática</Text>
+                            </TouchableOpacity>
+                        </View>
 
-                                <View style={s.swatchesRow}>
-                                    {pal.swatches.map((sw) => (
-                                        <View key={sw.id} style={s.swatchItem}>
-                                            <View style={[s.swatchCircle, { backgroundColor: sw.hex }]} />
-                                            <Text style={s.swatchName}>{sw.name}</Text>
-                                            <Text style={s.swatchMeta}>
-                                                {sw.role.toUpperCase()} · {sw.finish}
-                                            </Text>
-                                            <Text style={s.swatchHint}>{sw.hex}</Text>
+                        {/* Paletas Personalizadas Guardadas en Supabase */}
+                        {customPalettes.length > 0 ? (
+                            <View style={{ gap: 10 }}>
+                                <Text style={s.groupHeading}>
+                                    ✦ TUS ARMONÍAS PERSONALIZADAS ({customPalettes.length})
+                                </Text>
+                                <View style={[s.twoColGrid, twoColsWebStyle]}>
+                                    {customPalettes.map((pal) => {
+                                        const swatches = Array.isArray(pal.palette_swatches)
+                                            ? pal.palette_swatches
+                                            : [];
+                                        const isConfirming = confirmArchiveId === pal.id;
+                                        return (
+                                            <View key={pal.id} style={s.paletteCard}>
+                                                <View style={s.paletteHeaderRow}>
+                                                    <View style={{ flex: 1 }}>
+                                                        <Text style={s.paletteSeason}>
+                                                            {(
+                                                                pal.subtitle ||
+                                                                'ARMONÍA PERSONALIZADA'
+                                                            ).toUpperCase()}
+                                                        </Text>
+                                                        <Text style={s.paletteTitle}>
+                                                            {pal.title}
+                                                        </Text>
+                                                    </View>
+                                                    <View style={s.paletteActionsRow}>
+                                                        <TouchableOpacity
+                                                            style={s.editPillBtn}
+                                                            onPress={() =>
+                                                                openEditPaletteModal(pal)
+                                                            }
+                                                        >
+                                                            <Text style={s.editPillBtnText}>
+                                                                ✎ Editar
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                        {isConfirming ? (
+                                                            <View style={s.confirmInlineRow}>
+                                                                <TouchableOpacity
+                                                                    style={s.confirmDeleteBtn}
+                                                                    onPress={() =>
+                                                                        void handleArchiveItem(pal)
+                                                                    }
+                                                                >
+                                                                    <Text
+                                                                        style={s.confirmDeleteText}
+                                                                    >
+                                                                        Sí
+                                                                    </Text>
+                                                                </TouchableOpacity>
+                                                                <TouchableOpacity
+                                                                    style={s.cancelInlineBtn}
+                                                                    onPress={() =>
+                                                                        setConfirmArchiveId(null)
+                                                                    }
+                                                                >
+                                                                    <Text style={s.cancelInlineText}>
+                                                                        No
+                                                                    </Text>
+                                                                </TouchableOpacity>
+                                                            </View>
+                                                        ) : (
+                                                            <TouchableOpacity
+                                                                style={s.archivePillBtn}
+                                                                onPress={() =>
+                                                                    setConfirmArchiveId(pal.id)
+                                                                }
+                                                            >
+                                                                <Text style={s.archivePillBtnText}>
+                                                                    Archivar
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        )}
+                                                    </View>
+                                                </View>
+
+                                                <View style={s.pantoneGrid}>
+                                                    {swatches.map((sw, idx) => (
+                                                        <TouchableOpacity
+                                                            key={sw.id || idx}
+                                                            onPress={() =>
+                                                                void handleCopyHex(sw.hex)
+                                                            }
+                                                            style={s.pantoneCard}
+                                                            activeOpacity={0.85}
+                                                        >
+                                                            <View
+                                                                style={[
+                                                                    s.pantoneColorTop,
+                                                                    { backgroundColor: sw.hex },
+                                                                ]}
+                                                            />
+                                                            <View style={s.pantoneCardBody}>
+                                                                <Text style={s.pantoneName}>
+                                                                    {sw.name}
+                                                                </Text>
+                                                                <Text style={s.pantoneMeta}>
+                                                                    {ROLE_LABELS_ES[sw.role] ||
+                                                                        sw.role}{' '}
+                                                                    ·{' '}
+                                                                    {FINISH_LABELS_ES[sw.finish] ||
+                                                                        sw.finish}
+                                                                </Text>
+                                                                <Text style={s.pantoneHex}>
+                                                                    {sw.hex} · Copiar
+                                                                </Text>
+                                                            </View>
+                                                        </TouchableOpacity>
+                                                    ))}
+                                                </View>
+                                            </View>
+                                        );
+                                    })}
+                                </View>
+                            </View>
+                        ) : null}
+
+                        {/* 4 Armonías Base de la Casa */}
+                        <View style={{ gap: 10 }}>
+                            <Text style={s.groupHeading}>
+                                COLECCIÓN PERMANENTE DE LA CASA ({SIGNATURE_COLOR_PALETTES.length})
+                            </Text>
+                            <View style={[s.twoColGrid, twoColsWebStyle]}>
+                                {SIGNATURE_COLOR_PALETTES.map((pal) => (
+                                    <View key={pal.id} style={s.paletteCard}>
+                                        <View style={s.paletteHeaderRow}>
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={s.paletteSeason}>
+                                                    {pal.season.toUpperCase()}
+                                                </Text>
+                                                <Text style={s.paletteTitle}>{pal.name}</Text>
+                                            </View>
+                                            <TouchableOpacity
+                                                style={s.editPillBtn}
+                                                onPress={() =>
+                                                    openCreatePaletteModal({
+                                                        title: `${pal.name} (Personalizada)`,
+                                                        subtitle: pal.season,
+                                                        description: `Variación personalizada basada en ${pal.name}.`,
+                                                        swatches: pal.swatches,
+                                                    })
+                                                }
+                                            >
+                                                <Text style={s.editPillBtnText}>
+                                                    ✎ Duplicar y Editar
+                                                </Text>
+                                            </TouchableOpacity>
                                         </View>
-                                    ))}
+
+                                        <View style={s.pantoneGrid}>
+                                            {pal.swatches.map((sw) => (
+                                                <TouchableOpacity
+                                                    key={sw.id}
+                                                    onPress={() => void handleCopyHex(sw.hex)}
+                                                    style={s.pantoneCard}
+                                                    activeOpacity={0.85}
+                                                >
+                                                    <View
+                                                        style={[
+                                                            s.pantoneColorTop,
+                                                            { backgroundColor: sw.hex },
+                                                        ]}
+                                                    />
+                                                    <View style={s.pantoneCardBody}>
+                                                        <Text style={s.pantoneName}>{sw.name}</Text>
+                                                        <Text style={s.pantoneMeta}>
+                                                            {ROLE_LABELS_ES[sw.role] || sw.role} ·{' '}
+                                                            {FINISH_LABELS_ES[sw.finish] ||
+                                                                sw.finish}
+                                                        </Text>
+                                                        <Text style={s.pantoneHex}>
+                                                            {sw.hex} · Copiar
+                                                        </Text>
+                                                    </View>
+                                                </TouchableOpacity>
+                                            ))}
+                                        </View>
+                                    </View>
+                                ))}
+                            </View>
+                        </View>
+                    </View>
+                ) : null}
+
+                {/* ================================================================= */}
+                {/* PESTAÑA 3: GUÍA VISUAL DE SILUETAS, ESCOTES & MANGAS (EDITABLE)   */}
+                {/* ================================================================= */}
+                {activeSection === 'architecture' ? (
+                    <View style={{ gap: 18 }}>
+                        <View style={s.sectionIntroCard}>
+                            <View style={{ flex: 1, minWidth: 220 }}>
+                                <Text style={s.eyebrowDark}>
+                                    ARQUITECTURA SARTORIAL BY KATHERINE CARROLL
+                                </Text>
+                                <Text style={s.sectionIntroTitle}>
+                                    Guía Visual de Siluetas, Escotes & Mangas
+                                </Text>
+                                <Text style={s.sectionIntroSub}>
+                                    Referencia visual de construcción sin códigos técnicos crudos.
+                                    Agrega o edita tus propias siluetas, escotes o mangas con
+                                    fotografía para tenerlas disponibles al definir cualquier Creación.
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={s.darkBtn}
+                                onPress={() => openCreateResourceModal('silhouette')}
+                                activeOpacity={0.85}
+                            >
+                                <Text style={s.darkBtnText}>+ Agregar a la Guía</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        {(
+                            [
+                                {
+                                    category: 'silhouette' as DesignLibraryCategory,
+                                    heading: '1. Catálogo de Siluetas de Alta Costura',
+                                    badge: 'SILUETA BASE',
+                                    customItems: guideCustomCounts.customSilhouettes,
+                                    baseOptions: SILHOUETTE_OPTIONS,
+                                },
+                                {
+                                    category: 'neckline' as DesignLibraryCategory,
+                                    heading: '2. Tipologías de Escote & Construcción Superior',
+                                    badge: 'ESCOTE / CUELLO',
+                                    customItems: guideCustomCounts.customNecklines,
+                                    baseOptions: NECKLINE_OPTIONS,
+                                },
+                                {
+                                    category: 'sleeve' as DesignLibraryCategory,
+                                    heading: '3. Tipologías de Manga & Hombro',
+                                    badge: 'MANGA & HOMBRO',
+                                    customItems: guideCustomCounts.customSleeves,
+                                    baseOptions: SLEEVE_OPTIONS,
+                                },
+                            ] as const
+                        ).map((group) => (
+                            <View key={group.category} style={s.guideSectionBox}>
+                                <View style={s.guideGroupHeader}>
+                                    <Text style={s.guideHeading}>{group.heading}</Text>
+                                    <TouchableOpacity
+                                        style={s.editPillBtn}
+                                        onPress={() => openCreateResourceModal(group.category)}
+                                    >
+                                        <Text style={s.editPillBtnText}>
+                                            + Nueva en {CATEGORY_LABELS[group.category]}
+                                        </Text>
+                                    </TouchableOpacity>
+                                </View>
+
+                                <View style={[s.lookbookGrid, gridColsWebStyle]}>
+                                    {/* Ítems reales de la BD (con foto editable) */}
+                                    {group.customItems.map((item) => {
+                                        const imgSrc = item.image_url
+                                            ? { uri: item.image_url }
+                                            : item.image_key &&
+                                                CREATION_EDITORIAL_IMAGES[item.image_key]
+                                              ? CREATION_EDITORIAL_IMAGES[item.image_key]
+                                              : DEFAULT_CREATION_IMAGE;
+                                        return (
+                                            <View key={item.id} style={s.guideCard}>
+                                                <TouchableOpacity
+                                                    onPress={() => setLightboxItem(item)}
+                                                    style={s.guideThumbWrap}
+                                                >
+                                                    <Image
+                                                        source={imgSrc}
+                                                        style={s.guideThumb}
+                                                        resizeMode="cover"
+                                                    />
+                                                </TouchableOpacity>
+                                                <View style={s.guideCardBody}>
+                                                    <Text style={s.guideBadge}>
+                                                        ✦ ARCHIVO ATELIER · {item.code}
+                                                    </Text>
+                                                    <Text style={s.guideTitle}>{item.title}</Text>
+                                                    <Text style={s.guideDesc} numberOfLines={2}>
+                                                        {item.description}
+                                                    </Text>
+                                                    <TouchableOpacity
+                                                        style={[s.editPillBtn, { alignSelf: 'flex-start', marginTop: 6 }]}
+                                                        onPress={() => openEditResourceModal(item)}
+                                                    >
+                                                        <Text style={s.editPillBtnText}>
+                                                            ✎ Editar & Foto
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                </View>
+                                            </View>
+                                        );
+                                    })}
+
+                                    {/* Opciones estructurales base de la casa (visual limpio) */}
+                                    {group.baseOptions.map((opt) => {
+                                        const imgKey =
+                                            ARCHITECTURE_VISUAL_IMAGE_MAP[opt.code] || 'dress';
+                                        const thumb =
+                                            CREATION_EDITORIAL_IMAGES[imgKey] ||
+                                            DEFAULT_CREATION_IMAGE;
+                                        return (
+                                            <View key={opt.code} style={s.guideCard}>
+                                                <View style={s.guideThumbWrap}>
+                                                    <Image
+                                                        source={thumb}
+                                                        style={s.guideThumb}
+                                                        resizeMode="cover"
+                                                    />
+                                                </View>
+                                                <View style={s.guideCardBody}>
+                                                    <Text style={s.guideBadge}>{group.badge}</Text>
+                                                    <Text style={s.guideTitle}>{opt.label}</Text>
+                                                    <Text style={s.guideSub}>
+                                                        Estándar de estructura disponible en el
+                                                        selector de Creaciones (M03).
+                                                    </Text>
+                                                </View>
+                                            </View>
+                                        );
+                                    })}
                                 </View>
                             </View>
                         ))}
                     </View>
-                )}
-
-                {/* SECCIÓN 3: ARQUITECTURA DE PRENDA */}
-                {activeSection === 'architecture' && (
-                    <View style={{ gap: 18 }}>
-                        <View style={s.archCard}>
-                            <Text style={s.formSectionTitle}>Catálogo de Siluetas de Alta Costura</Text>
-                            <View style={s.archGrid}>
-                                {SILHOUETTE_OPTIONS.map((sil) => (
-                                    <View key={sil.code} style={s.archBox}>
-                                        <Text style={s.archTitle}>{sil.label}</Text>
-                                        <Text style={s.archSub}>Código técnico: {sil.code}</Text>
-                                    </View>
-                                ))}
-                            </View>
-                        </View>
-
-                        <View style={s.archCard}>
-                            <Text style={s.formSectionTitle}>Tipologías de Escote & Construcción Superior</Text>
-                            <View style={s.archGrid}>
-                                {NECKLINE_OPTIONS.map((neck) => (
-                                    <View key={neck.code} style={s.archBox}>
-                                        <Text style={s.archTitle}>{neck.label}</Text>
-                                        <Text style={s.archSub}>Código técnico: {neck.code}</Text>
-                                    </View>
-                                ))}
-                            </View>
-                        </View>
-
-                        <View style={s.archCard}>
-                            <Text style={s.formSectionTitle}>Tipologías de Manga & Hombro</Text>
-                            <View style={s.archGrid}>
-                                {SLEEVE_OPTIONS.map((slv) => (
-                                    <View key={slv.code} style={s.archBox}>
-                                        <Text style={s.archTitle}>{slv.label}</Text>
-                                        <Text style={s.archSub}>Código técnico: {slv.code}</Text>
-                                    </View>
-                                ))}
-                            </View>
-                        </View>
-                    </View>
-                )}
+                ) : null}
             </ScrollView>
+
+            {/* MODALES CENTRALIZADOS */}
+            <DesignResourceEditorModal
+                visible={resourceModalOpen}
+                editingItem={editingResource}
+                defaultCategory={defaultModalCategory}
+                onClose={() => {
+                    setResourceModalOpen(false);
+                    setEditingResource(null);
+                }}
+                onSaved={(saved, wasEdit) => {
+                    setResourceModalOpen(false);
+                    setEditingResource(null);
+                    setBanner({
+                        type: 'success',
+                        text: wasEdit
+                            ? `✓ Recurso "${saved.title}" actualizado correctamente.`
+                            : `✓ Recurso "${saved.title}" catalogado en la Biblioteca de Autor.`,
+                    });
+                    void loadAllLibrary();
+                }}
+            />
+
+            <DesignPaletteEditorModal
+                visible={paletteModalOpen}
+                editingItem={editingPalette}
+                duplicatePreset={duplicatePalettePreset}
+                onClose={() => {
+                    setPaletteModalOpen(false);
+                    setEditingPalette(null);
+                    setDuplicatePalettePreset(null);
+                }}
+                onSaved={(saved, wasEdit) => {
+                    setPaletteModalOpen(false);
+                    setEditingPalette(null);
+                    setDuplicatePalettePreset(null);
+                    setBanner({
+                        type: 'success',
+                        text: wasEdit
+                            ? `✓ Armonía "${saved.title}" actualizada.`
+                            : `✓ Armonía "${saved.title}" guardada y disponible para tus Moodboards M03.`,
+                    });
+                    void loadAllLibrary();
+                }}
+            />
+
+            <DesignResourceLightboxModal
+                visible={Boolean(lightboxItem)}
+                item={lightboxItem}
+                onClose={() => setLightboxItem(null)}
+                onEdit={(item) => openEditResourceModal(item)}
+            />
         </View>
     );
 };
@@ -691,306 +1146,397 @@ const s = StyleSheet.create({
         flex: 1,
         backgroundColor: colors.background,
     },
-    topBar: {
+    headerBar: {
+        backgroundColor: '#171411',
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(167, 131, 80, 0.38)',
+        paddingHorizontal: 20,
+        paddingTop: Platform.OS === 'web' ? 18 : 44,
+        paddingBottom: 20,
+    },
+    headerInner: {
+        maxWidth: 1280,
+        width: '100%',
+        alignSelf: 'center',
+        gap: 16,
+    },
+    headerTopRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingHorizontal: 24,
-        paddingVertical: 14,
-        backgroundColor: colors.surface,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
         flexWrap: 'wrap',
         gap: 10,
     },
     backBtn: {
-        paddingVertical: 6,
+        paddingVertical: 8,
+        paddingHorizontal: 14,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(230, 217, 200, 0.35)',
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
     },
     backBtnText: {
-        fontSize: 13,
+        fontSize: 12,
         fontWeight: '700',
-        color: colors.textSecondary,
+        color: '#F8F2E9',
+        fontFamily: typography.sans,
     },
     topActions: {
         flexDirection: 'row',
-        alignItems: 'center',
+        flexWrap: 'wrap',
         gap: 10,
     },
-    primaryTopBtn: {
-        backgroundColor: colors.champagneGold,
-        paddingHorizontal: 16,
-        paddingVertical: 10,
-        borderRadius: 8,
-    },
-    primaryTopBtnText: {
-        color: '#FFFFFF',
-        fontSize: 12,
-        fontWeight: '700',
-    },
     secondaryTopBtn: {
-        backgroundColor: colors.surfaceSubtle,
+        backgroundColor: 'rgba(255, 255, 255, 0.08)',
         borderWidth: 1,
-        borderColor: colors.border,
+        borderColor: 'rgba(230, 217, 200, 0.35)',
         paddingHorizontal: 14,
-        paddingVertical: 10,
+        paddingVertical: 9,
         borderRadius: 8,
     },
     secondaryTopBtnText: {
-        color: colors.textPrimary,
         fontSize: 12,
-        fontWeight: '600',
+        fontWeight: '700',
+        color: '#F8F2E9',
     },
-    scrollContent: {
-        padding: 24,
+    primaryTopBtn: {
+        backgroundColor: '#A78350',
+        paddingHorizontal: 16,
+        paddingVertical: 9,
+        borderRadius: 8,
+    },
+    primaryTopBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    headerTitleBlock: {
+        gap: 4,
+    },
+    eyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.5,
+        color: '#A78350',
+        fontFamily: typography.sans,
+    },
+    heroTitle: {
+        fontFamily: typography.serif,
+        fontSize: 24,
+        fontWeight: '700',
+        color: '#F8F2E9',
+    },
+    heroSub: {
+        fontSize: 13,
+        color: '#D7C7B2',
+        lineHeight: 19,
+        maxWidth: 820,
+    },
+    statsRow: {
+        gap: 12,
+    },
+    statCard: {
+        backgroundColor: '#1E1A16',
+        borderWidth: 1,
+        borderColor: 'rgba(201, 164, 108, 0.25)',
+        borderTopWidth: 3,
+        borderTopColor: '#A78350',
+        borderRadius: 10,
+        padding: 12,
+    },
+    statVal: {
+        fontFamily: typography.serif,
+        fontSize: 22,
+        fontWeight: '700',
+        color: '#F8F2E9',
+    },
+    statLbl: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.9,
+        color: '#A89F94',
+        marginTop: 2,
+    },
+    body: {
+        padding: 20,
         maxWidth: 1280,
         width: '100%',
         alignSelf: 'center',
-        paddingBottom: 60,
+        gap: 16,
+        paddingBottom: 40,
     },
-    heroCard: {
-        backgroundColor: colors.surface,
-        borderRadius: 14,
-        padding: 24,
+    bannerSuccess: {
+        backgroundColor: '#EAF5EC',
         borderWidth: 1,
-        borderColor: colors.border,
-        marginBottom: 20,
-    },
-    heroEyebrow: {
-        fontSize: 11,
-        fontWeight: '700',
-        color: colors.champagneGold,
-        letterSpacing: 1.4,
-        marginBottom: 6,
-    },
-    heroTitle: {
-        fontSize: 24,
-        fontWeight: '700',
-        color: colors.textPrimary,
-        marginBottom: 8,
-    },
-    heroSubtitle: {
-        fontSize: 13,
-        color: colors.textSecondary,
-        lineHeight: 20,
-        maxWidth: 880,
-        marginBottom: 18,
-    },
-    kpiRow: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 12,
-    },
-    kpiBox: {
-        flex: 1,
-        minWidth: 150,
-        backgroundColor: colors.surfaceSubtle,
+        borderColor: '#A7D3B0',
         borderRadius: 10,
-        padding: 14,
-        borderWidth: 1,
-        borderColor: colors.border,
-    },
-    kpiValue: {
-        fontSize: 22,
-        fontWeight: '700',
-        color: colors.champagneGold,
-    },
-    kpiLabel: {
-        fontSize: 10,
-        fontWeight: '700',
-        color: colors.textMuted,
-        letterSpacing: 0.8,
-        marginTop: 4,
-    },
-    createFormCard: {
-        backgroundColor: colors.surface,
-        borderRadius: 12,
-        padding: 20,
-        borderWidth: 1,
-        borderColor: colors.champagneGold,
-        marginBottom: 20,
-    },
-    formSectionTitle: {
-        fontSize: 16,
-        fontWeight: '700',
-        color: colors.textPrimary,
-        marginBottom: 4,
-    },
-    formSectionSub: {
-        fontSize: 12,
-        color: colors.textSecondary,
-        marginBottom: 14,
-    },
-    fieldLabel: {
-        fontSize: 10,
-        fontWeight: '700',
-        color: colors.textSecondary,
-        letterSpacing: 0.8,
-        marginBottom: 6,
-    },
-    input: {
-        backgroundColor: colors.surfaceSubtle,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 8,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        fontSize: 13,
-        color: colors.textPrimary,
-        marginBottom: 12,
-    },
-    formGrid: {
+        padding: 12,
         flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 12,
-    },
-    formCol: {
-        flex: 1,
-        minWidth: 260,
-    },
-    formActionsRow: {
-        flexDirection: 'row',
-        justifyContent: 'flex-end',
+        justifyContent: 'space-between',
+        alignItems: 'center',
         gap: 10,
-        marginTop: 8,
     },
-    chipsWrap: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 8,
-        marginBottom: 12,
-    },
-    chip: {
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 20,
-        backgroundColor: colors.surfaceSubtle,
-        borderWidth: 1,
-        borderColor: colors.border,
-    },
-    chipActive: {
-        backgroundColor: 'rgba(197, 160, 89, 0.16)',
-        borderColor: colors.champagneGold,
-    },
-    chipText: {
-        fontSize: 12,
-        color: colors.textSecondary,
+    bannerSuccessText: {
+        flex: 1,
+        fontSize: 13,
         fontWeight: '600',
+        color: '#255B34',
     },
-    chipTextActive: {
-        color: colors.champagneGold,
+    bannerError: {
+        backgroundColor: colors.errorBg,
+        borderWidth: 1,
+        borderColor: colors.errorBorder,
+        borderRadius: 10,
+        padding: 12,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 10,
+    },
+    bannerErrorText: {
+        flex: 1,
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#9E3B3B',
+    },
+    dismissText: {
+        fontSize: 14,
         fontWeight: '700',
+        color: colors.textSecondary,
+        paddingHorizontal: 4,
     },
     sectionTabsRow: {
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap: 10,
-        marginBottom: 18,
     },
     sectionTab: {
-        paddingHorizontal: 16,
-        paddingVertical: 10,
-        borderRadius: 8,
-        backgroundColor: colors.surface,
+        backgroundColor: '#FFFFFF',
         borderWidth: 1,
-        borderColor: colors.border,
+        borderColor: '#E6D9C8',
+        paddingHorizontal: 15,
+        paddingVertical: 10,
+        borderRadius: 10,
     },
     sectionTabActive: {
-        borderColor: colors.champagneGold,
-        backgroundColor: 'rgba(197, 160, 89, 0.12)',
+        backgroundColor: '#171411',
+        borderColor: '#171411',
     },
     sectionTabText: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: colors.textSecondary,
+        fontSize: 12.5,
+        fontWeight: '700',
+        color: '#5C5248',
     },
     sectionTabTextActive: {
-        color: colors.champagneGold,
-        fontWeight: '700',
+        color: '#F8F2E9',
     },
     filterCard: {
-        backgroundColor: colors.surface,
-        borderRadius: 12,
-        padding: 16,
+        backgroundColor: '#FFFFFF',
         borderWidth: 1,
-        borderColor: colors.border,
-        marginBottom: 18,
+        borderColor: '#E6D9C8',
+        borderRadius: 14,
+        padding: 14,
+        gap: 10,
     },
     searchRow: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        alignItems: 'center',
+    },
+    searchInput: {
+        flex: 1,
+        minWidth: 220,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        borderRadius: 9,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        fontSize: 13.5,
+        color: '#171411',
+    },
+    sigFilterBtn: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: 9,
+    },
+    sigFilterBtnActive: {
+        backgroundColor: '#171411',
+        borderColor: '#A78350',
+    },
+    sigFilterText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#5C5248',
+    },
+    sigFilterTextActive: {
+        color: '#DFBD83',
+    },
+    chipsRow: {
+        gap: 8,
+    },
+    catChip: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        paddingHorizontal: 13,
+        paddingVertical: 7,
+        borderRadius: 999,
+    },
+    catChipActive: {
+        backgroundColor: '#171411',
+        borderColor: '#171411',
+    },
+    catChipText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#5C5248',
+    },
+    catChipTextActive: {
+        color: '#F8F2E9',
+        fontWeight: '700',
+    },
+    centerBox: {
+        padding: 40,
         alignItems: 'center',
         gap: 10,
     },
-    cardsGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
+    centerText: {
+        fontSize: 13,
+        color: colors.textSecondary,
+    },
+    emptyBox: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        padding: 32,
+        alignItems: 'center',
+        gap: 8,
+    },
+    emptyTitle: {
+        fontFamily: typography.serif,
+        fontSize: 18,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    emptySub: {
+        fontSize: 13,
+        color: colors.textSecondary,
+        textAlign: 'center',
+    },
+    lookbookGrid: {
         gap: 16,
     },
-    libraryCard: {
-        width: '31.5%',
-        minWidth: 290,
-        flexGrow: 1,
-        backgroundColor: colors.surface,
-        borderRadius: 12,
+    itemCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: colors.border,
+        borderColor: '#E6D9C8',
         overflow: 'hidden',
     },
-    cardImage: {
+    itemPhotoWrap: {
+        height: 205,
+        backgroundColor: '#171411',
+        position: 'relative',
+    },
+    itemPhoto: {
         width: '100%',
-        height: 170,
-        backgroundColor: colors.surfaceSubtle,
+        height: '100%',
     },
-    cardBody: {
+    photoOverlayRow: {
+        position: 'absolute',
+        bottom: 10,
+        right: 10,
+    },
+    zoomBadge: {
+        backgroundColor: 'rgba(23, 20, 17, 0.78)',
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderWidth: 1,
+        borderColor: 'rgba(230, 217, 200, 0.35)',
+    },
+    zoomBadgeText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#F8F2E9',
+    },
+    itemBody: {
         padding: 16,
+        gap: 8,
     },
-    cardHeaderRow: {
+    itemTopMetaRow: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 6,
+        flexWrap: 'wrap',
+        gap: 8,
     },
-    cardCategory: {
+    itemCode: {
         fontSize: 10,
         fontWeight: '700',
-        color: colors.champagneGold,
-        letterSpacing: 1,
-        textTransform: 'uppercase',
+        letterSpacing: 0.9,
+        color: '#8A6A4A',
     },
-    cardTitle: {
-        fontSize: 16,
-        fontWeight: '700',
-        color: colors.textPrimary,
-        marginBottom: 4,
+    signatureTogglePill: {
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        backgroundColor: '#FAF7F2',
     },
-    cardSubtitle: {
-        fontSize: 12,
-        fontWeight: '600',
-        color: colors.textSecondary,
-        marginBottom: 6,
+    signatureTogglePillActive: {
+        backgroundColor: '#171411',
+        borderColor: '#A78350',
     },
-    cardDesc: {
-        fontSize: 12,
-        color: colors.textSecondary,
-        lineHeight: 18,
-        marginBottom: 10,
-    },
-    metaBadge: {
-        backgroundColor: colors.surfaceSubtle,
-        borderRadius: 6,
-        padding: 8,
-        marginBottom: 8,
-    },
-    metaBadgeLabel: {
-        fontSize: 9,
-        fontWeight: '700',
-        color: colors.textMuted,
-        letterSpacing: 0.7,
-    },
-    metaBadgeValue: {
+    signatureToggleText: {
         fontSize: 11,
-        color: colors.textPrimary,
+        fontWeight: '700',
+        color: '#766B62',
+    },
+    signatureToggleTextActive: {
+        color: '#DFBD83',
+    },
+    itemTitle: {
+        fontFamily: typography.serif,
+        fontSize: 17,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    itemSub: {
+        fontSize: 12,
         fontWeight: '600',
-        marginTop: 2,
+        color: '#8A6A4A',
+    },
+    itemDesc: {
+        fontSize: 12.5,
+        color: '#4A4036',
+        lineHeight: 19,
+    },
+    techBox: {
+        backgroundColor: '#FAF6EE',
+        borderRadius: 8,
+        padding: 10,
+        borderLeftWidth: 3,
+        borderLeftColor: '#A78350',
+        gap: 2,
+    },
+    techLabel: {
+        fontSize: 9.5,
+        fontWeight: '800',
+        letterSpacing: 0.8,
+        color: '#8A6A4A',
+    },
+    techText: {
+        fontSize: 12,
+        color: '#3F352C',
+        lineHeight: 17,
     },
     tagsRow: {
         flexDirection: 'row',
@@ -998,95 +1544,265 @@ const s = StyleSheet.create({
         gap: 6,
     },
     tagBadge: {
-        backgroundColor: colors.surfaceSubtle,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        borderRadius: 6,
         paddingHorizontal: 8,
         paddingVertical: 3,
-        borderRadius: 4,
     },
     tagText: {
+        fontSize: 10.5,
+        fontWeight: '600',
+        color: '#766B62',
+    },
+    cardFooterActions: {
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginTop: 6,
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: '#F1E9DC',
+    },
+    editPillBtn: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#D6C7B2',
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+    },
+    editPillBtnText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    archivePillBtn: {
+        backgroundColor: '#FDF4F4',
+        borderWidth: 1,
+        borderColor: '#E8C5C5',
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+    },
+    archivePillBtnText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#9E3B3B',
+    },
+    confirmInlineRow: {
+        flexDirection: 'row',
+        gap: 6,
+    },
+    confirmDeleteBtn: {
+        backgroundColor: '#9E3B3B',
+        borderRadius: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+    },
+    confirmDeleteText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#FFFFFF',
+    },
+    cancelInlineBtn: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        borderRadius: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+    },
+    cancelInlineText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#4A4036',
+    },
+    sectionIntroCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        padding: 18,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 12,
+    },
+    eyebrowDark: {
         fontSize: 10,
-        color: colors.textMuted,
+        fontWeight: '700',
+        letterSpacing: 1.3,
+        color: '#A78350',
+    },
+    sectionIntroTitle: {
+        fontFamily: typography.serif,
+        fontSize: 19,
+        fontWeight: '700',
+        color: '#171411',
+        marginTop: 2,
+    },
+    sectionIntroSub: {
+        fontSize: 12.5,
+        color: '#766B62',
+        marginTop: 4,
+        lineHeight: 18,
+    },
+    darkBtn: {
+        backgroundColor: '#171411',
+        borderRadius: 9,
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+    },
+    darkBtnText: {
+        fontSize: 12.5,
+        fontWeight: '700',
+        color: '#F8F2E9',
+    },
+    groupHeading: {
+        fontSize: 11,
+        fontWeight: '800',
+        letterSpacing: 1.2,
+        color: '#8A6A4A',
+    },
+    twoColGrid: {
+        gap: 16,
     },
     paletteCard: {
-        width: '48%',
-        minWidth: 320,
-        flexGrow: 1,
-        backgroundColor: colors.surface,
-        borderRadius: 12,
-        padding: 18,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: colors.border,
+        borderColor: '#E6D9C8',
+        padding: 18,
+        gap: 14,
     },
-    swatchesRow: {
+    paletteHeaderRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    paletteSeason: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.1,
+        color: '#A78350',
+    },
+    paletteTitle: {
+        fontFamily: typography.serif,
+        fontSize: 17,
+        fontWeight: '700',
+        color: '#171411',
+        marginTop: 2,
+    },
+    paletteActionsRow: {
         flexDirection: 'row',
         flexWrap: 'wrap',
-        gap: 12,
-        marginTop: 10,
+        gap: 6,
     },
-    swatchItem: {
-        width: '46%',
-        minWidth: 130,
-        backgroundColor: colors.surfaceSubtle,
-        borderRadius: 8,
+    pantoneGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    pantoneCard: {
+        flex: 1,
+        minWidth: 132,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        backgroundColor: '#FAF7F2',
+        overflow: 'hidden',
+    },
+    pantoneColorTop: {
+        height: 54,
+        width: '100%',
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(23, 20, 17, 0.08)',
+    },
+    pantoneCardBody: {
         padding: 10,
-        borderWidth: 1,
-        borderColor: colors.border,
+        gap: 3,
     },
-    swatchCircle: {
-        width: 34,
-        height: 34,
-        borderRadius: 17,
-        borderWidth: 1,
-        borderColor: 'rgba(0,0,0,0.18)',
-        marginBottom: 6,
-    },
-    swatchName: {
-        fontSize: 12,
+    pantoneName: {
+        fontSize: 12.5,
         fontWeight: '700',
-        color: colors.textPrimary,
+        color: '#171411',
     },
-    swatchMeta: {
-        fontSize: 10,
-        color: colors.champagneGold,
-        fontWeight: '600',
+    pantoneMeta: {
+        fontSize: 10.5,
+        color: '#766B62',
+    },
+    pantoneHex: {
+        fontSize: 10.5,
+        fontWeight: '700',
+        color: '#8A6A4A',
         marginTop: 2,
     },
-    swatchHint: {
-        fontSize: 10,
-        color: colors.textMuted,
-        marginTop: 2,
-    },
-    archCard: {
-        backgroundColor: colors.surface,
-        borderRadius: 12,
+    guideSectionBox: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
         padding: 18,
-        borderWidth: 1,
-        borderColor: colors.border,
+        gap: 14,
     },
-    archGrid: {
+    guideGroupHeader: {
         flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
         flexWrap: 'wrap',
-        gap: 12,
-        marginTop: 10,
+        gap: 10,
     },
-    archBox: {
-        width: '31%',
-        minWidth: 220,
-        flexGrow: 1,
-        backgroundColor: colors.surfaceSubtle,
-        borderRadius: 8,
-        padding: 12,
-        borderWidth: 1,
-        borderColor: colors.border,
-    },
-    archTitle: {
-        fontSize: 13,
+    guideHeading: {
+        fontFamily: typography.serif,
+        fontSize: 17,
         fontWeight: '700',
-        color: colors.textPrimary,
-        marginBottom: 4,
+        color: '#171411',
     },
-    archSub: {
-        fontSize: 11,
-        color: colors.textSecondary,
+    guideCard: {
+        backgroundColor: '#FAF7F2',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        overflow: 'hidden',
+    },
+    guideThumbWrap: {
+        height: 120,
+        backgroundColor: '#171411',
+    },
+    guideThumb: {
+        width: '100%',
+        height: '100%',
+    },
+    guideCardBody: {
+        padding: 12,
+        gap: 4,
+    },
+    guideBadge: {
+        fontSize: 9.5,
+        fontWeight: '800',
+        letterSpacing: 0.9,
+        color: '#A78350',
+    },
+    guideTitle: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    guideDesc: {
+        fontSize: 12,
+        color: '#4A4036',
+        lineHeight: 17,
+    },
+    guideSub: {
+        fontSize: 11.5,
+        color: '#766B62',
+        lineHeight: 16,
     },
 });

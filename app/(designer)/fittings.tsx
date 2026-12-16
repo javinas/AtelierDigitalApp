@@ -15,10 +15,25 @@ export default function DesignerFittingsRoute() {
             onOpenCreation={(creationId: string) => {
                 router.push({
                     pathname: '/(designer)/creations',
-                    params: { creation_id: creationId },
+                    params: {
+                        creation_id: creationId,
+                        tab: 'fitting',
+                        returnTo: '/(designer)/fittings',
+                        returnLabel: 'Volver a Pruebas M06',
+                    },
+                });
+            }}
+            onOpenCreationCad={(creationId: string) => {
+                router.push({
+                    pathname: '/(designer)/creations',
+                    params: {
+                        creation_id: creationId,
+                        tab: 'patronaje',
+                        returnTo: '/(designer)/fittings',
+                        returnLabel: 'Volver a Pruebas M06',
+                    },
                 });
             }}
         />
     );
 }
-

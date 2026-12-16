@@ -628,20 +628,26 @@ export async function fetchDesignLibrary(
     filter?: DesignLibraryFilter
 ): Promise<{ data: DesignLibraryItem[]; error: string | null }> {
     let items: DesignLibraryItem[] = SAMPLE_DESIGN_LIBRARY.filter((i) => i.is_active !== false);
+    let queryError: string | null = null;
 
     try {
         const { data, error } = await supabase
             .from('design_library_items')
             .select('*')
             .eq('is_active', true)
-            .order('is_signature', { ascending: false })
+            .order('created_at', { ascending: false })
             .order('title', { ascending: true });
 
-        if (!error && data && data.length > 0) {
+        if (error) {
+            queryError = error.message;
+        } else if (data && data.length > 0) {
             items = data as DesignLibraryItem[];
         }
-    } catch {
-        // Usar catálogo editorial base si la tabla aún no está disponible
+    } catch (err: unknown) {
+        queryError =
+            err instanceof Error
+                ? err.message
+                : 'No fue posible consultar la biblioteca en Supabase.';
     }
 
     if (filter?.category && filter.category !== 'all') {
@@ -649,7 +655,7 @@ export async function fetchDesignLibrary(
     }
 
     if (filter?.garmentType && filter.garmentType !== 'all') {
-        items = items.filter((i) => i.compatible_garments.includes(filter.garmentType!));
+        items = items.filter((i) => (i.compatible_garments || []).includes(filter.garmentType!));
     }
 
     if (filter?.onlySignature) {
@@ -664,11 +670,11 @@ export async function fetchDesignLibrary(
                 i.code.toLowerCase().includes(q) ||
                 i.description.toLowerCase().includes(q) ||
                 (i.subtitle && i.subtitle.toLowerCase().includes(q)) ||
-                i.tags.some((t) => t.toLowerCase().includes(q))
+                (i.tags || []).some((t) => t.toLowerCase().includes(q))
         );
     }
 
-    return { data: items, error: null };
+    return { data: items, error: queryError };
 }
 
 export async function createDesignLibraryItem(

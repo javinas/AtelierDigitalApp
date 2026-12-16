@@ -10,6 +10,7 @@ import React, { useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Modal,
+    Platform,
     ScrollView,
     Text,
     TextInput,
@@ -183,11 +184,11 @@ export const DeliveryCeremonyModal: React.FC<DeliveryCeremonyModalProps> = ({
                 <View style={[styles.modalContainer, { maxWidth: 580 }]}>
                     {/* Header */}
                     <View style={styles.modalHeader}>
-                        <View>
-                            <Text style={[styles.modalTitle, { color: '#8A6A4A' }]}>
+                        <View style={{ flex: 1, paddingRight: 10 }}>
+                            <Text style={[styles.modalTitle, { color: '#E6C999' }]}>
                                 👑 Ceremonial de Entrega Final
                             </Text>
-                            <Text style={styles.subtitleEditorial}>
+                            <Text style={[styles.subtitleEditorial, { color: '#C9BEB0' }]}>
                                 {creationName} · {clientName}
                             </Text>
                         </View>
@@ -246,14 +247,63 @@ export const DeliveryCeremonyModal: React.FC<DeliveryCeremonyModalProps> = ({
 
                         {/* Fecha de Entrega Local Efectiva */}
                         <View style={styles.formGroup}>
-                            <Text style={styles.formLabel}>Fecha de Entrega Efectiva (YYYY-MM-DD) *</Text>
-                            <TextInput
-                                style={styles.textInput}
-                                value={localDate}
-                                onChangeText={setLocalDate}
-                                placeholder="2026-11-15"
-                                placeholderTextColor="#968A7E"
-                            />
+                            <Text style={styles.formLabel}>Fecha de Entrega Efectiva *</Text>
+                            <View style={[styles.chipGroup, { marginBottom: 6 }]}>
+                                {[
+                                    { label: 'Hoy', delta: 0 },
+                                    { label: 'Ayer', delta: -1 },
+                                ].map((opt) => {
+                                    const todayIso = getLocalIsoDate();
+                                    const [y, m, d] = todayIso.split('-').map(Number);
+                                    const shifted = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + opt.delta, 12, 0, 0));
+                                    const val = `${shifted.getUTCFullYear()}-${String(
+                                        shifted.getUTCMonth() + 1
+                                    ).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(
+                                        2,
+                                        '0'
+                                    )}`;
+                                    const active = localDate === val;
+                                    return (
+                                        <TouchableOpacity
+                                            key={opt.label}
+                                            style={[styles.chipItem, active && styles.chipItemActive]}
+                                            onPress={() => setLocalDate(val)}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                                                {opt.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
+                            {Platform.OS === 'web' ? (
+                                React.createElement('input', {
+                                    type: 'date',
+                                    value: localDate,
+                                    onChange: (e: { target: { value: string } }) =>
+                                        setLocalDate(e.target.value),
+                                    style: {
+                                        backgroundColor: '#FFFFFF',
+                                        border: '1px solid #E6D9C8',
+                                        borderRadius: 6,
+                                        padding: '9px 12px',
+                                        fontSize: 14,
+                                        color: '#171411',
+                                        width: '100%',
+                                        boxSizing: 'border-box',
+                                        fontFamily: 'inherit',
+                                    },
+                                })
+                            ) : (
+                                <TextInput
+                                    style={styles.textInput}
+                                    value={localDate}
+                                    onChangeText={setLocalDate}
+                                    placeholder="YYYY-MM-DD"
+                                    placeholderTextColor="#968A7E"
+                                />
+                            )}
                             <Text style={styles.formHelpText}>
                                 Fecha local del atelier que quedará registrada de forma inmutable en el expediente.
                             </Text>

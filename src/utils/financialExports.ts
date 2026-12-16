@@ -233,7 +233,7 @@ export function exportAccountingExcelWorkbook(params: {
         ['Filtro aplicado', filterSummary],
         ['Clientas / Terceros en reporte', groups.length],
         ['Prendas / Creaciones en reporte', creations.length],
-        ['Movimientos vigentes (6M)', movements.length],
+        ['Movimientos vigentes en período', movements.length],
         ['', ''],
         ['INDICADOR (COP)', 'VALOR'],
         ['Recaudos del mes (COP)', Number(overview?.total_revenue_month_cop || 0)],
@@ -326,7 +326,7 @@ export function exportAccountingExcelWorkbook(params: {
     ];
     XLSX.utils.book_append_sheet(wb, wsDetails, 'Detalle por Prenda');
 
-    // Hoja 4: Libro de Movimientos (6M)
+    // Hoja 4: Libro de Movimientos del período
     const creationNameById = new Map<string, { name: string; client: string }>();
     for (const c of creations) {
         creationNameById.set(c.id, { name: c.name, client: c.client_name });
@@ -347,7 +347,7 @@ export function exportAccountingExcelWorkbook(params: {
     const wsMovs = XLSX.utils.json_to_sheet(
         movRows.length > 0
             ? movRows
-            : [{ Fecha_Movimiento: 'Sin movimientos registrados en los últimos 6 meses' }]
+            : [{ Fecha_Movimiento: 'Sin movimientos registrados en el período seleccionado' }]
     );
     wsMovs['!cols'] = [
         { wch: 16 },
@@ -359,7 +359,7 @@ export function exportAccountingExcelWorkbook(params: {
         { wch: 28 },
         { wch: 36 },
     ];
-    XLSX.utils.book_append_sheet(wb, wsMovs, 'Libro Movimientos 6M');
+    XLSX.utils.book_append_sheet(wb, wsMovs, 'Libro Movimientos');
 
     const wbOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
     const blob = new Blob([wbOut], {
@@ -580,7 +580,7 @@ export function openPrintableAccountingReportA4(params: {
         <div class="meta">
             <div><strong>Fecha de corte:</strong> ${stamp}</div>
             <div><strong>Filtro:</strong> ${escapeHtml(filterSummary)}</div>
-            <div><strong>Registros:</strong> ${groups.length} clientas · ${creations.length} prendas · ${movements.length} movimientos (6M)</div>
+            <div><strong>Registros:</strong> ${groups.length} clientas · ${creations.length} prendas · ${movements.length} movimientos</div>
         </div>
     </div>
 

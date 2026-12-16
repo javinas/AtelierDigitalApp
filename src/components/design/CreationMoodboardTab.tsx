@@ -3,7 +3,7 @@
 // Archivo: src/components/design/CreationMoodboardTab.tsx
 // ==============================================================================
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -16,6 +16,7 @@ import {
 import { Creation } from '../../types/creation';
 import {
     CreationMoodboard,
+    DesignLibraryItem,
     MoodboardColorSwatch,
     MoodboardItem,
     MoodboardItemType,
@@ -23,6 +24,7 @@ import {
 import {
     approveCreationMoodboard,
     deleteMoodboardItem,
+    fetchDesignLibrary,
     fetchMoodboardByCreation,
     fetchMoodboardItems,
     reopenCreationMoodboard,
@@ -39,7 +41,7 @@ import {
     CREATION_EDITORIAL_IMAGES,
     DEFAULT_CREATION_IMAGE,
 } from '../creations/creationsModel';
-import { ColorPaletteSection } from './ColorPaletteSection';
+import { ColorPaletteSection, CustomPaletteOption } from './ColorPaletteSection';
 import { MoodboardItemModal } from './MoodboardItemModal';
 import { DesignLibraryModal } from './DesignLibraryModal';
 import { designStyles as styles } from './designStyles';
@@ -66,6 +68,7 @@ export const CreationMoodboardTab: React.FC<CreationMoodboardTabProps> = ({
 }) => {
     const [moodboard, setMoodboard] = useState<CreationMoodboard | null>(null);
     const [items, setItems] = useState<MoodboardItem[]>([]);
+    const [libraryItems, setLibraryItems] = useState<DesignLibraryItem[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
     const [activeFilter, setActiveFilter] = useState<MoodboardItemType | 'all'>('all');
     const [isItemModalOpen, setIsItemModalOpen] = useState<boolean>(false);
@@ -77,25 +80,74 @@ export const CreationMoodboardTab: React.FC<CreationMoodboardTabProps> = ({
     const [approving, setApproving] = useState<boolean>(false);
     const [actionError, setActionError] = useState<string | null>(null);
 
-    const loadMoodboardData = async () => {
+    const loadMoodboardData = useCallback(async () => {
         setLoading(true);
         setActionError(null);
-        const [mbRes, itemsRes] = await Promise.all([
+        const [mbRes, itemsRes, libRes] = await Promise.all([
             fetchMoodboardByCreation(creation.id, creation.name),
             fetchMoodboardItems(creation.id),
+            fetchDesignLibrary({}),
         ]);
         setMoodboard(mbRes.data);
         setThemeConceptText(mbRes.data.theme_concept || creation.description || '');
         setArtisticNotesText(mbRes.data.artistic_notes || creation.notes || '');
         setItems(itemsRes.data);
+        setLibraryItems(libRes.data);
         setLoading(false);
-    };
+    }, [creation.id, creation.name, creation.description, creation.notes]);
 
     useEffect(() => {
-        if (creation.id) {
-            loadMoodboardData();
-        }
-    }, [creation.id]);
+        if (!creation.id) return;
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled) {
+                void loadMoodboardData();
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [creation.id, loadMoodboardData]);
+
+    const customPalettes = useMemo<CustomPaletteOption[]>(() => {
+        return libraryItems
+            .filter(
+                (i) =>
+                    i.category === 'color_palette' &&
+                    Array.isArray(i.palette_swatches) &&
+                    i.palette_swatches.length > 0
+            )
+            .map((i) => ({
+                id: i.id,
+                name: i.title,
+                collection: i.subtitle || 'Armonía Personalizada',
+                swatches: i.palette_swatches || [],
+            }));
+    }, [libraryItems]);
+
+    const silhouetteOptionsMerged = useMemo(() => {
+        const seen = new Set(SILHOUETTE_OPTIONS.map((o) => o.code));
+        const custom = libraryItems
+            .filter((i) => i.category === 'silhouette' && !seen.has(i.code))
+            .map((i) => ({ code: i.code, label: `✦ ${i.title}` }));
+        return [...SILHOUETTE_OPTIONS, ...custom];
+    }, [libraryItems]);
+
+    const necklineOptionsMerged = useMemo(() => {
+        const seen = new Set(NECKLINE_OPTIONS.map((o) => o.code));
+        const custom = libraryItems
+            .filter((i) => i.category === 'neckline' && !seen.has(i.code))
+            .map((i) => ({ code: i.code, label: `✦ ${i.title}` }));
+        return [...NECKLINE_OPTIONS, ...custom];
+    }, [libraryItems]);
+
+    const sleeveOptionsMerged = useMemo(() => {
+        const seen = new Set(SLEEVE_OPTIONS.map((o) => o.code));
+        const custom = libraryItems
+            .filter((i) => i.category === 'sleeve' && !seen.has(i.code))
+            .map((i) => ({ code: i.code, label: `✦ ${i.title}` }));
+        return [...SLEEVE_OPTIONS, ...custom];
+    }, [libraryItems]);
 
     const handleSelectArchitecture = async (
         field: 'silhouette_code' | 'neckline_code' | 'sleeve_code',
@@ -440,7 +492,7 @@ export const CreationMoodboardTab: React.FC<CreationMoodboardTabProps> = ({
                     <View style={styles.archCol}>
                         <Text style={styles.archLabel}>1. Silueta Estructural</Text>
                         <View style={styles.archChipsWrap}>
-                            {SILHOUETTE_OPTIONS.map((opt) => {
+                            {silhouetteOptionsMerged.map((opt) => {
                                 const active = moodboard?.silhouette_code === opt.code;
                                 return (
                                     <TouchableOpacity
@@ -464,7 +516,7 @@ export const CreationMoodboardTab: React.FC<CreationMoodboardTabProps> = ({
                     <View style={styles.archCol}>
                         <Text style={styles.archLabel}>2. Escote & Cuello</Text>
                         <View style={styles.archChipsWrap}>
-                            {NECKLINE_OPTIONS.map((opt) => {
+                            {necklineOptionsMerged.map((opt) => {
                                 const active = moodboard?.neckline_code === opt.code;
                                 return (
                                     <TouchableOpacity
@@ -488,7 +540,7 @@ export const CreationMoodboardTab: React.FC<CreationMoodboardTabProps> = ({
                     <View style={styles.archCol}>
                         <Text style={styles.archLabel}>3. Manga & Hombro</Text>
                         <View style={styles.archChipsWrap}>
-                            {SLEEVE_OPTIONS.map((opt) => {
+                            {sleeveOptionsMerged.map((opt) => {
                                 const active = moodboard?.sleeve_code === opt.code;
                                 return (
                                     <TouchableOpacity
@@ -513,6 +565,7 @@ export const CreationMoodboardTab: React.FC<CreationMoodboardTabProps> = ({
             {/* 3. PALETA CROMÁTICA Y ACABADOS TEXTILES */}
             <ColorPaletteSection
                 palette={moodboard?.color_palette || []}
+                customPalettes={customPalettes}
                 onUpdatePalette={handleUpdatePalette}
             />
 

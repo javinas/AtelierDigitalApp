@@ -7,8 +7,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Image,
+    Linking,
     Modal,
-    Platform,
     ScrollView,
     StyleSheet,
     Text,
@@ -20,10 +20,12 @@ import {
 import {
     AtelierCurrencyRate,
     AtelierSupplier,
+    LiveTrmSnapshot,
     MaterialCategory,
     MaterialDrapeProfile,
     MaterialItem,
     MaterialStockAdjustment,
+    StockAdjustmentType,
     SupplierCurrency,
     SupplierType,
 } from '../../types/commercial';
@@ -31,6 +33,7 @@ import {
     archiveSupplier,
     createCommercialAssetSignedUrls,
     fetchActiveCurrencyRates,
+    fetchLiveTrmRates,
     fetchMaterials,
     fetchRecentStockAdjustments,
     fetchSuppliers,
@@ -39,7 +42,6 @@ import {
 } from '../../services/commercialService';
 import { useAuth } from '../../context/AuthContext';
 import { colors } from '../../theme/colors';
-import { typography } from '../../theme/typography';
 import { MaterialFormModal } from './MaterialFormModal';
 import { SupplierFormModal } from './SupplierFormModal';
 import { StockAdjustmentModal } from './StockAdjustmentModal';
@@ -65,6 +67,27 @@ export interface MaterialsStudioScreenProps {
 }
 
 type StudioTab = 'catalog' | 'suppliers' | 'stock' | 'trm';
+type StockGridFilter = 'all' | 'in_stock' | 'empty';
+type LedgerTypeFilter = 'all' | 'entries' | 'outs' | 'counts';
+
+const TEST_MATERIAL_REGEX = /\[(e2e|piloto?|propuesta conceptual ia|test)/i;
+
+function isTestMaterial(mat: MaterialItem): boolean {
+    if (TEST_MATERIAL_REGEX.test(mat.name)) return true;
+    const sku = (mat.sku_code || '').trim();
+    return /^(e2e|pilot)-/i.test(sku);
+}
+
+const LEDGER_TYPE_BADGE: Record<
+    StockAdjustmentType,
+    { short: string; bg: string; fg: string; border: string }
+> = {
+    purchase_entry: { short: '+ Compra', bg: '#EBF5EE', fg: '#255C37', border: '#255C37' },
+    manual_in: { short: '+ Ingreso', bg: '#FAF3E6', fg: '#8A6A4A', border: '#A78350' },
+    manual_out: { short: '− Salida', bg: '#FCEEEE', fg: '#8E2A2A', border: '#A83838' },
+    manual_count: { short: '⚖ Arqueo', bg: '#EDF3FA', fg: '#2A4E7A', border: '#2A4E7A' },
+    initial_load: { short: '✦ Inicial', bg: '#EFECE6', fg: '#171411', border: '#171411' },
+};
 
 export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
     onBack,
@@ -73,7 +96,8 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
     const { role, loading: authLoading } = useAuth();
     const { width } = useWindowDimensions();
     const isMobile = width < 720;
-    const isDesktop = width >= 1040;
+    const isTablet = width >= 720 && width < 1140;
+    const isWideDesktop = width >= 1140;
     const isAuthorizedDesigner = role === 'designer' || role === 'admin';
 
     const [activeTab, setActiveTab] = useState<StudioTab>('catalog');
@@ -88,6 +112,7 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
     const [materialSearch, setMaterialSearch] = useState('');
     const [materialWithStockOnly, setMaterialWithStockOnly] = useState(false);
     const [showArchivedMaterials, setShowArchivedMaterials] = useState(false);
+    const [hideTestMaterials, setHideTestMaterials] = useState(false);
     const [filterSupplierId, setFilterSupplierId] = useState<string | null>(null);
 
     // Proveedores
@@ -101,20 +126,29 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
     const [showArchivedSuppliers, setShowArchivedSuppliers] = useState(false);
     const [supplierSearch, setSupplierSearch] = useState('');
 
-    // Bitácora global de stock + TRM + URLs firmadas
+    // Bitácora global de stock + TRM en vivo + URLs firmadas
     const [recentAdjustments, setRecentAdjustments] = useState<MaterialStockAdjustment[]>([]);
     const [adjustmentsLoading, setAdjustmentsLoading] = useState(false);
     const [adjustmentsError, setAdjustmentsError] = useState<string | null>(null);
+    const [stockSearch, setStockSearch] = useState('');
+    const [stockGridFilter, setStockGridFilter] = useState<StockGridFilter>('all');
+    const [ledgerFilter, setLedgerFilter] = useState<LedgerTypeFilter>('all');
+
     const [activeRates, setActiveRates] = useState<AtelierCurrencyRate[]>([]);
+    const [liveTrm, setLiveTrm] = useState<LiveTrmSnapshot | null>(null);
     const [signedUrlMap, setSignedUrlMap] = useState<Record<string, string | null>>({});
 
-    // Modales
+    // Modales y Lightbox
     const [materialModalOpen, setMaterialModalOpen] = useState(false);
     const [editingMaterial, setEditingMaterial] = useState<MaterialItem | null>(null);
     const [supplierModalOpen, setSupplierModalOpen] = useState(false);
     const [editingSupplier, setEditingSupplier] = useState<AtelierSupplier | null>(null);
     const [stockModalOpen, setStockModalOpen] = useState(false);
     const [stockTargetMaterial, setStockTargetMaterial] = useState<MaterialItem | null>(null);
+    const [lightboxItem, setLightboxItem] = useState<{
+        material: MaterialItem;
+        imageUri: string;
+    } | null>(null);
     const [actionBannerError, setActionBannerError] = useState<string | null>(null);
     const [pendingArchiveTarget, setPendingArchiveTarget] = useState<
         | { kind: 'material'; item: MaterialItem }
@@ -143,7 +177,10 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
             setAllActiveMaterials(activeAllRes.data);
             setMaterialsError(filteredRes.error);
             setMaterialsLoading(false);
-            await signStoragePaths(filteredRes.data.map((m) => m.storage_path));
+            await signStoragePaths([
+                ...filteredRes.data.map((m) => m.storage_path),
+                ...activeAllRes.data.map((m) => m.storage_path),
+            ]);
         },
         [signStoragePaths]
     );
@@ -220,7 +257,7 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
         if (!isAuthorizedDesigner) return;
         setAdjustmentsLoading(true);
         const [adjRes, ratesRes] = await Promise.all([
-            fetchRecentStockAdjustments(50),
+            fetchRecentStockAdjustments(60),
             fetchActiveCurrencyRates(),
         ]);
         setRecentAdjustments(adjRes.data);
@@ -290,21 +327,26 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
     useEffect(() => {
         if (!isAuthorizedDesigner) return;
         let active = true;
-        Promise.all([fetchRecentStockAdjustments(50), fetchActiveCurrencyRates()]).then(
-            ([adjRes, ratesRes]) => {
-                if (!active) return;
-                setRecentAdjustments(adjRes.data);
-                setAdjustmentsError(adjRes.error);
-                setActiveRates(ratesRes.data);
-                setAdjustmentsLoading(false);
+        Promise.all([
+            fetchRecentStockAdjustments(60),
+            fetchActiveCurrencyRates(),
+            fetchLiveTrmRates(undefined, false),
+        ]).then(([adjRes, ratesRes, liveRes]) => {
+            if (!active) return;
+            setRecentAdjustments(adjRes.data);
+            setAdjustmentsError(adjRes.error);
+            setActiveRates(ratesRes.data);
+            if (liveRes.data) {
+                setLiveTrm(liveRes.data);
             }
-        );
+            setAdjustmentsLoading(false);
+        });
         return () => {
             active = false;
         };
     }, [isAuthorizedDesigner]);
 
-    const usdCopRate = useMemo(
+    const manualUsdCopRate = useMemo(
         () =>
             activeRates.find(
                 (r) => r.base_currency === 'USD' && r.target_currency === 'COP' && r.is_active
@@ -316,6 +358,29 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
         () => allSuppliersForPickers.find((s) => s.id === filterSupplierId) || null,
         [allSuppliersForPickers, filterSupplierId]
     );
+
+    const displayedMaterials = useMemo(() => {
+        if (!hideTestMaterials) return materials;
+        return materials.filter((m) => !isTestMaterial(m));
+    }, [materials, hideTestMaterials]);
+
+    const supplierMaterialCounts = useMemo(() => {
+        const counts = new Map<string, number>();
+        for (const m of allActiveMaterials) {
+            if (m.supplier_id) {
+                counts.set(m.supplier_id, (counts.get(m.supplier_id) || 0) + 1);
+            }
+        }
+        return counts;
+    }, [allActiveMaterials]);
+
+    const materialsById = useMemo(() => {
+        const map = new Map<string, MaterialItem>();
+        for (const m of allActiveMaterials) {
+            map.set(m.id, m);
+        }
+        return map;
+    }, [allActiveMaterials]);
 
     const kpiStats = useMemo(() => {
         const activeCount = allActiveMaterials.length;
@@ -329,6 +394,51 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
             activeSuppliersCount,
         };
     }, [allActiveMaterials, allSuppliersForPickers]);
+
+    const stockTabStats = useMemo(() => {
+        let inStock = 0;
+        let outOfStock = 0;
+        let maxStock = 10;
+        for (const m of allActiveMaterials) {
+            const st = Number(m.current_stock ?? 0);
+            if (st > 0) inStock += 1;
+            else outOfStock += 1;
+            if (st > maxStock) maxStock = st;
+        }
+        const entries = recentAdjustments.filter((a) => a.quantity_delta >= 0).length;
+        const outs = recentAdjustments.filter((a) => a.quantity_delta < 0).length;
+        return { inStock, outOfStock, maxStock, entries, outs };
+    }, [allActiveMaterials, recentAdjustments]);
+
+    const filteredStockMaterials = useMemo(() => {
+        const q = stockSearch.trim().toLowerCase();
+        return allActiveMaterials.filter((m) => {
+            const st = Number(m.current_stock ?? 0);
+            if (stockGridFilter === 'in_stock' && st <= 0) return false;
+            if (stockGridFilter === 'empty' && st > 0) return false;
+            if (!q) return true;
+            return (
+                m.name.toLowerCase().includes(q) ||
+                (m.sku_code || '').toLowerCase().includes(q) ||
+                (m.color_name || '').toLowerCase().includes(q)
+            );
+        });
+    }, [allActiveMaterials, stockSearch, stockGridFilter]);
+
+    const filteredAdjustments = useMemo(() => {
+        return recentAdjustments.filter((adj) => {
+            if (ledgerFilter === 'entries') {
+                return adj.adjustment_type === 'purchase_entry' || adj.adjustment_type === 'manual_in' || adj.adjustment_type === 'initial_load';
+            }
+            if (ledgerFilter === 'outs') {
+                return adj.adjustment_type === 'manual_out';
+            }
+            if (ledgerFilter === 'counts') {
+                return adj.adjustment_type === 'manual_count';
+            }
+            return true;
+        });
+    }, [recentAdjustments, ledgerFilter]);
 
     const handleToggleMaterialArchive = async (item: MaterialItem) => {
         if (item.is_active) {
@@ -387,16 +497,15 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
         await loadSuppliersData();
     };
 
-    const gridContainerStyle = [
-        s.cardsGrid,
-        Platform.OS === 'web' &&
-            ({
-                display: 'grid',
-                gridTemplateColumns: isDesktop ? 'repeat(2, minmax(0, 1fr))' : '1fr',
-                gap: 16,
-                alignItems: 'stretch',
-            } as any),
-    ];
+    const openExternalLink = (url: string) => {
+        void Linking.openURL(url).catch(() => {
+            setActionBannerError('No fue posible abrir el enlace externo.');
+        });
+    };
+
+    const threeColCardWidth = isWideDesktop ? '32%' : isTablet ? '48.6%' : '100%';
+    const twoColCardWidth = isMobile ? '100%' : '48.8%';
+    const activeLiveUsdCop = liveTrm?.rates.usd_cop ?? manualUsdCopRate?.rate_value ?? null;
 
     if (!authLoading && !isAuthorizedDesigner) {
         return (
@@ -408,9 +517,11 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                 </View>
                 <View style={{ padding: 28, maxWidth: 560, alignSelf: 'center', marginTop: 40 }}>
                     <View style={s.sectionCard}>
-                        <Text style={s.heroTitle}>Acceso Exclusivo del Atelier</Text>
-                        <Text style={s.heroSubtitle}>
-                            La administración de materiales, directorio de proveedores, bitácora de stock y TRM manual está reservada para el perfil de diseñadora.
+                        <Text style={{ fontFamily: 'serif', fontSize: 22, fontWeight: '700', color: colors.atelierBlack }}>
+                            Acceso Exclusivo del Atelier
+                        </Text>
+                        <Text style={{ fontSize: 13, color: colors.textSecondary, marginTop: 8, marginBottom: 16 }}>
+                            La administración de materiales, directorio de proveedores, bitácora de stock y TRM está reservada para el perfil de diseñadora y administración.
                         </Text>
                         <TouchableOpacity style={s.primaryTopBtn} onPress={onBack}>
                             <Text style={s.primaryTopBtnText}>Regresar</Text>
@@ -436,33 +547,34 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                         </TouchableOpacity>
                     ) : null}
 
-                    {activeTab === 'suppliers' ? (
-                        <TouchableOpacity
-                            style={s.primaryTopBtn}
-                            onPress={() => {
-                                setEditingSupplier(null);
-                                setSupplierModalOpen(true);
-                            }}
-                        >
-                            <Text style={s.primaryTopBtnText}>+ Nuevo Proveedor</Text>
-                        </TouchableOpacity>
-                    ) : activeTab === 'catalog' ? (
-                        <TouchableOpacity
-                            style={s.primaryTopBtn}
-                            onPress={() => {
-                                setEditingMaterial(null);
-                                setMaterialModalOpen(true);
-                            }}
-                        >
-                            <Text style={s.primaryTopBtnText}>+ Nuevo Material</Text>
-                        </TouchableOpacity>
-                    ) : null}
+                    <TouchableOpacity
+                        style={s.secondaryTopBtn}
+                        onPress={() => {
+                            setEditingSupplier(null);
+                            setSupplierModalOpen(true);
+                        }}
+                    >
+                        <Text style={s.secondaryTopBtnText}>+ Nuevo Proveedor</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={s.primaryTopBtn}
+                        onPress={() => {
+                            setEditingMaterial(null);
+                            setMaterialModalOpen(true);
+                        }}
+                    >
+                        <Text style={s.primaryTopBtnText}>+ Nuevo Material</Text>
+                    </TouchableOpacity>
                 </View>
             </View>
 
-            <ScrollView contentContainerStyle={s.scrollContent} showsVerticalScrollIndicator={false}>
-                {/* Hero Editorial M05 */}
-                <View style={s.heroCard}>
+            <ScrollView
+                contentContainerStyle={[s.scrollContent, isMobile && { padding: 14 }]}
+                showsVerticalScrollIndicator={true}
+            >
+                {/* Hero Editorial Obsidian M05 */}
+                <View style={s.obsidianHero}>
                     <Text style={s.heroEyebrow}>
                         ✦ MÓDULO 05 · ATELIER DE AUTOR · KATHERINE CARROLL
                     </Text>
@@ -470,7 +582,7 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                         Materiales, Proveedores & Control Textil
                     </Text>
                     <Text style={s.heroSubtitle}>
-                        Catálogo maestro de telas e insumos con soporte de 8 categorías y 7 unidades, casas textiles, fotografías privadas en Storage con URLs firmadas, bitácora append-only de inventario y TRM manual informativa.
+                        Muestrario editorial de telas e insumos con selector visual de color, directorio de casas textiles, control visual append-only de inventario y TRM oficial en vivo bajo demanda.
                     </Text>
 
                     <View style={s.kpiGrid}>
@@ -492,19 +604,35 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                             </Text>
                             <Text style={s.kpiLabel}>PROVEEDORES ACTIVOS</Text>
                         </View>
-                        <View style={[s.kpiBox, isMobile && s.kpiBoxMobile]}>
+                        <TouchableOpacity
+                            style={[
+                                s.kpiBox,
+                                isMobile && s.kpiBoxMobile,
+                                { borderColor: 'rgba(197, 168, 128, 0.5)' },
+                            ]}
+                            onPress={() => setActiveTab('trm')}
+                        >
                             <Text
                                 style={[
                                     s.kpiValue,
-                                    { fontSize: usdCopRate ? (isMobile ? 14 : 17) : (isMobile ? 12 : 14) },
+                                    {
+                                        color: '#E6C999',
+                                        fontSize: activeLiveUsdCop ? (isMobile ? 15 : 18) : 13,
+                                    },
                                 ]}
                             >
-                                {usdCopRate
-                                    ? formatCurrencyRateValue(usdCopRate.rate_value, usdCopRate.target_currency)
-                                    : 'Sin configurar'}
+                                {activeLiveUsdCop
+                                    ? formatCurrencyRateValue(activeLiveUsdCop, 'COP')
+                                    : 'Consultar TRM'}
                             </Text>
-                            <Text style={s.kpiLabel}>TRM MANUAL USD → COP</Text>
-                        </View>
+                            <Text style={s.kpiLabel}>
+                                {liveTrm
+                                    ? `TRM OFICIAL (${formatShortDateEs(liveTrm.effective_date)})`
+                                    : manualUsdCopRate
+                                      ? 'TRM GUARDADA USD → COP'
+                                      : 'TRM EN VIVO USD → COP'}
+                            </Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
 
@@ -514,14 +642,14 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                     </View>
                 ) : null}
 
-                {/* Pestañas M05 */}
+                {/* Pestañas M05 con contadores */}
                 <View style={s.tabsRow}>
                     {(
                         [
-                            { id: 'catalog', label: 'Catálogo Textil' },
-                            { id: 'suppliers', label: 'Proveedores' },
-                            { id: 'stock', label: 'Bitácora de Stock' },
-                            { id: 'trm', label: 'TRM Manual' },
+                            { id: 'catalog', label: `Catálogo Textil (${kpiStats.activeCount})` },
+                            { id: 'suppliers', label: `Proveedores (${kpiStats.activeSuppliersCount})` },
+                            { id: 'stock', label: `Bitácora de Stock (${recentAdjustments.length})` },
+                            { id: 'trm', label: 'TRM & Divisas en Vivo' },
                         ] as { id: StudioTab; label: string }[]
                     ).map((tab) => {
                         const active = activeTab === tab.id;
@@ -540,7 +668,7 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                 </View>
 
                 {/* ============================================================== */}
-                {/* TAB 1: CATÁLOGO TEXTIL                                         */}
+                {/* TAB 1: CATÁLOGO TEXTIL EDITORIAL                               */}
                 {/* ============================================================== */}
                 {activeTab === 'catalog' && (
                     <View>
@@ -568,6 +696,19 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                                         </Text>
                                     </TouchableOpacity>
                                     <TouchableOpacity
+                                        style={[s.togglePill, hideTestMaterials && s.togglePillActive]}
+                                        onPress={() => setHideTestMaterials(!hideTestMaterials)}
+                                    >
+                                        <Text
+                                            style={[
+                                                s.togglePillText,
+                                                hideTestMaterials && s.togglePillTextActive,
+                                            ]}
+                                        >
+                                            {hideTestMaterials ? '✓ Ocultando Pruebas' : 'Ocultar Pruebas'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
                                         style={[s.togglePill, showArchivedMaterials && s.togglePillActive]}
                                         onPress={() => setShowArchivedMaterials(!showArchivedMaterials)}
                                     >
@@ -584,20 +725,7 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                             </View>
 
                             {selectedSupplierFilterObj ? (
-                                <View
-                                    style={{
-                                        flexDirection: 'row',
-                                        alignItems: 'center',
-                                        justifyContent: 'space-between',
-                                        backgroundColor: '#FFF8E7',
-                                        borderColor: colors.sand,
-                                        borderWidth: 1,
-                                        borderRadius: 8,
-                                        paddingHorizontal: 12,
-                                        paddingVertical: 8,
-                                        marginBottom: 10,
-                                    }}
-                                >
+                                <View style={s.activeSupplierBanner}>
                                     <Text style={{ fontSize: 12, color: colors.bronze, fontWeight: '700' }}>
                                         Filtrando por proveedor: {selectedSupplierFilterObj.name}
                                     </Text>
@@ -609,17 +737,13 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                                 </View>
                             ) : null}
 
-                            {/* 8 Categorías */}
                             <ScrollView
                                 horizontal
                                 showsHorizontalScrollIndicator={false}
                                 contentContainerStyle={s.chipsRow}
                             >
                                 <TouchableOpacity
-                                    style={[
-                                        s.chip,
-                                        materialCategoryFilter === 'all' && s.chipActive,
-                                    ]}
+                                    style={[s.chip, materialCategoryFilter === 'all' && s.chipActive]}
                                     onPress={() => setMaterialCategoryFilter('all')}
                                 >
                                     <Text
@@ -652,17 +776,13 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                                 ))}
                             </ScrollView>
 
-                            {/* Filtro de caída textil */}
                             <ScrollView
                                 horizontal
                                 showsHorizontalScrollIndicator={false}
                                 contentContainerStyle={{ gap: 6, paddingTop: 6 }}
                             >
                                 <TouchableOpacity
-                                    style={[
-                                        s.chipSub,
-                                        materialDrapeFilter === 'all' && s.chipSubActive,
-                                    ]}
+                                    style={[s.chipSub, materialDrapeFilter === 'all' && s.chipSubActive]}
                                     onPress={() => setMaterialDrapeFilter('all')}
                                 >
                                     <Text
@@ -706,10 +826,10 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                             <View style={{ padding: 40, alignItems: 'center' }}>
                                 <ActivityIndicator size="small" color={colors.champagneGold} />
                                 <Text style={{ marginTop: 10, color: colors.textSecondary, fontSize: 13 }}>
-                                    Cargando catálogo textil...
+                                    Cargando muestrario textil...
                                 </Text>
                             </View>
-                        ) : materials.length === 0 ? (
+                        ) : displayedMaterials.length === 0 ? (
                             <View style={s.emptyBox}>
                                 <Text style={s.emptyTitle}>Sin materiales para los filtros actuales</Text>
                                 <Text style={s.emptyText}>
@@ -726,167 +846,257 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                                 </TouchableOpacity>
                             </View>
                         ) : (
-                            <View style={gridContainerStyle}>
-                                {materials.map((mat) => {
+                            <View style={s.flexGrid}>
+                                {displayedMaterials.map((mat) => {
                                     const signedImg = mat.storage_path
                                         ? signedUrlMap[mat.storage_path]
                                         : null;
                                     const thumbUri = signedImg || mat.photo_url || null;
                                     const supplierLabel = mat.supplier?.name || mat.supplier_name;
+                                    const stockQty = Number(mat.current_stock ?? 0);
+                                    const hasHex = isValidHexColor(mat.color_code);
+                                    const contrastColor = getSwatchContrastTextColor(mat.color_code);
+
+                                    const copVal = Number(mat.unit_price ?? 0);
+                                    const usdVal = Number(mat.unit_price_usd ?? 0);
+                                    const approxEquiv =
+                                        activeLiveUsdCop && activeLiveUsdCop > 0
+                                            ? copVal > 0 && usdVal <= 0
+                                                ? `≈ ${formatMaterialMoney(copVal / activeLiveUsdCop, 'USD')} ref.`
+                                                : usdVal > 0 && copVal <= 0
+                                                  ? `≈ ${formatMaterialMoney(usdVal * activeLiveUsdCop, 'COP')} ref.`
+                                                  : null
+                                            : null;
 
                                     return (
                                         <View
                                             key={mat.id}
                                             style={[
-                                                s.itemCard,
+                                                s.editorialCard,
+                                                { width: threeColCardWidth },
                                                 !mat.is_active && { opacity: 0.72, borderStyle: 'dashed' },
                                             ]}
                                         >
-                                            <View style={{ flexDirection: 'row', gap: 12 }}>
-                                                <View
-                                                    style={[
-                                                        s.thumbBox,
-                                                        isValidHexColor(mat.color_code) && {
-                                                            backgroundColor: mat.color_code!.trim(),
-                                                        },
-                                                    ]}
-                                                >
-                                                    {thumbUri ? (
-                                                        <Image
-                                                            source={{ uri: thumbUri }}
-                                                            style={{ width: '100%', height: '100%' }}
-                                                            resizeMode="cover"
-                                                        />
-                                                    ) : (
+                                            {/* Cabecera Visual a Sangre */}
+                                            <TouchableOpacity
+                                                activeOpacity={thumbUri ? 0.85 : 1}
+                                                disabled={!thumbUri}
+                                                onPress={() => {
+                                                    if (thumbUri) {
+                                                        setLightboxItem({
+                                                            material: mat,
+                                                            imageUri: thumbUri,
+                                                        });
+                                                    }
+                                                }}
+                                                style={[
+                                                    s.swatchCover,
+                                                    !thumbUri && {
+                                                        backgroundColor: hasHex
+                                                            ? mat.color_code!.trim()
+                                                            : '#EFE8DC',
+                                                    },
+                                                ]}
+                                            >
+                                                {thumbUri ? (
+                                                    <Image
+                                                        source={{ uri: thumbUri }}
+                                                        style={{ width: '100%', height: '100%' }}
+                                                        resizeMode="cover"
+                                                    />
+                                                ) : (
+                                                    <View style={{ alignItems: 'center', padding: 12 }}>
                                                         <Text
-                                                            style={[
-                                                                s.thumbPlaceholderText,
-                                                                { color: getSwatchContrastTextColor(mat.color_code) },
-                                                            ]}
+                                                            style={{
+                                                                fontFamily: 'serif',
+                                                                fontSize: 22,
+                                                                fontWeight: '700',
+                                                                color: hasHex ? contrastColor : '#8A6A4A',
+                                                            }}
                                                         >
-                                                            ✦
+                                                            {hasHex ? mat.color_code!.toUpperCase() : '✦'}
                                                         </Text>
-                                                    )}
-                                                </View>
-
-                                                <View style={{ flex: 1 }}>
-                                                    <View
-                                                        style={{
-                                                            flexDirection: 'row',
-                                                            flexWrap: 'wrap',
-                                                            gap: 6,
-                                                            marginBottom: 4,
-                                                        }}
-                                                    >
-                                                        <View style={s.badgeGold}>
-                                                            <Text style={s.badgeGoldText}>
-                                                                {MATERIAL_CATEGORY_LABELS[mat.category]}
+                                                        {mat.color_name ? (
+                                                            <Text
+                                                                style={{
+                                                                    fontSize: 11,
+                                                                    fontWeight: '600',
+                                                                    color: hasHex
+                                                                        ? contrastColor
+                                                                        : colors.textSecondary,
+                                                                    marginTop: 2,
+                                                                }}
+                                                            >
+                                                                {mat.color_name}
                                                             </Text>
-                                                        </View>
-                                                        {mat.drape_profile ? (
-                                                            <View style={s.badgeNeutral}>
-                                                                <Text style={s.badgeNeutralText}>
-                                                                    {MATERIAL_DRAPE_LABELS[mat.drape_profile]}
-                                                                </Text>
-                                                            </View>
-                                                        ) : null}
-                                                        {!mat.is_active ? (
-                                                            <View style={s.badgeMuted}>
-                                                                <Text style={s.badgeMutedText}>ARCHIVADO</Text>
-                                                            </View>
                                                         ) : null}
                                                     </View>
+                                                )}
+
+                                                {/* Badges superiores sobre la muestra */}
+                                                <View style={s.coverTopRow}>
+                                                    <View style={s.coverDarkBadge}>
+                                                        <Text style={s.coverDarkBadgeText}>
+                                                            {MATERIAL_CATEGORY_LABELS[mat.category]}
+                                                        </Text>
+                                                    </View>
+                                                    <View
+                                                        style={[
+                                                            s.stockStatusBadge,
+                                                            {
+                                                                backgroundColor:
+                                                                    stockQty > 0
+                                                                        ? 'rgba(37, 92, 55, 0.92)'
+                                                                        : 'rgba(23, 20, 17, 0.82)',
+                                                            },
+                                                        ]}
+                                                    >
+                                                        <Text style={s.stockStatusBadgeText}>
+                                                            {stockQty > 0
+                                                                ? `● ${stockQty} ${mat.unit}`
+                                                                : `○ 0 ${mat.unit}`}
+                                                        </Text>
+                                                    </View>
+                                                </View>
+
+                                                {/* Badges inferiores sobre la muestra */}
+                                                <View style={s.coverBottomRow}>
+                                                    {mat.drape_profile ? (
+                                                        <View style={s.coverLightBadge}>
+                                                            <Text style={s.coverLightBadgeText}>
+                                                                {MATERIAL_DRAPE_LABELS[mat.drape_profile]}
+                                                            </Text>
+                                                        </View>
+                                                    ) : (
+                                                        <View />
+                                                    )}
+                                                    {thumbUri ? (
+                                                        <View style={s.coverDarkBadge}>
+                                                            <Text style={s.coverDarkBadgeText}>🔍 Ampliar</Text>
+                                                        </View>
+                                                    ) : null}
+                                                </View>
+                                            </TouchableOpacity>
+
+                                            {/* Cuerpo de la tarjeta */}
+                                            <View style={{ padding: 15, flex: 1, justifyContent: 'space-between' }}>
+                                                <View>
+                                                    {!mat.is_active ? (
+                                                        <View style={[s.badgeMuted, { alignSelf: 'flex-start', marginBottom: 6 }]}>
+                                                            <Text style={s.badgeMutedText}>ARCHIVADO</Text>
+                                                        </View>
+                                                    ) : null}
 
                                                     <Text style={s.itemTitle}>{mat.name}</Text>
-                                                    <Text style={s.itemMeta}>
-                                                        {mat.sku_code ? `SKU: ${mat.sku_code} · ` : ''}
-                                                        {mat.composition || 'Alta costura'}
-                                                        {mat.color_name ? ` · ${mat.color_name}` : ''}
-                                                    </Text>
-                                                    {supplierLabel ? (
+
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                                                        {hasHex ? (
+                                                            <View
+                                                                style={{
+                                                                    width: 12,
+                                                                    height: 12,
+                                                                    borderRadius: 6,
+                                                                    backgroundColor: mat.color_code!,
+                                                                    borderWidth: 1,
+                                                                    borderColor: 'rgba(23,20,17,0.25)',
+                                                                }}
+                                                            />
+                                                        ) : null}
                                                         <Text style={s.itemMeta}>
-                                                            Proveedor: {supplierLabel}
-                                                            {mat.supplier_ref ? ` (Ref: ${mat.supplier_ref})` : ''}
+                                                            {mat.sku_code ? `SKU ${mat.sku_code} · ` : ''}
+                                                            {mat.composition || 'Alta costura'}
+                                                            {mat.color_name ? ` · ${mat.color_name}` : ''}
+                                                        </Text>
+                                                    </View>
+
+                                                    {supplierLabel ? (
+                                                        <Text style={[s.itemMeta, { color: colors.bronze, fontWeight: '600' }]}>
+                                                            Casa textil: {supplierLabel}
+                                                            {mat.supplier_ref ? ` (${mat.supplier_ref})` : ''}
                                                         </Text>
                                                     ) : null}
-                                                </View>
-                                            </View>
 
-                                            {/* Especificaciones y precios */}
-                                            <View style={s.itemSpecStrip}>
-                                                <View style={{ flex: 1 }}>
-                                                    <Text style={s.specLabel}>TARIFA UNITARIA ({mat.unit})</Text>
-                                                    {mat.unit_price > 0 || !(mat.unit_price_usd && mat.unit_price_usd > 0) ? (
-                                                        <Text style={s.specValue}>
-                                                            {formatMaterialMoney(mat.unit_price, 'COP')} / {mat.unit}
-                                                        </Text>
-                                                    ) : null}
-                                                    {mat.unit_price_usd && mat.unit_price_usd > 0 ? (
-                                                        <Text style={s.specSubValue}>
-                                                            {formatMaterialMoney(mat.unit_price_usd, 'USD')} / {mat.unit}
-                                                        </Text>
-                                                    ) : null}
-                                                </View>
-                                                <View style={{ alignItems: 'flex-end' }}>
-                                                    <Text style={s.specLabel}>EXISTENCIA EN ATELIER</Text>
-                                                    <Text style={s.specValue}>
-                                                        {mat.current_stock ?? 0} {mat.unit}
-                                                    </Text>
-                                                    <Text style={s.specSubValue}>
-                                                        Mín. compra: {mat.min_purchase_unit} {mat.unit}
-                                                    </Text>
-                                                </View>
-                                            </View>
-
-                                            {(mat.width_cm || mat.weight_gsm || mat.care_instructions) ? (
-                                                <Text style={s.itemSubNote}>
-                                                    {mat.width_cm ? `Ancho: ${mat.width_cm} cm` : ''}
-                                                    {mat.width_cm && mat.weight_gsm ? ' · ' : ''}
-                                                    {mat.weight_gsm ? `Gramaje: ${mat.weight_gsm} gr/m²` : ''}
-                                                    {(mat.width_cm || mat.weight_gsm) && mat.care_instructions ? ' · ' : ''}
-                                                    {mat.care_instructions ? `Cuidados: ${mat.care_instructions}` : ''}
-                                                </Text>
-                                            ) : null}
-
-                                            {mat.tags && mat.tags.length > 0 ? (
-                                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
-                                                    {mat.tags.map((t) => (
-                                                        <View key={t} style={s.tagPill}>
-                                                            <Text style={s.tagPillText}>#{t}</Text>
+                                                    {/* Banda de precios y mínimo */}
+                                                    <View style={s.itemSpecStrip}>
+                                                        <View style={{ flex: 1 }}>
+                                                            <Text style={s.specLabel}>TARIFA UNITARIA ({mat.unit})</Text>
+                                                            {copVal > 0 || usdVal <= 0 ? (
+                                                                <Text style={s.specValue}>
+                                                                    {formatMaterialMoney(copVal, 'COP')} / {mat.unit}
+                                                                </Text>
+                                                            ) : null}
+                                                            {usdVal > 0 ? (
+                                                                <Text style={copVal > 0 ? s.specSubValue : s.specValue}>
+                                                                    {formatMaterialMoney(usdVal, 'USD')} / {mat.unit}
+                                                                </Text>
+                                                            ) : null}
+                                                            {approxEquiv ? (
+                                                                <Text style={{ fontSize: 10, color: colors.bronze, marginTop: 2 }}>
+                                                                    {approxEquiv}
+                                                                </Text>
+                                                            ) : null}
                                                         </View>
-                                                    ))}
-                                                </View>
-                                            ) : null}
+                                                        <View style={{ alignItems: 'flex-end' }}>
+                                                            <Text style={s.specLabel}>MÍN. COMPRA</Text>
+                                                            <Text style={s.specValue}>
+                                                                {mat.min_purchase_unit} {mat.unit}
+                                                            </Text>
+                                                        </View>
+                                                    </View>
 
-                                            <View style={s.cardActionsRow}>
-                                                <TouchableOpacity
-                                                    style={s.cardActionBtn}
-                                                    onPress={() => {
-                                                        setEditingMaterial(mat);
-                                                        setMaterialModalOpen(true);
-                                                    }}
-                                                >
-                                                    <Text style={s.cardActionBtnText}>Editar</Text>
-                                                </TouchableOpacity>
-                                                <TouchableOpacity
-                                                    style={[s.cardActionBtn, s.cardActionGold]}
-                                                    onPress={() => {
-                                                        setStockTargetMaterial(mat);
-                                                        setStockModalOpen(true);
-                                                    }}
-                                                >
-                                                    <Text style={[s.cardActionBtnText, { color: colors.atelierBlack }]}>
-                                                        Stock / Bitácora
-                                                    </Text>
-                                                </TouchableOpacity>
-                                                <TouchableOpacity
-                                                    style={s.cardActionBtn}
-                                                    onPress={() => handleToggleMaterialArchive(mat)}
-                                                >
-                                                    <Text style={s.cardActionBtnText}>
-                                                        {mat.is_active ? 'Archivar' : 'Reactivar'}
-                                                    </Text>
-                                                </TouchableOpacity>
+                                                    {mat.width_cm || mat.weight_gsm || mat.care_instructions ? (
+                                                        <Text style={s.itemSubNote}>
+                                                            {[
+                                                                mat.width_cm ? `Ancho ${mat.width_cm} cm` : null,
+                                                                mat.weight_gsm ? `${mat.weight_gsm} gr/m²` : null,
+                                                                mat.care_instructions ? `Cuidados: ${mat.care_instructions}` : null,
+                                                            ]
+                                                                .filter(Boolean)
+                                                                .join(' · ')}
+                                                        </Text>
+                                                    ) : null}
+
+                                                    {mat.tags && mat.tags.length > 0 ? (
+                                                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 8 }}>
+                                                            {mat.tags.map((t) => (
+                                                                <View key={t} style={s.tagPill}>
+                                                                    <Text style={s.tagPillText}>#{t}</Text>
+                                                                </View>
+                                                            ))}
+                                                        </View>
+                                                    ) : null}
+                                                </View>
+
+                                                <View style={s.cardActionsRow}>
+                                                    <TouchableOpacity
+                                                        style={s.cardActionBtn}
+                                                        onPress={() => {
+                                                            setEditingMaterial(mat);
+                                                            setMaterialModalOpen(true);
+                                                        }}
+                                                    >
+                                                        <Text style={s.cardActionBtnText}>Editar</Text>
+                                                    </TouchableOpacity>
+                                                    <TouchableOpacity
+                                                        style={[s.cardActionBtn, s.cardActionGold]}
+                                                        onPress={() => {
+                                                            setStockTargetMaterial(mat);
+                                                            setStockModalOpen(true);
+                                                        }}
+                                                    >
+                                                        <Text style={[s.cardActionBtnText, { color: colors.atelierBlack }]}>
+                                                            Stock / Bitácora
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                    <TouchableOpacity
+                                                        style={s.cardActionBtn}
+                                                        onPress={() => handleToggleMaterialArchive(mat)}
+                                                    >
+                                                        <Text style={s.cardActionBtnText}>
+                                                            {mat.is_active ? 'Archivar' : 'Reactivar'}
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                </View>
                                             </View>
                                         </View>
                                     );
@@ -1029,105 +1239,147 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                                 </TouchableOpacity>
                             </View>
                         ) : (
-                            <View style={gridContainerStyle}>
+                            <View style={s.flexGrid}>
                                 {suppliers.map((sup) => {
                                     const signedLogo = sup.storage_path
                                         ? signedUrlMap[sup.storage_path]
                                         : null;
+                                    const matCount = supplierMaterialCounts.get(sup.id) || 0;
+                                    const whatsappClean = (sup.whatsapp || '').replace(/[^0-9]/g, '');
+
                                     return (
                                         <View
                                             key={sup.id}
                                             style={[
                                                 s.itemCard,
+                                                { width: twoColCardWidth, justifyContent: 'space-between' },
                                                 !sup.is_active && { opacity: 0.72, borderStyle: 'dashed' },
                                             ]}
                                         >
-                                            <View style={{ flexDirection: 'row', gap: 12 }}>
-                                                <View style={[s.thumbBox, { backgroundColor: colors.atelierBlack }]}>
-                                                    {signedLogo ? (
-                                                        <Image
-                                                            source={{ uri: signedLogo }}
-                                                            style={{ width: '100%', height: '100%' }}
-                                                            resizeMode="cover"
-                                                        />
-                                                    ) : (
-                                                        <Text style={{ fontFamily: 'serif', fontSize: 20, color: '#C5A880' }}>
-                                                            {sup.name.charAt(0).toUpperCase()}
-                                                        </Text>
-                                                    )}
-                                                </View>
-
-                                                <View style={{ flex: 1 }}>
-                                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
-                                                        <View style={s.badgeGold}>
-                                                            <Text style={s.badgeGoldText}>
-                                                                {SUPPLIER_TYPE_LABELS[sup.supplier_type]}
+                                            <View>
+                                                <View style={{ flexDirection: 'row', gap: 12 }}>
+                                                    <View style={[s.thumbBox, { backgroundColor: colors.atelierBlack }]}>
+                                                        {signedLogo ? (
+                                                            <Image
+                                                                source={{ uri: signedLogo }}
+                                                                style={{ width: '100%', height: '100%' }}
+                                                                resizeMode="cover"
+                                                            />
+                                                        ) : (
+                                                            <Text style={{ fontFamily: 'serif', fontSize: 22, color: '#C5A880', fontWeight: '700' }}>
+                                                                {sup.name.charAt(0).toUpperCase()}
                                                             </Text>
-                                                        </View>
-                                                        <View style={s.badgeNeutral}>
-                                                            <Text style={s.badgeNeutralText}>
-                                                                {sup.default_currency}
-                                                            </Text>
-                                                        </View>
-                                                        {sup.is_preferred ? (
-                                                            <View style={s.badgeSuccess}>
-                                                                <Text style={s.badgeSuccessText}>★ PREFERIDO</Text>
-                                                            </View>
-                                                        ) : null}
-                                                        {!sup.is_active ? (
-                                                            <View style={s.badgeMuted}>
-                                                                <Text style={s.badgeMutedText}>ARCHIVADO</Text>
-                                                            </View>
-                                                        ) : null}
+                                                        )}
                                                     </View>
 
-                                                    <Text style={s.itemTitle}>{sup.name}</Text>
-                                                    <Text style={s.itemMeta}>
-                                                        {sup.code ? `Cód: ${sup.code} · ` : ''}
-                                                        {[sup.city, sup.country].filter(Boolean).join(', ') || 'Ubicación sin especificar'}
-                                                    </Text>
-                                                    {sup.contact_name ? (
-                                                        <Text style={s.itemMeta}>
-                                                            Contacto: {sup.contact_name}
-                                                            {sup.whatsapp || sup.phone ? ` · ${sup.whatsapp || sup.phone}` : ''}
-                                                        </Text>
-                                                    ) : null}
-                                                </View>
-                                            </View>
-
-                                            {(sup.lead_time_days !== null && sup.lead_time_days !== undefined) ||
-                                            sup.min_order_policy ||
-                                            sup.payment_terms ? (
-                                                <View style={s.itemSpecStrip}>
                                                     <View style={{ flex: 1 }}>
-                                                        {sup.lead_time_days !== null && sup.lead_time_days !== undefined ? (
-                                                            <Text style={s.specSubValue}>
-                                                                Tiempo entrega: {sup.lead_time_days} días
-                                                            </Text>
-                                                        ) : null}
-                                                        {sup.min_order_policy ? (
-                                                            <Text style={s.specSubValue}>
-                                                                Mínimos: {sup.min_order_policy}
-                                                            </Text>
-                                                        ) : null}
-                                                        {sup.payment_terms ? (
-                                                            <Text style={s.specSubValue}>
-                                                                Pago: {sup.payment_terms}
+                                                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
+                                                            <View style={s.badgeGold}>
+                                                                <Text style={s.badgeGoldText}>
+                                                                    {SUPPLIER_TYPE_LABELS[sup.supplier_type]}
+                                                                </Text>
+                                                            </View>
+                                                            <View style={s.badgeNeutral}>
+                                                                <Text style={s.badgeNeutralText}>
+                                                                    {sup.default_currency}
+                                                                </Text>
+                                                            </View>
+                                                            {sup.is_preferred ? (
+                                                                <View style={s.badgeSuccess}>
+                                                                    <Text style={s.badgeSuccessText}>★ PREFERIDO</Text>
+                                                                </View>
+                                                            ) : null}
+                                                            {!sup.is_active ? (
+                                                                <View style={s.badgeMuted}>
+                                                                    <Text style={s.badgeMutedText}>ARCHIVADO</Text>
+                                                                </View>
+                                                            ) : null}
+                                                        </View>
+
+                                                        <Text style={s.itemTitle}>{sup.name}</Text>
+                                                        <Text style={s.itemMeta}>
+                                                            {sup.code ? `Cód: ${sup.code} · ` : ''}
+                                                            {[sup.city, sup.country].filter(Boolean).join(', ') || 'Ubicación sin especificar'}
+                                                        </Text>
+                                                        {sup.contact_name ? (
+                                                            <Text style={s.itemMeta}>
+                                                                Asesor: {sup.contact_name}
+                                                                {sup.whatsapp || sup.phone ? ` · ${sup.whatsapp || sup.phone}` : ''}
                                                             </Text>
                                                         ) : null}
                                                     </View>
                                                 </View>
-                                            ) : null}
 
-                                            {sup.specialty_tags && sup.specialty_tags.length > 0 ? (
-                                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 6 }}>
-                                                    {sup.specialty_tags.map((t) => (
-                                                        <View key={t} style={s.tagPill}>
-                                                            <Text style={s.tagPillText}>{t}</Text>
+                                                {/* Accesos directos de contacto */}
+                                                {whatsappClean || sup.email || sup.website ? (
+                                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                                                        {whatsappClean ? (
+                                                            <TouchableOpacity
+                                                                style={s.contactChip}
+                                                                onPress={() => openExternalLink(`https://wa.me/${whatsappClean}`)}
+                                                            >
+                                                                <Text style={s.contactChipText}>WhatsApp ↗</Text>
+                                                            </TouchableOpacity>
+                                                        ) : null}
+                                                        {sup.email ? (
+                                                            <TouchableOpacity
+                                                                style={s.contactChip}
+                                                                onPress={() => openExternalLink(`mailto:${sup.email}`)}
+                                                            >
+                                                                <Text style={s.contactChipText}>✉ {sup.email}</Text>
+                                                            </TouchableOpacity>
+                                                        ) : null}
+                                                        {sup.website ? (
+                                                            <TouchableOpacity
+                                                                style={s.contactChip}
+                                                                onPress={() =>
+                                                                    openExternalLink(
+                                                                        /^https?:\/\//i.test(sup.website!)
+                                                                            ? sup.website!
+                                                                            : `https://${sup.website}`
+                                                                    )
+                                                                }
+                                                            >
+                                                                <Text style={s.contactChipText}>🌐 Web ↗</Text>
+                                                            </TouchableOpacity>
+                                                        ) : null}
+                                                    </View>
+                                                ) : null}
+
+                                                {(sup.lead_time_days !== null && sup.lead_time_days !== undefined) ||
+                                                sup.min_order_policy ||
+                                                sup.payment_terms ? (
+                                                    <View style={s.itemSpecStrip}>
+                                                        <View style={{ flex: 1 }}>
+                                                            {sup.lead_time_days !== null && sup.lead_time_days !== undefined ? (
+                                                                <Text style={s.specSubValue}>
+                                                                    ⏱ Tiempo entrega: {sup.lead_time_days} días
+                                                                </Text>
+                                                            ) : null}
+                                                            {sup.min_order_policy ? (
+                                                                <Text style={s.specSubValue}>
+                                                                    📏 Mínimos: {sup.min_order_policy}
+                                                                </Text>
+                                                            ) : null}
+                                                            {sup.payment_terms ? (
+                                                                <Text style={s.specSubValue}>
+                                                                    💳 Pago: {sup.payment_terms}
+                                                                </Text>
+                                                            ) : null}
                                                         </View>
-                                                    ))}
-                                                </View>
-                                            ) : null}
+                                                    </View>
+                                                ) : null}
+
+                                                {sup.specialty_tags && sup.specialty_tags.length > 0 ? (
+                                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 8 }}>
+                                                        {sup.specialty_tags.map((t) => (
+                                                            <View key={t} style={s.tagPill}>
+                                                                <Text style={s.tagPillText}>{t}</Text>
+                                                            </View>
+                                                        ))}
+                                                    </View>
+                                                ) : null}
+                                            </View>
 
                                             <View style={s.cardActionsRow}>
                                                 <TouchableOpacity
@@ -1147,7 +1399,7 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                                                     }}
                                                 >
                                                     <Text style={[s.cardActionBtnText, { color: colors.atelierBlack }]}>
-                                                        Ver Materiales
+                                                        Ver Materiales ({matCount})
                                                     </Text>
                                                 </TouchableOpacity>
                                                 <TouchableOpacity
@@ -1168,54 +1420,234 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                 )}
 
                 {/* ============================================================== */}
-                {/* TAB 3: BITÁCORA APPEND-ONLY DE STOCK                           */}
+                {/* TAB 3: BITÁCORA APPEND-ONLY DE STOCK (ALTAMENTE VISUAL)        */}
                 {/* ============================================================== */}
                 {activeTab === 'stock' && (
                     <View style={{ gap: 16 }}>
-                        <View style={s.sectionCard}>
-                            <Text style={s.sectionCardTitle}>
-                                Ajuste Manual Rápido de Stock (Bitácora Append-Only)
-                            </Text>
-                            <Text style={s.sectionCardSub}>
-                                Selecciona un material activo para registrar ingresos por compra, salidas de taller o conteos físicos. Cada movimiento es inmutable y nunca se descuenta de forma automática desde propuestas o cotizaciones.
-                            </Text>
-
-                            {allActiveMaterials.length === 0 ? (
-                                <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 10 }}>
-                                    Registra primero al menos un material en el Catálogo Textil.
+                        {/* Mini KPIs Visuales de Inventario */}
+                        <View style={s.stockKpiRow}>
+                            <View style={s.stockKpiCard}>
+                                <Text style={s.stockKpiLabel}>CON EXISTENCIA</Text>
+                                <Text style={[s.stockKpiValue, { color: colors.success }]}>
+                                    {stockTabStats.inStock}
                                 </Text>
-                            ) : (
-                                <ScrollView
-                                    horizontal
-                                    showsHorizontalScrollIndicator={false}
-                                    contentContainerStyle={{ gap: 8, paddingTop: 12 }}
-                                >
-                                    {allActiveMaterials.map((mat) => (
+                                <Text style={s.stockKpiSub}>Telas e insumos disponibles</Text>
+                            </View>
+                            <View style={s.stockKpiCard}>
+                                <Text style={s.stockKpiLabel}>SIN STOCK (0)</Text>
+                                <Text style={s.stockKpiValue}>{stockTabStats.outOfStock}</Text>
+                                <Text style={s.stockKpiSub}>Requieren reposición o arqueo</Text>
+                            </View>
+                            <View style={s.stockKpiCard}>
+                                <Text style={s.stockKpiLabel}>INGRESOS RECIENTES</Text>
+                                <Text style={[s.stockKpiValue, { color: colors.bronze }]}>
+                                    +{stockTabStats.entries}
+                                </Text>
+                                <Text style={s.stockKpiSub}>Compras, cargas y sobrantes</Text>
+                            </View>
+                            <View style={s.stockKpiCard}>
+                                <Text style={s.stockKpiLabel}>SALIDAS TALLER</Text>
+                                <Text style={[s.stockKpiValue, { color: colors.error }]}>
+                                    {stockTabStats.outs}
+                                </Text>
+                                <Text style={s.stockKpiSub}>Cortes y entregas verificadas</Text>
+                            </View>
+                        </View>
+
+                        {/* Grilla Visual de Inventario por Material (sin recortes horizontales) */}
+                        <View style={s.sectionCard}>
+                            <View style={{ flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'flex-start' : 'center', gap: 10 }}>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={s.sectionCardTitle}>
+                                        Inventario Visual por Material (Bitácora Append-Only)
+                                    </Text>
+                                    <Text style={s.sectionCardSub}>
+                                        Selecciona cualquier material para simular y registrar compras, salidas de taller o conteos físicos inmutables.
+                                    </Text>
+                                </View>
+                            </View>
+
+                            {/* Filtros y buscador del inventario visual */}
+                            <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 10, marginTop: 12, marginBottom: 14 }}>
+                                <TextInput
+                                    style={[s.searchInput, { flex: 1 }]}
+                                    placeholder="Filtrar material por nombre, SKU o color..."
+                                    placeholderTextColor={colors.textMuted}
+                                    value={stockSearch}
+                                    onChangeText={setStockSearch}
+                                />
+                                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                                    {(
+                                        [
+                                            { id: 'all', label: `Todos (${allActiveMaterials.length})` },
+                                            { id: 'in_stock', label: `Con Stock (${stockTabStats.inStock})` },
+                                            { id: 'empty', label: `Sin Stock (${stockTabStats.outOfStock})` },
+                                        ] as { id: StockGridFilter; label: string }[]
+                                    ).map((f) => (
                                         <TouchableOpacity
-                                            key={mat.id}
-                                            style={s.quickStockPill}
-                                            onPress={() => {
-                                                setStockTargetMaterial(mat);
-                                                setStockModalOpen(true);
-                                            }}
+                                            key={f.id}
+                                            style={[
+                                                s.togglePill,
+                                                stockGridFilter === f.id && s.togglePillActive,
+                                            ]}
+                                            onPress={() => setStockGridFilter(f.id)}
                                         >
-                                            <Text style={s.quickStockTitle}>{mat.name}</Text>
-                                            <Text style={s.quickStockSub}>
-                                                Stock: {mat.current_stock ?? 0} {mat.unit} · Ajustar →
+                                            <Text
+                                                style={[
+                                                    s.togglePillText,
+                                                    stockGridFilter === f.id && s.togglePillTextActive,
+                                                ]}
+                                            >
+                                                {f.label}
                                             </Text>
                                         </TouchableOpacity>
                                     ))}
-                                </ScrollView>
+                                </View>
+                            </View>
+
+                            {filteredStockMaterials.length === 0 ? (
+                                <View style={s.emptyBox}>
+                                    <Text style={s.emptyTitle}>Sin materiales coincidentes</Text>
+                                    <Text style={s.emptyText}>
+                                        Ajusta el filtro o registra primero un material en el Catálogo Textil.
+                                    </Text>
+                                </View>
+                            ) : (
+                                <View style={s.flexGrid}>
+                                    {filteredStockMaterials.map((mat) => {
+                                        const stockVal = Number(mat.current_stock ?? 0);
+                                        const pct = Math.min(
+                                            100,
+                                            Math.max(stockVal > 0 ? 8 : 0, Math.round((stockVal / stockTabStats.maxStock) * 100))
+                                        );
+                                        const signedImg = mat.storage_path
+                                            ? signedUrlMap[mat.storage_path]
+                                            : null;
+                                        const thumbUri = signedImg || mat.photo_url || null;
+                                        const hasHex = isValidHexColor(mat.color_code);
+
+                                        return (
+                                            <View
+                                                key={mat.id}
+                                                style={[s.stockMaterialCard, { width: threeColCardWidth }]}
+                                            >
+                                                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                                                    <View
+                                                        style={[
+                                                            s.stockThumb,
+                                                            !thumbUri && hasHex && {
+                                                                backgroundColor: mat.color_code!.trim(),
+                                                            },
+                                                        ]}
+                                                    >
+                                                        {thumbUri ? (
+                                                            <Image
+                                                                source={{ uri: thumbUri }}
+                                                                style={{ width: '100%', height: '100%' }}
+                                                                resizeMode="cover"
+                                                            />
+                                                        ) : (
+                                                            <Text
+                                                                style={{
+                                                                    fontSize: 16,
+                                                                    color: getSwatchContrastTextColor(mat.color_code),
+                                                                }}
+                                                            >
+                                                                ✦
+                                                            </Text>
+                                                        )}
+                                                    </View>
+
+                                                    <View style={{ flex: 1 }}>
+                                                        <Text style={s.stockCardTitle} numberOfLines={2}>
+                                                            {mat.name}
+                                                        </Text>
+                                                        <Text style={s.stockCardMeta} numberOfLines={1}>
+                                                            {mat.sku_code ? `${mat.sku_code} · ` : ''}
+                                                            {MATERIAL_CATEGORY_LABELS[mat.category]}
+                                                        </Text>
+                                                    </View>
+                                                </View>
+
+                                                <View style={{ marginTop: 10 }}>
+                                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                                                        <Text style={{ fontSize: 11, fontWeight: '700', color: stockVal > 0 ? colors.success : colors.textMuted }}>
+                                                            {stockVal > 0 ? `● Disponible: ${stockVal} ${mat.unit}` : `○ Sin existencia (0 ${mat.unit})`}
+                                                        </Text>
+                                                        <Text style={{ fontSize: 10, color: colors.textMuted }}>
+                                                            Mín: {mat.min_purchase_unit} {mat.unit}
+                                                        </Text>
+                                                    </View>
+                                                    <View style={s.stockBarTrack}>
+                                                        <View
+                                                            style={[
+                                                                s.stockBarFill,
+                                                                {
+                                                                    width: `${pct}%`,
+                                                                    backgroundColor: stockVal > 0 ? '#255C37' : '#D6CBB8',
+                                                                },
+                                                            ]}
+                                                        />
+                                                    </View>
+                                                </View>
+
+                                                <TouchableOpacity
+                                                    style={s.adjustStockBtn}
+                                                    onPress={() => {
+                                                        setStockTargetMaterial(mat);
+                                                        setStockModalOpen(true);
+                                                    }}
+                                                >
+                                                    <Text style={s.adjustStockBtnText}>± Ajustar Stock / Ver Kardex</Text>
+                                                </TouchableOpacity>
+                                            </View>
+                                        );
+                                    })}
+                                </View>
                             )}
                         </View>
 
+                        {/* Timeline Visual Cronológico Global */}
                         <View style={s.sectionCard}>
-                            <Text style={s.sectionCardTitle}>
-                                Movimientos Recientes de Inventario ({recentAdjustments.length})
-                            </Text>
-                            <Text style={s.sectionCardSub}>
-                                Registro cronológico inmutable (sin edición ni eliminación permitidas).
-                            </Text>
+                            <View style={{ flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'flex-start' : 'center', gap: 10 }}>
+                                <View>
+                                    <Text style={s.sectionCardTitle}>
+                                        Timeline de Movimientos de Inventario ({filteredAdjustments.length})
+                                    </Text>
+                                    <Text style={s.sectionCardSub}>
+                                        Registro cronológico inmutable (sin edición ni eliminación permitidas).
+                                    </Text>
+                                </View>
+
+                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                                    {(
+                                        [
+                                            { id: 'all', label: 'Todos' },
+                                            { id: 'entries', label: 'Ingresos / Compras' },
+                                            { id: 'outs', label: 'Salidas Taller' },
+                                            { id: 'counts', label: 'Arqueos' },
+                                        ] as { id: LedgerTypeFilter; label: string }[]
+                                    ).map((lf) => (
+                                        <TouchableOpacity
+                                            key={lf.id}
+                                            style={[
+                                                s.togglePill,
+                                                ledgerFilter === lf.id && s.togglePillActive,
+                                            ]}
+                                            onPress={() => setLedgerFilter(lf.id)}
+                                        >
+                                            <Text
+                                                style={[
+                                                    s.togglePillText,
+                                                    ledgerFilter === lf.id && s.togglePillTextActive,
+                                                ]}
+                                            >
+                                                {lf.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
+                            </View>
 
                             {adjustmentsError ? (
                                 <View style={[s.errorBox, { marginTop: 10 }]}>
@@ -1227,40 +1659,92 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                                 <View style={{ padding: 24, alignItems: 'center' }}>
                                     <ActivityIndicator size="small" color={colors.champagneGold} />
                                 </View>
-                            ) : recentAdjustments.length === 0 ? (
+                            ) : filteredAdjustments.length === 0 ? (
                                 <View style={[s.emptyBox, { marginTop: 12 }]}>
-                                    <Text style={s.emptyTitle}>Sin ajustes de inventario registrados</Text>
+                                    <Text style={s.emptyTitle}>Sin movimientos para mostrar</Text>
                                     <Text style={s.emptyText}>
-                                        Selecciona un material arriba para registrar su carga inicial o primer movimiento físico.
+                                        Selecciona un material arriba y pulsa &ldquo;± Ajustar Stock&rdquo; para registrar compras, salidas o arqueos físicos.
                                     </Text>
                                 </View>
                             ) : (
-                                <View style={{ marginTop: 12 }}>
-                                    {recentAdjustments.map((adj) => {
+                                <View style={{ marginTop: 14, gap: 10 }}>
+                                    {filteredAdjustments.map((adj) => {
                                         const isPositive = adj.quantity_delta >= 0;
+                                        const badge = LEDGER_TYPE_BADGE[adj.adjustment_type];
+                                        const linkedMat = materialsById.get(adj.material_id);
+                                        const signedImg = linkedMat?.storage_path
+                                            ? signedUrlMap[linkedMat.storage_path]
+                                            : null;
+                                        const thumbUri = signedImg || linkedMat?.photo_url || null;
+                                        const hasHex = isValidHexColor(linkedMat?.color_code);
+
                                         return (
-                                            <View key={adj.id} style={s.ledgerRow}>
-                                                <View style={{ flex: 1 }}>
-                                                    <Text style={{ fontSize: 13, fontWeight: '700', color: colors.atelierBlack }}>
-                                                        {adj.material_name_snapshot || 'Material'} ·{' '}
-                                                        {STOCK_ADJUSTMENT_TYPE_LABELS[adj.adjustment_type]}
-                                                    </Text>
-                                                    <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
-                                                        Stock: {adj.previous_stock ?? '—'} → {adj.new_stock ?? '—'}{' '}
-                                                        {adj.unit_snapshot || ''}
-                                                        {adj.reference_code ? ` · Ref: ${adj.reference_code}` : ''}
-                                                    </Text>
-                                                    {adj.notes ? (
-                                                        <Text style={{ fontSize: 11, color: '#4A3E31', marginTop: 2 }}>
-                                                            {adj.notes}
+                                            <View
+                                                key={adj.id}
+                                                style={[
+                                                    s.timelineGlobalCard,
+                                                    { borderLeftColor: badge.border },
+                                                ]}
+                                            >
+                                                <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', flex: 1 }}>
+                                                    <View
+                                                        style={[
+                                                            s.stockThumb,
+                                                            !thumbUri && hasHex && {
+                                                                backgroundColor: linkedMat!.color_code!.trim(),
+                                                            },
+                                                        ]}
+                                                    >
+                                                        {thumbUri ? (
+                                                            <Image
+                                                                source={{ uri: thumbUri }}
+                                                                style={{ width: '100%', height: '100%' }}
+                                                                resizeMode="cover"
+                                                            />
+                                                        ) : (
+                                                            <Text
+                                                                style={{
+                                                                    fontSize: 15,
+                                                                    color: getSwatchContrastTextColor(linkedMat?.color_code),
+                                                                }}
+                                                            >
+                                                                ✦
+                                                            </Text>
+                                                        )}
+                                                    </View>
+
+                                                    <View style={{ flex: 1 }}>
+                                                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 3 }}>
+                                                            <View style={{ backgroundColor: badge.bg, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 }}>
+                                                                <Text style={{ fontSize: 10, fontWeight: '700', color: badge.fg }}>
+                                                                    {badge.short}
+                                                                </Text>
+                                                            </View>
+                                                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.atelierBlack }}>
+                                                                {adj.material_name_snapshot || linkedMat?.name || 'Material'}
+                                                            </Text>
+                                                        </View>
+                                                        <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                                                            {STOCK_ADJUSTMENT_TYPE_LABELS[adj.adjustment_type]} · Existencia:{' '}
+                                                            {adj.previous_stock ?? '—'} →{' '}
+                                                            <Text style={{ fontWeight: '700', color: colors.atelierBlack }}>
+                                                                {adj.new_stock ?? '—'} {adj.unit_snapshot || ''}
+                                                            </Text>
+                                                            {adj.reference_code ? ` · Ref: ${adj.reference_code}` : ''}
                                                         </Text>
-                                                    ) : null}
+                                                        {adj.notes ? (
+                                                            <Text style={{ fontSize: 11, color: '#4A3E31', marginTop: 2 }}>
+                                                                {adj.notes}
+                                                            </Text>
+                                                        ) : null}
+                                                    </View>
                                                 </View>
+
                                                 <View style={{ alignItems: 'flex-end' }}>
                                                     <Text
                                                         style={{
-                                                            fontSize: 14,
-                                                            fontWeight: '700',
+                                                            fontSize: 16,
+                                                            fontWeight: '800',
                                                             color: isPositive ? colors.success : colors.error,
                                                         }}
                                                     >
@@ -1281,10 +1765,93 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                 )}
 
                 {/* ============================================================== */}
-                {/* TAB 4: TRM MANUAL DE REFERENCIA                                */}
+                {/* TAB 4: TRM AUTOMÁTICA EN VIVO & DIVISAS                        */}
                 {/* ============================================================== */}
-                {activeTab === 'trm' && <ManualTrmPanel onRatesChanged={setActiveRates} />}
+                {activeTab === 'trm' && (
+                    <ManualTrmPanel
+                        initialLiveTrm={liveTrm}
+                        onLiveTrmLoaded={setLiveTrm}
+                        onRatesChanged={setActiveRates}
+                    />
+                )}
             </ScrollView>
+
+            {/* Lightbox de muestra textil */}
+            <Modal
+                visible={lightboxItem !== null}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setLightboxItem(null)}
+            >
+                <View style={s.lightboxBackdrop}>
+                    <View style={s.lightboxCard}>
+                        <View style={s.lightboxHeader}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 10, fontWeight: '700', color: '#C5A880', letterSpacing: 1 }}>
+                                    MUESTRA TEXTIL · {lightboxItem ? MATERIAL_CATEGORY_LABELS[lightboxItem.material.category].toUpperCase() : ''}
+                                </Text>
+                                <Text style={{ fontFamily: 'serif', fontSize: 18, fontWeight: '700', color: '#F8F2E9', marginTop: 2 }}>
+                                    {lightboxItem?.material.name}
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={s.lightboxCloseBtn}
+                                onPress={() => setLightboxItem(null)}
+                            >
+                                <Text style={{ color: '#F8F2E9', fontWeight: '700' }}>✕</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        {lightboxItem ? (
+                            <View style={{ padding: 16, gap: 12 }}>
+                                <View style={s.lightboxImageWrap}>
+                                    <Image
+                                        source={{ uri: lightboxItem.imageUri }}
+                                        style={{ width: '100%', height: '100%' }}
+                                        resizeMode="contain"
+                                    />
+                                </View>
+                                <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                                    {[
+                                        lightboxItem.material.sku_code ? `SKU ${lightboxItem.material.sku_code}` : null,
+                                        lightboxItem.material.composition,
+                                        lightboxItem.material.color_name,
+                                        lightboxItem.material.color_code,
+                                        lightboxItem.material.width_cm ? `Ancho ${lightboxItem.material.width_cm} cm` : null,
+                                        lightboxItem.material.weight_gsm ? `${lightboxItem.material.weight_gsm} gr/m²` : null,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                </Text>
+                                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+                                    <TouchableOpacity
+                                        style={s.secondaryTopBtn}
+                                        onPress={() => {
+                                            const target = lightboxItem.material;
+                                            setLightboxItem(null);
+                                            setEditingMaterial(target);
+                                            setMaterialModalOpen(true);
+                                        }}
+                                    >
+                                        <Text style={s.secondaryTopBtnText}>Editar Ficha</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={s.primaryTopBtn}
+                                        onPress={() => {
+                                            const target = lightboxItem.material;
+                                            setLightboxItem(null);
+                                            setStockTargetMaterial(target);
+                                            setStockModalOpen(true);
+                                        }}
+                                    >
+                                        <Text style={s.primaryTopBtnText}>Ajustar Stock</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        ) : null}
+                    </View>
+                </View>
+            </Modal>
 
             {/* Modales operativos */}
             <MaterialFormModal
@@ -1343,7 +1910,7 @@ export const MaterialsStudioScreen: React.FC<MaterialsStudioScreenProps> = ({
                                 : '¿Archivar proveedor del directorio?'}
                         </Text>
                         <Text style={s.confirmBody}>
-                            Se archivará &ldquo;{pendingArchiveTarget?.item.name}&rdquo;. Dejará de aparecer en las búsquedas activas, aunque podrás reactivarlo activando el filtro &ldquo;Ver archivados&rdquo; sin perder su trazabilidad histórica.
+                            Se archivará &ldquo;{pendingArchiveTarget?.item.name}&rdquo;. Dejará de aparecer en las búsquedas activas, aunque podrás reactivarlo activando el filtro &ldquo;Incluir Archivados&rdquo; sin perder su trazabilidad histórica.
                         </Text>
                         <View style={s.confirmActions}>
                             <TouchableOpacity
@@ -1393,123 +1960,119 @@ const s = StyleSheet.create({
     backBtnText: {
         fontSize: 13,
         fontWeight: '700',
-        color: colors.textSecondary,
+        color: colors.atelierBlack,
     },
     topActions: {
         flexDirection: 'row',
-        alignItems: 'center',
         gap: 10,
+        alignItems: 'center',
         flexWrap: 'wrap',
     },
-    primaryTopBtn: {
-        backgroundColor: '#C5A880',
-        paddingHorizontal: 16,
-        paddingVertical: 10,
-        borderRadius: 8,
-    },
-    primaryTopBtnText: {
-        color: colors.atelierBlack,
-        fontSize: 12,
-        fontWeight: '700',
-        letterSpacing: 0.4,
-    },
     secondaryTopBtn: {
-        backgroundColor: colors.surfaceSubtle,
+        backgroundColor: '#FFFFFF',
         borderWidth: 1,
-        borderColor: colors.border,
+        borderColor: colors.sand,
         paddingHorizontal: 14,
-        paddingVertical: 10,
+        paddingVertical: 9,
         borderRadius: 8,
     },
     secondaryTopBtnText: {
-        color: colors.textPrimary,
         fontSize: 12,
-        fontWeight: '600',
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    primaryTopBtn: {
+        backgroundColor: colors.champagneGold,
+        paddingHorizontal: 16,
+        paddingVertical: 9,
+        borderRadius: 8,
+    },
+    primaryTopBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.atelierBlack,
     },
     scrollContent: {
         padding: 24,
-        maxWidth: 1280,
+        paddingBottom: 56,
+        maxWidth: 1340,
         width: '100%',
         alignSelf: 'center',
-        paddingBottom: 60,
+        gap: 18,
     },
-    heroCard: {
-        backgroundColor: colors.surface,
-        borderRadius: 12,
+    obsidianHero: {
+        backgroundColor: '#171411',
+        borderRadius: 18,
+        padding: 22,
         borderWidth: 1,
-        borderColor: colors.sand,
-        padding: 24,
-        marginBottom: 18,
+        borderColor: 'rgba(167, 131, 80, 0.45)',
     },
     heroEyebrow: {
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: '700',
-        color: colors.champagneGold,
-        letterSpacing: 1.8,
+        color: '#C5A880',
+        letterSpacing: 1.3,
         marginBottom: 6,
     },
     heroTitle: {
-        fontFamily: typography.serif,
-        fontSize: 28,
-        fontWeight: '600',
-        color: colors.atelierBlack,
-        marginBottom: 8,
+        fontFamily: 'serif',
+        fontSize: 27,
+        fontWeight: '700',
+        color: '#F8F2E9',
     },
     heroSubtitle: {
         fontSize: 13,
-        color: colors.textSecondary,
-        lineHeight: 19,
-        maxWidth: 840,
-        marginBottom: 18,
+        color: '#C9BEB0',
+        marginTop: 6,
+        lineHeight: 20,
+        maxWidth: 880,
     },
     kpiGrid: {
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap: 10,
+        marginTop: 18,
     },
     kpiBox: {
         flex: 1,
-        minWidth: 150,
-        backgroundColor: '#FAF8F5',
+        minWidth: 155,
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
         borderWidth: 1,
-        borderColor: '#EFECE6',
-        borderRadius: 10,
-        padding: 14,
+        borderColor: 'rgba(255, 255, 255, 0.12)',
+        borderRadius: 12,
+        padding: 13,
     },
     kpiBoxMobile: {
-        flexBasis: '46%',
-        minWidth: 130,
-        padding: 10,
+        minWidth: '47%',
     },
     kpiValue: {
-        fontFamily: typography.serif,
+        fontFamily: 'serif',
         fontSize: 22,
         fontWeight: '700',
-        color: colors.atelierBlack,
+        color: '#F8F2E9',
     },
     kpiValueMobile: {
-        fontSize: 18,
+        fontSize: 19,
     },
     kpiLabel: {
         fontSize: 10,
         fontWeight: '700',
-        color: colors.textSecondary,
+        color: '#C5A880',
         letterSpacing: 0.7,
-        marginTop: 4,
+        marginTop: 3,
     },
     tabsRow: {
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap: 8,
-        marginBottom: 18,
     },
     tabBtn: {
-        backgroundColor: colors.surface,
+        backgroundColor: '#FFFFFF',
         borderWidth: 1,
-        borderColor: colors.sand,
-        paddingHorizontal: 14,
-        paddingVertical: 9,
-        borderRadius: 20,
+        borderColor: '#E2D9CC',
+        borderRadius: 999,
+        paddingHorizontal: 16,
+        paddingVertical: 10,
     },
     tabBtnMobile: {
         paddingHorizontal: 12,
@@ -1520,45 +2083,55 @@ const s = StyleSheet.create({
         borderColor: colors.atelierBlack,
     },
     tabBtnText: {
-        fontSize: 12.5,
-        fontWeight: '600',
+        fontSize: 13,
+        fontWeight: '700',
         color: colors.textSecondary,
     },
     tabBtnTextActive: {
         color: '#FAF7F2',
-        fontWeight: '700',
     },
     filterCard: {
         backgroundColor: colors.surface,
-        borderRadius: 12,
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: '#EFECE6',
+        borderColor: colors.sand,
         padding: 16,
         marginBottom: 16,
+        gap: 10,
     },
     searchRow: {
         flexDirection: 'row',
         gap: 10,
-        marginBottom: 12,
+        alignItems: 'center',
     },
     searchInput: {
         backgroundColor: '#FAF8F5',
         borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 8,
+        borderColor: '#E2D9CC',
+        borderRadius: 10,
         paddingHorizontal: 12,
         paddingVertical: 10,
         fontSize: 13,
         color: colors.atelierBlack,
     },
+    activeSupplierBanner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: '#FFF8E7',
+        borderColor: colors.sand,
+        borderWidth: 1,
+        borderRadius: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+    },
     togglePill: {
         backgroundColor: '#FAF8F5',
         borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 8,
+        borderColor: '#E2D9CC',
+        borderRadius: 999,
         paddingHorizontal: 12,
-        paddingVertical: 10,
-        justifyContent: 'center',
+        paddingVertical: 8,
     },
     togglePillActive: {
         backgroundColor: '#171411',
@@ -1567,23 +2140,22 @@ const s = StyleSheet.create({
     togglePillText: {
         fontSize: 12,
         fontWeight: '600',
-        color: '#4A3E31',
+        color: colors.textSecondary,
     },
     togglePillTextActive: {
         color: '#FAF7F2',
     },
     chipsRow: {
-        flexDirection: 'row',
         gap: 8,
-        paddingBottom: 6,
+        paddingVertical: 2,
     },
     chip: {
-        paddingHorizontal: 12,
-        paddingVertical: 7,
-        borderRadius: 18,
         backgroundColor: '#FAF8F5',
         borderWidth: 1,
-        borderColor: '#EFECE6',
+        borderColor: '#E2D9CC',
+        borderRadius: 999,
+        paddingHorizontal: 13,
+        paddingVertical: 7,
     },
     chipActive: {
         backgroundColor: colors.atelierBlack,
@@ -1598,245 +2170,409 @@ const s = StyleSheet.create({
         color: '#FAF7F2',
     },
     chipSub: {
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: 14,
         backgroundColor: '#FFFFFF',
         borderWidth: 1,
-        borderColor: '#E6D9C8',
+        borderColor: '#E8DFD1',
+        borderRadius: 999,
+        paddingHorizontal: 11,
+        paddingVertical: 5,
     },
     chipSubActive: {
-        backgroundColor: '#FFF8E7',
+        backgroundColor: '#FFF5E2',
         borderColor: colors.champagneGold,
     },
     chipSubText: {
         fontSize: 11,
-        color: colors.textSecondary,
+        fontWeight: '600',
+        color: colors.textMuted,
     },
     chipSubTextActive: {
-        color: colors.bronze,
+        color: colors.atelierBlack,
+    },
+    flexGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 16,
+        alignItems: 'stretch',
+    },
+    editorialCard: {
+        backgroundColor: colors.surface,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        overflow: 'hidden',
+        shadowColor: '#171411',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.06,
+        shadowRadius: 8,
+        elevation: 2,
+    },
+    swatchCover: {
+        height: 155,
+        backgroundColor: '#EFE8DC',
+        position: 'relative',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    coverTopRow: {
+        position: 'absolute',
+        top: 10,
+        left: 10,
+        right: 10,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 6,
+    },
+    coverBottomRow: {
+        position: 'absolute',
+        bottom: 10,
+        left: 10,
+        right: 10,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 6,
+    },
+    coverDarkBadge: {
+        backgroundColor: 'rgba(23, 20, 17, 0.85)',
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 6,
+    },
+    coverDarkBadgeText: {
+        color: '#F8F2E9',
+        fontSize: 10,
         fontWeight: '700',
     },
-    cardsGrid: {
-        gap: 16,
+    coverLightBadge: {
+        backgroundColor: 'rgba(248, 242, 233, 0.92)',
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 6,
+    },
+    coverLightBadgeText: {
+        color: '#171411',
+        fontSize: 10,
+        fontWeight: '700',
+    },
+    stockStatusBadge: {
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 999,
+    },
+    stockStatusBadgeText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#FFFFFF',
     },
     itemCard: {
         backgroundColor: colors.surface,
-        borderRadius: 12,
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: '#EFECE6',
+        borderColor: colors.sand,
         padding: 16,
-        justifyContent: 'space-between',
     },
     thumbBox: {
-        width: 72,
-        height: 72,
-        borderRadius: 10,
-        backgroundColor: '#EFECE6',
+        width: 68,
+        height: 68,
+        borderRadius: 12,
+        backgroundColor: '#F3ECE1',
         borderWidth: 1,
         borderColor: colors.sand,
         overflow: 'hidden',
         alignItems: 'center',
         justifyContent: 'center',
     },
-    thumbPlaceholderText: {
-        fontSize: 20,
-        color: colors.champagneGold,
-    },
     badgeGold: {
-        backgroundColor: '#F5EFE6',
+        backgroundColor: '#F6ECD8',
         borderWidth: 1,
-        borderColor: colors.sand,
+        borderColor: '#DEC497',
+        borderRadius: 6,
         paddingHorizontal: 8,
         paddingVertical: 2,
-        borderRadius: 6,
     },
     badgeGoldText: {
         fontSize: 10,
         fontWeight: '700',
-        color: colors.bronze,
+        color: '#6E5025',
         textTransform: 'uppercase',
     },
     badgeNeutral: {
-        backgroundColor: '#F5F3EF',
+        backgroundColor: '#F4F1EB',
+        borderWidth: 1,
+        borderColor: '#E2D9CC',
+        borderRadius: 6,
         paddingHorizontal: 8,
         paddingVertical: 2,
-        borderRadius: 6,
     },
     badgeNeutralText: {
         fontSize: 10,
-        fontWeight: '700',
-        color: '#4A3E31',
+        fontWeight: '600',
+        color: colors.textSecondary,
     },
     badgeSuccess: {
-        backgroundColor: colors.successBg,
+        backgroundColor: '#EBF5EE',
         borderWidth: 1,
-        borderColor: colors.successBorder,
+        borderColor: '#B8DAC3',
+        borderRadius: 6,
         paddingHorizontal: 8,
         paddingVertical: 2,
-        borderRadius: 6,
     },
     badgeSuccessText: {
         fontSize: 10,
         fontWeight: '700',
-        color: colors.success,
+        color: '#255C37',
     },
     badgeMuted: {
-        backgroundColor: '#EFEFEF',
+        backgroundColor: '#EFECE6',
+        borderRadius: 6,
         paddingHorizontal: 8,
         paddingVertical: 2,
-        borderRadius: 6,
     },
     badgeMutedText: {
         fontSize: 10,
         fontWeight: '700',
-        color: '#666666',
+        color: colors.textMuted,
     },
     itemTitle: {
-        fontFamily: typography.serif,
+        fontFamily: 'serif',
         fontSize: 16,
         fontWeight: '700',
         color: colors.atelierBlack,
-        marginBottom: 2,
+        lineHeight: 21,
     },
     itemMeta: {
         fontSize: 12,
         color: colors.textSecondary,
         lineHeight: 17,
     },
+    contactChip: {
+        backgroundColor: '#FAF5EC',
+        borderWidth: 1,
+        borderColor: '#E2D2B5',
+        borderRadius: 999,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+    },
+    contactChipText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: colors.bronze,
+    },
     itemSpecStrip: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         backgroundColor: '#FAF8F5',
-        borderRadius: 8,
-        padding: 10,
-        marginTop: 12,
+        borderRadius: 10,
         borderWidth: 1,
-        borderColor: '#F0ECE4',
+        borderColor: '#EFECE6',
+        padding: 10,
+        marginTop: 10,
+        gap: 12,
     },
     specLabel: {
-        fontSize: 9.5,
+        fontSize: 10,
         fontWeight: '700',
-        color: colors.textSecondary,
-        letterSpacing: 0.5,
+        color: colors.textMuted,
+        letterSpacing: 0.6,
         marginBottom: 2,
     },
     specValue: {
-        fontFamily: typography.serif,
         fontSize: 14,
         fontWeight: '700',
         color: colors.atelierBlack,
     },
     specSubValue: {
-        fontSize: 11,
+        fontSize: 12,
         color: colors.textSecondary,
-        marginTop: 1,
+        marginTop: 2,
     },
     itemSubNote: {
         fontSize: 11,
         color: colors.textSecondary,
         marginTop: 8,
+        lineHeight: 16,
     },
     tagPill: {
         backgroundColor: '#FAF8F5',
         borderWidth: 1,
         borderColor: colors.sand,
-        paddingHorizontal: 7,
+        borderRadius: 999,
+        paddingHorizontal: 8,
         paddingVertical: 2,
-        borderRadius: 10,
     },
     tagPillText: {
         fontSize: 10,
-        color: '#4A3E31',
+        color: colors.bronze,
+        fontWeight: '600',
     },
     cardActionsRow: {
         flexDirection: 'row',
-        justifyContent: 'flex-end',
-        flexWrap: 'wrap',
         gap: 8,
-        marginTop: 14,
+        justifyContent: 'flex-end',
+        marginTop: 12,
         paddingTop: 10,
         borderTopWidth: 1,
-        borderTopColor: '#F5F3EF',
+        borderTopColor: '#F3EFE8',
+        flexWrap: 'wrap',
     },
     cardActionBtn: {
-        backgroundColor: '#FAF8F5',
         borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 6,
+        borderColor: '#DFD6C7',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 8,
         paddingHorizontal: 11,
         paddingVertical: 7,
     },
     cardActionGold: {
-        backgroundColor: '#F5EFE6',
-        borderColor: '#C5A880',
+        backgroundColor: '#F7ECD7',
+        borderColor: colors.champagneGold,
     },
     cardActionBtnText: {
-        fontSize: 11.5,
-        fontWeight: '600',
-        color: '#4A3E31',
+        fontSize: 11,
+        fontWeight: '700',
+        color: colors.textSecondary,
     },
     sectionCard: {
         backgroundColor: colors.surface,
         borderRadius: 14,
         borderWidth: 1,
-        borderColor: '#EFECE6',
-        padding: 20,
+        borderColor: colors.sand,
+        padding: 18,
     },
     sectionCardTitle: {
-        fontFamily: typography.serif,
-        fontSize: 17,
+        fontFamily: 'serif',
+        fontSize: 18,
         fontWeight: '700',
         color: colors.atelierBlack,
-        marginBottom: 4,
     },
     sectionCardSub: {
         fontSize: 12,
         color: colors.textSecondary,
-        lineHeight: 17,
+        marginTop: 3,
     },
-    quickStockPill: {
-        backgroundColor: '#FAF8F5',
+    stockKpiRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+    },
+    stockKpiCard: {
+        flex: 1,
+        minWidth: 155,
+        backgroundColor: '#FFFFFF',
         borderWidth: 1,
         borderColor: colors.sand,
-        borderRadius: 10,
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        minWidth: 180,
+        borderRadius: 12,
+        padding: 14,
     },
-    quickStockTitle: {
+    stockKpiLabel: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: colors.bronze,
+        letterSpacing: 0.7,
+    },
+    stockKpiValue: {
+        fontFamily: 'serif',
+        fontSize: 24,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+        marginTop: 4,
+    },
+    stockKpiSub: {
+        fontSize: 11,
+        color: colors.textMuted,
+        marginTop: 2,
+    },
+    stockMaterialCard: {
+        backgroundColor: '#FAF8F5',
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        borderRadius: 12,
+        padding: 13,
+        justifyContent: 'space-between',
+    },
+    stockThumb: {
+        width: 46,
+        height: 46,
+        borderRadius: 10,
+        backgroundColor: '#EDE5D7',
+        borderWidth: 1,
+        borderColor: colors.sand,
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    stockCardTitle: {
         fontSize: 13,
         fontWeight: '700',
         color: colors.atelierBlack,
     },
-    quickStockSub: {
+    stockCardMeta: {
         fontSize: 11,
-        color: colors.bronze,
-        marginTop: 3,
-        fontWeight: '600',
+        color: colors.textSecondary,
+        marginTop: 2,
     },
-    ledgerRow: {
+    stockBarTrack: {
+        height: 6,
+        backgroundColor: '#E7DFD2',
+        borderRadius: 999,
+        overflow: 'hidden',
+    },
+    stockBarFill: {
+        height: '100%',
+        borderRadius: 999,
+    },
+    adjustStockBtn: {
+        marginTop: 10,
+        backgroundColor: '#F7ECD7',
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 8,
+        paddingVertical: 7,
+        alignItems: 'center',
+    },
+    adjustStockBtnText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: colors.atelierBlack,
+    },
+    timelineGlobalCard: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingVertical: 10,
-        borderBottomWidth: 1,
-        borderBottomColor: '#F5F3EF',
-        gap: 10,
+        gap: 12,
+        backgroundColor: '#FAF8F5',
+        borderWidth: 1,
+        borderColor: '#EAE1D5',
+        borderLeftWidth: 4,
+        borderRadius: 12,
+        padding: 12,
+    },
+    errorBox: {
+        backgroundColor: colors.errorBg,
+        borderWidth: 1,
+        borderColor: colors.errorBorder,
+        borderRadius: 10,
+        padding: 12,
+    },
+    errorText: {
+        fontSize: 12,
+        color: colors.error,
     },
     emptyBox: {
         backgroundColor: colors.surface,
-        borderRadius: 12,
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: colors.sand,
         borderStyle: 'dashed',
+        borderColor: colors.sand,
         padding: 28,
         alignItems: 'center',
     },
     emptyTitle: {
-        fontFamily: typography.serif,
+        fontFamily: 'serif',
         fontSize: 16,
-        fontWeight: '600',
+        fontWeight: '700',
         color: colors.atelierBlack,
         marginBottom: 6,
     },
@@ -1844,25 +2580,51 @@ const s = StyleSheet.create({
         fontSize: 12,
         color: colors.textSecondary,
         textAlign: 'center',
-        maxWidth: 460,
         marginBottom: 14,
-        lineHeight: 18,
+        maxWidth: 420,
     },
-    errorBox: {
-        backgroundColor: colors.errorBg,
+    lightboxBackdrop: {
+        flex: 1,
+        backgroundColor: 'rgba(18, 15, 12, 0.78)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 18,
+    },
+    lightboxCard: {
+        width: '100%',
+        maxWidth: 720,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 16,
+        overflow: 'hidden',
         borderWidth: 1,
-        borderColor: colors.errorBorder,
-        borderRadius: 8,
-        padding: 12,
-        marginBottom: 14,
+        borderColor: colors.sand,
     },
-    errorText: {
-        color: colors.error,
-        fontSize: 12,
+    lightboxHeader: {
+        backgroundColor: '#171411',
+        paddingHorizontal: 18,
+        paddingVertical: 14,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+    },
+    lightboxCloseBtn: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: 'rgba(248,242,233,0.14)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    lightboxImageWrap: {
+        height: 360,
+        backgroundColor: '#F5F0E7',
+        borderRadius: 12,
+        overflow: 'hidden',
     },
     confirmBackdrop: {
         flex: 1,
-        backgroundColor: 'rgba(23, 20, 17, 0.56)',
+        backgroundColor: 'rgba(23, 20, 17, 0.55)',
         justifyContent: 'center',
         alignItems: 'center',
         padding: 20,
@@ -1870,51 +2632,51 @@ const s = StyleSheet.create({
     confirmCard: {
         width: '100%',
         maxWidth: 440,
-        backgroundColor: colors.surface,
+        backgroundColor: '#FFFFFF',
         borderRadius: 14,
         borderWidth: 1,
         borderColor: colors.sand,
-        padding: 22,
+        padding: 20,
+        gap: 12,
     },
     confirmTitle: {
-        fontFamily: typography.serif,
+        fontFamily: 'serif',
         fontSize: 18,
         fontWeight: '700',
         color: colors.atelierBlack,
-        marginBottom: 8,
     },
     confirmBody: {
         fontSize: 13,
-        color: colors.textSecondary,
         lineHeight: 19,
-        marginBottom: 18,
+        color: colors.textSecondary,
     },
     confirmActions: {
         flexDirection: 'row',
         justifyContent: 'flex-end',
         gap: 10,
+        marginTop: 6,
     },
     confirmCancelBtn: {
         paddingHorizontal: 14,
         paddingVertical: 9,
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: colors.sand,
-        backgroundColor: '#FAF8F5',
+        borderColor: '#DFD6C7',
+        backgroundColor: '#FFFFFF',
     },
     confirmCancelText: {
-        fontSize: 12.5,
-        fontWeight: '600',
-        color: '#4A3E31',
+        fontSize: 12,
+        fontWeight: '700',
+        color: colors.textSecondary,
     },
     confirmPrimaryBtn: {
-        paddingHorizontal: 16,
+        paddingHorizontal: 14,
         paddingVertical: 9,
         borderRadius: 8,
         backgroundColor: colors.atelierBlack,
     },
     confirmPrimaryText: {
-        fontSize: 12.5,
+        fontSize: 12,
         fontWeight: '700',
         color: '#FAF7F2',
     },

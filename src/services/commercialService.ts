@@ -55,6 +55,7 @@ import {
     AtelierFinancialOverview,
     AtelierFinancialCreationItem,
     AtelierFinancialMovementPoint,
+    LiveTrmSnapshot,
     M07_ERROR_NAMES,
     M07_SQLSTATE_CODES,
     M07ServiceErrorDetails,
@@ -2339,6 +2340,8 @@ export async function fetchAtelierFinancialCreationsM07(): Promise<{
                 id,
                 name,
                 status,
+                creation_type,
+                target_date,
                 created_at,
                 client:clients(id, full_name, phone),
                 profile:creation_commercial_profiles(
@@ -2392,6 +2395,8 @@ export async function fetchAtelierFinancialCreationsM07(): Promise<{
                 id: c.id,
                 name: c.name || 'Creación sin nombre',
                 creation_code: profile?.creation_code || null,
+                creation_type: c.creation_type || null,
+                target_date: c.target_date || null,
                 status: c.status,
                 client_name: client?.full_name || 'Sin clienta asociada',
                 client_phone: client?.phone || null,
@@ -2414,23 +2419,32 @@ export async function fetchAtelierFinancialCreationsM07(): Promise<{
 }
 
 /**
- * Consulta movimientos financieros vigentes (no anulados) de los últimos meses
- * para alimentar las gráficas ejecutivas de flujo de caja y canales M07.
+ * Consulta movimientos financieros vigentes (no anulados) históricos o por ventana
+ * de meses para alimentar las gráficas ejecutivas, comparaciones y proyecciones M07.
  */
 export async function fetchAtelierFinancialMovementsM07(
-    monthsBack = 6
+    monthsBack: number | 'all' = 'all'
 ): Promise<{ data: AtelierFinancialMovementPoint[]; error: string | null }> {
     try {
-        const now = new Date();
-        const startDate = new Date(now.getFullYear(), now.getMonth() - Math.max(1, monthsBack - 1), 1);
-        const startIso = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-01`;
-
-        const { data, error } = await supabase
+        let query = supabase
             .from('financial_movements')
             .select('id, creation_id, movement_type, amount, currency, payment_method, movement_date')
-            .eq('is_void', false)
-            .gte('movement_date', startIso)
-            .order('movement_date', { ascending: true });
+            .eq('is_void', false);
+
+        if (typeof monthsBack === 'number') {
+            const now = new Date();
+            const startDate = new Date(
+                now.getFullYear(),
+                now.getMonth() - Math.max(1, monthsBack - 1),
+                1
+            );
+            const startIso = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}-01`;
+            query = query.gte('movement_date', startIso);
+        }
+
+        const { data, error } = await query
+            .order('movement_date', { ascending: true })
+            .range(0, 9999);
 
         if (error) {
             return { data: [], error: error.message };
@@ -3843,6 +3857,95 @@ export async function deactivateCurrencyRate(
         return { data: normalizeCurrencyRateRow(data as Record<string, unknown>), error: null };
     } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Error al desactivar TRM manual.';
+        return { data: null, error: message };
+    }
+}
+
+const LIVE_TRM_CACHE_TTL_MS = 15 * 60 * 1000;
+const liveTrmClientCache = new Map<string, { expiresAt: number; data: LiveTrmSnapshot }>();
+
+async function extractLiveTrmError(error: unknown): Promise<string | null> {
+    if (!error || typeof error !== 'object') return null;
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+        try {
+            const cloned = typeof ctx.clone === 'function' ? ctx.clone() : ctx;
+            const parsed = (await cloned.json()) as { error?: string; message?: string };
+            const serverMsg = (parsed?.error || parsed?.message || '').trim();
+            if (serverMsg) return serverMsg;
+        } catch {
+            // Ignorar error de parseo y usar fallback
+        }
+    }
+    const directMsg = (error as { message?: string }).message;
+    return typeof directMsg === 'string' && directMsg.trim() ? directMsg.trim() : null;
+}
+
+export async function fetchLiveTrmRates(
+    date?: string,
+    forceRefresh = false
+): Promise<{ data: LiveTrmSnapshot | null; error: string | null }> {
+    const cleanDate = date?.trim() || '';
+    const cacheKey = cleanDate || 'today';
+
+    if (!forceRefresh) {
+        const cached = liveTrmClientCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+            return { data: cached.data, error: null };
+        }
+    }
+
+    try {
+        const { data, error } = await supabase.functions.invoke('fetch-live-trm', {
+            body: cleanDate ? { date: cleanDate, forceRefresh } : { forceRefresh },
+        });
+
+        if (error) {
+            const extracted = await extractLiveTrmError(error);
+            return {
+                data: null,
+                error: extracted || 'No fue posible consultar la TRM oficial en vivo.',
+            };
+        }
+
+        const parsed = data as (LiveTrmSnapshot & { success?: boolean; error?: string }) | null;
+        if (!parsed || !parsed.success || !parsed.rates) {
+            return {
+                data: null,
+                error:
+                    parsed?.error ||
+                    'La respuesta del servicio oficial de divisas no contiene tasas válidas.',
+            };
+        }
+
+        const snapshot: LiveTrmSnapshot = {
+            requested_date: parsed.requested_date,
+            effective_date: parsed.effective_date,
+            valid_from: parsed.valid_from ?? null,
+            valid_until: parsed.valid_until ?? null,
+            fetched_at: parsed.fetched_at,
+            trm_source: parsed.trm_source,
+            ecb_source: parsed.ecb_source ?? null,
+            ecb_date: parsed.ecb_date ?? null,
+            rates: {
+                usd_cop: parsed.rates.usd_cop ?? null,
+                cop_usd: parsed.rates.cop_usd ?? null,
+                eur_usd: parsed.rates.eur_usd ?? null,
+                eur_cop: parsed.rates.eur_cop ?? null,
+            },
+        };
+
+        liveTrmClientCache.set(cacheKey, {
+            expiresAt: Date.now() + LIVE_TRM_CACHE_TTL_MS,
+            data: snapshot,
+        });
+
+        return { data: snapshot, error: null };
+    } catch (err: unknown) {
+        const message =
+            err instanceof Error
+                ? err.message
+                : 'No fue posible conectar con el servicio oficial de TRM.';
         return { data: null, error: message };
     }
 }

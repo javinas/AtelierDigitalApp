@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GarmentType } from '../../types/pattern/pattern';
 import { PatternModule } from '../pattern/PatternModule';
 import { styles } from './creationsModuleStyles';
+import { CreationDetailTab } from './creationsModel';
 import { CreationsModals } from './CreationsModals';
 import { CreationDetailView } from './CreationDetailView';
 import { CreationsListView } from './CreationsListView';
@@ -33,6 +34,7 @@ export interface CreationsModuleProps {
     onBack: () => void;
     titleBack?: string;
     initialCreationId?: string | null;
+    initialTab?: CreationDetailTab | null;
     returnOriginLabel?: string | null;
     onReturnToOrigin?: () => void;
     onOpenClient?: (clientId: string) => void;
@@ -42,11 +44,12 @@ export function CreationsModule({
     onBack,
     titleBack = '← Volver al Atelier',
     initialCreationId,
+    initialTab,
     returnOriginLabel,
     onReturnToOrigin,
     onOpenClient,
 }: CreationsModuleProps) {
-    const state = useCreationsState({ initialCreationId });
+    const state = useCreationsState({ initialCreationId, initialTab });
     const {
         isCadOpen,
         setIsCadOpen,

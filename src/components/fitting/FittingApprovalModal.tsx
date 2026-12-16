@@ -95,11 +95,13 @@ export const FittingApprovalModal: React.FC<FittingApprovalModalProps> = ({
                 <View style={[styles.modalContainer, { maxWidth: 560 }]}>
                     {/* Header */}
                     <View style={styles.modalHeader}>
-                        <View>
+                        <View style={{ flex: 1, paddingRight: 10 }}>
                             <Text style={styles.modalTitle}>
                                 Dictamen de Aprobación · Prueba {session.session_number}
                             </Text>
-                            <Text style={styles.subtitleEditorial}>{roundLabel} · Atelier By Katherine Carroll</Text>
+                            <Text style={[styles.subtitleEditorial, { color: '#C9BEB0' }]}>
+                                {roundLabel} · Atelier By Katherine Carroll
+                            </Text>
                         </View>
                         <TouchableOpacity style={styles.modalCloseBtn} onPress={onClose}>
                             <Text style={styles.modalCloseText}>✕</Text>

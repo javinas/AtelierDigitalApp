@@ -33,9 +33,13 @@ import { CreationDetailTab, SAMPLE_CLIENTS, SAMPLE_CREATIONS, STATUS_LABELS } fr
 
 export interface UseCreationsStateProps {
     initialCreationId?: string | null;
+    initialTab?: CreationDetailTab | null;
 }
 
-export function useCreationsState({ initialCreationId }: UseCreationsStateProps = {}) {
+export function useCreationsState({
+    initialCreationId,
+    initialTab,
+}: UseCreationsStateProps = {}) {
     const { role } = useAuth();
 
     // 1. Estados principales
@@ -48,7 +52,9 @@ export function useCreationsState({ initialCreationId }: UseCreationsStateProps 
     // 2. Detalle y selección de Creación
     const [selectedCreation, setSelectedCreation] = useState<Creation | null>(null);
     const [loadingDetail, setLoadingDetail] = useState<boolean>(Boolean(initialCreationId));
-    const [detailActiveTab, setDetailActiveTab] = useState<CreationDetailTab>('resumen');
+    const [detailActiveTab, setDetailActiveTab] = useState<CreationDetailTab>(
+        initialTab || 'resumen'
+    );
 
     // 3. Clientes y sesiones para formularios y vínculos
     const [clients, setClients] = useState<Client[]>([]);
@@ -135,10 +141,20 @@ export function useCreationsState({ initialCreationId }: UseCreationsStateProps 
 
     // Apertura inicial si viene parametrizada por URL / navegación
     useEffect(() => {
-        if (initialCreationId) {
-            openCreationDetail(initialCreationId);
-        }
-    }, [initialCreationId]);
+        if (!initialCreationId) return;
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (cancelled) return;
+            if (initialTab) {
+                setDetailActiveTab(initialTab);
+            }
+            void openCreationDetail(initialCreationId);
+        });
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [initialCreationId, initialTab]);
 
     const loadData = async () => {
         setLoading(true);

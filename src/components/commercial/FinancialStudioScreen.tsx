@@ -40,6 +40,14 @@ import {
     isTestOrDemoFinancialItem,
     openPrintableAccountingReportA4,
 } from '../../utils/financialExports';
+import {
+    extractAvailableYears,
+    filterMovementsForScope,
+    FinancialCompareMode,
+    FinancialGranularity,
+    FinancialPeriodPreset,
+    resolveFinancialPeriodRange,
+} from '../../utils/financialAnalyticsEngine';
 
 export interface FinancialStudioScreenProps {
     onBack: () => void;
@@ -90,6 +98,18 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
     const [statusFilter, setStatusFilter] = useState<PaymentStatusFilter>('all');
     const [currencyFilter, setCurrencyFilter] = useState<CurrencyFilter>('all');
 
+    // Filtros temporales, años, granularidad y comparaciones FP&A
+    const currentYearNow = new Date().getFullYear();
+    const [periodPreset, setPeriodPreset] = useState<FinancialPeriodPreset>('all_history');
+    const [selectedYear, setSelectedYear] = useState<number>(currentYearNow);
+    const [customStartDate, setCustomStartDate] = useState<string>(`${currentYearNow}-01-01`);
+    const [customEndDate, setCustomEndDate] = useState<string>('');
+    const [granularity, setGranularity] = useState<FinancialGranularity>('auto');
+    const [compareMode, setCompareMode] = useState<FinancialCompareMode>('none');
+    const [compareYearA, setCompareYearA] = useState<number>(currentYearNow);
+    const [compareYearB, setCompareYearB] = useState<number>(currentYearNow - 1);
+    const [activeAnalyticsCurrency, setActiveAnalyticsCurrency] = useState<CommercialCurrency>('COP');
+
     // Carga de datos
     const loadFinancialData = useCallback(async (isRefresh = false) => {
         if (isRefresh) setRefreshing(true);
@@ -100,7 +120,7 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
             const [overviewRes, creationsRes, movementsRes] = await Promise.all([
                 fetchAtelierFinancialOverviewM07(),
                 fetchAtelierFinancialCreationsM07(),
-                fetchAtelierFinancialMovementsM07(6),
+                fetchAtelierFinancialMovementsM07('all'),
             ]);
 
             if (overviewRes.error) {
@@ -149,6 +169,66 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
         () => (hideTestAndDemo ? creations.filter((item) => !isTestOrDemoFinancialItem(item)) : creations),
         [creations, hideTestAndDemo]
     );
+
+    const allowedCreationIds = useMemo(
+        () => (hideTestAndDemo ? new Set(baseVisibleCreations.map((c) => c.id)) : null),
+        [baseVisibleCreations, hideTestAndDemo]
+    );
+
+    const allCleanMovements = useMemo(
+        () => filterMovementsForScope(movements, allowedCreationIds),
+        [movements, allowedCreationIds]
+    );
+
+    const availableYears = useMemo(
+        () => extractAvailableYears(allCleanMovements, baseVisibleCreations),
+        [allCleanMovements, baseVisibleCreations]
+    );
+
+    const resolvedPeriod = useMemo(
+        () =>
+            resolveFinancialPeriodRange({
+                preset: periodPreset,
+                selectedYear,
+                customStartDate,
+                customEndDate,
+                granularity,
+                compareMode,
+                movements: allCleanMovements,
+                creations: baseVisibleCreations,
+            }),
+        [
+            periodPreset,
+            selectedYear,
+            customStartDate,
+            customEndDate,
+            granularity,
+            compareMode,
+            allCleanMovements,
+            baseVisibleCreations,
+        ]
+    );
+
+    const periodMovements = useMemo(
+        () =>
+            filterMovementsForScope(
+                allCleanMovements,
+                null,
+                resolvedPeriod.startDate,
+                resolvedPeriod.endDate
+            ),
+        [allCleanMovements, resolvedPeriod.startDate, resolvedPeriod.endDate]
+    );
+
+    const compareMovements = useMemo(() => {
+        if (!resolvedPeriod.compareStartDate || !resolvedPeriod.compareEndDate) return null;
+        return filterMovementsForScope(
+            allCleanMovements,
+            null,
+            resolvedPeriod.compareStartDate,
+            resolvedPeriod.compareEndDate
+        );
+    }, [allCleanMovements, resolvedPeriod.compareStartDate, resolvedPeriod.compareEndDate]);
 
     const zeroQuotedCount = useMemo(
         () =>
@@ -230,6 +310,8 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
 
     const filterSummaryLabel = useMemo(() => {
         const parts: string[] = [];
+        parts.push(`Período: ${resolvedPeriod.label}`);
+        if (resolvedPeriod.compareLabel) parts.push(`vs ${resolvedPeriod.compareLabel}`);
         parts.push(hideTestAndDemo ? 'Sin pruebas/demo' : 'Incluye pruebas/demo');
         if (hideZeroQuoted) parts.push('Solo con cotización/saldo');
         if (statusFilter === 'pending') parts.push('Pendientes de cobro');
@@ -237,7 +319,7 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
         if (currencyFilter !== 'all') parts.push(`Moneda ${currencyFilter}`);
         if (searchQuery.trim()) parts.push(`Búsqueda: "${searchQuery.trim()}"`);
         return parts.join(' · ');
-    }, [hideTestAndDemo, hideZeroQuoted, statusFilter, currencyFilter, searchQuery]);
+    }, [resolvedPeriod.label, resolvedPeriod.compareLabel, hideTestAndDemo, hideZeroQuoted, statusFilter, currencyFilter, searchQuery]);
 
     const toggleClientGroup = (key: string) => {
         setExpandedClients((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -263,11 +345,11 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                 const { filename } = exportAccountingExcelWorkbook({
                     overview,
                     creations: filteredCreations,
-                    movements,
+                    movements: periodMovements,
                     filterSummary: filterSummaryLabel,
                 });
                 setExportFeedback(
-                    `Libro Excel contable (4 hojas) descargado: ${filename} (${filteredCreations.length} prendas · ${movements.length} movimientos).`
+                    `Libro Excel contable (4 hojas) descargado: ${filename} (${filteredCreations.length} prendas · ${periodMovements.length} movimientos en ${resolvedPeriod.label}).`
                 );
             } else if (kind === 'csv_receivables') {
                 const { filename } = exportReceivablesCsvUtf8Bom(filteredCreations);
@@ -275,15 +357,15 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                     `CSV Cartera UTF-8 BOM (compatible Siigo/Alegra/Excel) descargado: ${filename} (${filteredCreations.length} registros).`
                 );
             } else if (kind === 'csv_movements') {
-                const { filename } = exportMovementsCsvUtf8Bom(movements, creations);
+                const { filename } = exportMovementsCsvUtf8Bom(periodMovements, creations);
                 setExportFeedback(
-                    `CSV Libro de Movimientos 6M descargado: ${filename} (${movements.length} movimientos).`
+                    `CSV Libro de Movimientos (${resolvedPeriod.label}) descargado: ${filename} (${periodMovements.length} movimientos).`
                 );
             } else {
                 openPrintableAccountingReportA4({
                     overview,
                     creations: filteredCreations,
-                    movements,
+                    movements: periodMovements,
                     filterSummary: filterSummaryLabel,
                 });
                 setExportFeedback(
@@ -495,6 +577,247 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                 </View>
             </View>
 
+            {/* 3A-BIS. BARRA GLOBAL DE FECHAS, AÑOS, GRANULARIDAD Y COMPARACIÓN */}
+            <View style={localStyles.temporalFilterCard}>
+                <View style={localStyles.temporalHeaderRow}>
+                    <View style={{ flex: 1 }}>
+                        <Text style={localStyles.barMicroLabel}>
+                            HORIZONTE HISTÓRICO & FILTROS TEMPORALES
+                        </Text>
+                        <Text style={localStyles.temporalRangeSubtitle}>
+                            Mostrando: <Text style={{ fontWeight: '800', color: '#171411' }}>{resolvedPeriod.label}</Text>{' '}
+                            ({resolvedPeriod.startDate} → {resolvedPeriod.endDate})
+                        </Text>
+                    </View>
+                </View>
+
+                <View style={localStyles.temporalGroupBlock}>
+                    <Text style={localStyles.temporalGroupLabel}>PERÍODOS RÁPIDOS</Text>
+                    <View style={localStyles.barButtonsRow}>
+                        {(
+                            [
+                                { id: 'all_history', label: 'Toda la historia' },
+                                { id: 'ytd', label: 'Año actual (YTD)' },
+                                { id: 'last_year', label: 'Año anterior' },
+                                { id: 'this_quarter', label: 'Trimestre actual' },
+                                { id: 'last_90d', label: 'Últimos 90 días' },
+                                { id: 'this_month', label: 'Este mes' },
+                                { id: 'last_month', label: 'Mes anterior' },
+                                { id: 'custom', label: 'Rango personalizado' },
+                            ] as const
+                        ).map((presetOpt) => {
+                            const active = periodPreset === presetOpt.id;
+                            return (
+                                <TouchableOpacity
+                                    key={presetOpt.id}
+                                    onPress={() => setPeriodPreset(presetOpt.id)}
+                                    style={[
+                                        localStyles.temporalChip,
+                                        active && localStyles.temporalChipActive,
+                                    ]}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text
+                                        style={[
+                                            localStyles.temporalChipText,
+                                            active && localStyles.temporalChipTextActive,
+                                        ]}
+                                    >
+                                        {presetOpt.label}
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                </View>
+
+                {availableYears.length > 0 ? (
+                    <View style={localStyles.temporalGroupBlock}>
+                        <Text style={localStyles.temporalGroupLabel}>FILTRAR POR AÑO</Text>
+                        <View style={localStyles.barButtonsRow}>
+                            {availableYears.map((yr) => {
+                                const active =
+                                    periodPreset === 'specific_year' && selectedYear === yr;
+                                return (
+                                    <TouchableOpacity
+                                        key={`yr-${yr}`}
+                                        onPress={() => {
+                                            setSelectedYear(yr);
+                                            setPeriodPreset('specific_year');
+                                        }}
+                                        style={[
+                                            localStyles.temporalChip,
+                                            active && localStyles.temporalChipGoldActive,
+                                        ]}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Text
+                                            style={[
+                                                localStyles.temporalChipText,
+                                                active && localStyles.temporalChipGoldText,
+                                            ]}
+                                        >
+                                            {yr}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                    </View>
+                ) : null}
+
+                {periodPreset === 'custom' ? (
+                    <View style={localStyles.customDatesRow}>
+                        <View style={localStyles.customDateField}>
+                            <Text style={localStyles.temporalGroupLabel}>DESDE (AAAA-MM-DD)</Text>
+                            <TextInput
+                                value={customStartDate}
+                                onChangeText={setCustomStartDate}
+                                placeholder="2025-01-01"
+                                placeholderTextColor="#9A9086"
+                                style={localStyles.customDateInput}
+                            />
+                        </View>
+                        <View style={localStyles.customDateField}>
+                            <Text style={localStyles.temporalGroupLabel}>HASTA (AAAA-MM-DD)</Text>
+                            <TextInput
+                                value={customEndDate || resolvedPeriod.endDate}
+                                onChangeText={setCustomEndDate}
+                                placeholder={resolvedPeriod.endDate}
+                                placeholderTextColor="#9A9086"
+                                style={localStyles.customDateInput}
+                            />
+                        </View>
+                    </View>
+                ) : null}
+
+                <View style={localStyles.temporalSplitRow}>
+                    <View style={localStyles.temporalSplitCol}>
+                        <Text style={localStyles.temporalGroupLabel}>GRANULARIDAD DE GRÁFICA</Text>
+                        <View style={localStyles.barButtonsRow}>
+                            {(
+                                [
+                                    { id: 'auto', label: 'Auto' },
+                                    { id: 'day', label: 'Diario' },
+                                    { id: 'month', label: 'Mensual' },
+                                    { id: 'quarter', label: 'Trimestral' },
+                                    { id: 'year', label: 'Anual' },
+                                ] as const
+                            ).map((gOpt) => {
+                                const active = granularity === gOpt.id;
+                                return (
+                                    <TouchableOpacity
+                                        key={gOpt.id}
+                                        onPress={() => setGranularity(gOpt.id)}
+                                        style={[
+                                            localStyles.temporalChip,
+                                            active && localStyles.temporalChipActive,
+                                        ]}
+                                    >
+                                        <Text
+                                            style={[
+                                                localStyles.temporalChipText,
+                                                active && localStyles.temporalChipTextActive,
+                                            ]}
+                                        >
+                                            {gOpt.label}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                    </View>
+
+                    <View style={localStyles.temporalSplitCol}>
+                        <Text style={localStyles.temporalGroupLabel}>COMPARAR CONTRA</Text>
+                        <View style={localStyles.barButtonsRow}>
+                            {(
+                                [
+                                    { id: 'none', label: 'Sin comparar' },
+                                    { id: 'previous_period', label: 'Período anterior' },
+                                    { id: 'yoy_same_period', label: 'Mismo período año ant. (YoY)' },
+                                    { id: 'year_vs_year', label: 'Año vs Año' },
+                                ] as const
+                            ).map((cOpt) => {
+                                const active = compareMode === cOpt.id;
+                                return (
+                                    <TouchableOpacity
+                                        key={cOpt.id}
+                                        onPress={() => setCompareMode(cOpt.id)}
+                                        style={[
+                                            localStyles.temporalChip,
+                                            active && localStyles.temporalChipGoldActive,
+                                        ]}
+                                    >
+                                        <Text
+                                            style={[
+                                                localStyles.temporalChipText,
+                                                active && localStyles.temporalChipGoldText,
+                                            ]}
+                                        >
+                                            {cOpt.label}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                    </View>
+                </View>
+
+                {compareMode === 'year_vs_year' && availableYears.length > 0 ? (
+                    <View style={localStyles.customDatesRow}>
+                        <View style={localStyles.customDateField}>
+                            <Text style={localStyles.temporalGroupLabel}>AÑO PRINCIPAL (ORO)</Text>
+                            <View style={localStyles.barButtonsRow}>
+                                {availableYears.map((yr) => (
+                                    <TouchableOpacity
+                                        key={`cmpA-${yr}`}
+                                        onPress={() => setCompareYearA(yr)}
+                                        style={[
+                                            localStyles.temporalChip,
+                                            compareYearA === yr && localStyles.temporalChipActive,
+                                        ]}
+                                    >
+                                        <Text
+                                            style={[
+                                                localStyles.temporalChipText,
+                                                compareYearA === yr && localStyles.temporalChipTextActive,
+                                            ]}
+                                        >
+                                            {yr}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                        </View>
+                        <View style={localStyles.customDateField}>
+                            <Text style={localStyles.temporalGroupLabel}>AÑO COMPARADO (AZUL)</Text>
+                            <View style={localStyles.barButtonsRow}>
+                                {availableYears.map((yr) => (
+                                    <TouchableOpacity
+                                        key={`cmpB-${yr}`}
+                                        onPress={() => setCompareYearB(yr)}
+                                        style={[
+                                            localStyles.temporalChip,
+                                            compareYearB === yr && localStyles.temporalChipGoldActive,
+                                        ]}
+                                    >
+                                        <Text
+                                            style={[
+                                                localStyles.temporalChipText,
+                                                compareYearB === yr && localStyles.temporalChipGoldText,
+                                            ]}
+                                        >
+                                            {yr}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                        </View>
+                    </View>
+                ) : null}
+            </View>
+
             {/* 3B. CONTROLES DE VISIBILIDAD + BARRA DE EXPORTACIÓN CONTABLE */}
             <View style={localStyles.controlAndExportBar}>
                 <View style={localStyles.visibilityGroup}>
@@ -540,7 +863,7 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
 
                 <View style={localStyles.exportGroup}>
                     <Text style={localStyles.barMicroLabel}>
-                        DESCARGAS CONTABLES ({filteredCreations.length} PRENDAS · {movements.length} MOV. 6M)
+                        DESCARGAS CONTABLES ({filteredCreations.length} PRENDAS · {periodMovements.length} MOV. · {resolvedPeriod.label.toUpperCase()})
                     </Text>
                     <View style={localStyles.barButtonsRow}>
                         <TouchableOpacity
@@ -592,7 +915,14 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                 <FinancialAnalyticsDeck
                     overview={overview}
                     creations={baseVisibleCreations}
-                    movements={movements}
+                    allCleanMovements={allCleanMovements}
+                    periodMovements={periodMovements}
+                    compareMovements={compareMovements}
+                    resolvedPeriod={resolvedPeriod}
+                    compareYearA={compareYearA}
+                    compareYearB={compareYearB}
+                    activeCurrency={activeAnalyticsCurrency}
+                    onChangeCurrency={setActiveAnalyticsCurrency}
                     onSelectStatusFilter={setStatusFilter}
                     onOpenCreation={onOpenCreation}
                 />
@@ -2204,6 +2534,95 @@ const localStyles = StyleSheet.create({
         fontSize: 11,
         color: '#7A7066',
         textAlign: 'right',
+    },
+    temporalFilterCard: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#E8DFD3',
+        padding: 16,
+        marginBottom: 14,
+        gap: 12,
+    },
+    temporalHeaderRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    temporalRangeSubtitle: {
+        fontSize: 12,
+        color: '#6C6258',
+        marginTop: 2,
+    },
+    temporalGroupBlock: {
+        gap: 6,
+    },
+    temporalGroupLabel: {
+        fontSize: 9.5,
+        fontWeight: '700',
+        letterSpacing: 1,
+        color: '#8A6A4A',
+    },
+    temporalChip: {
+        paddingVertical: 6,
+        paddingHorizontal: 11,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: '#E2D6C5',
+        backgroundColor: '#FAF7F2',
+    },
+    temporalChipActive: {
+        backgroundColor: '#171411',
+        borderColor: '#171411',
+    },
+    temporalChipText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#4F453B',
+    },
+    temporalChipTextActive: {
+        color: '#F8F2E9',
+    },
+    temporalChipGoldActive: {
+        backgroundColor: '#DFBD83',
+        borderColor: '#A78350',
+    },
+    temporalChipGoldText: {
+        color: '#171411',
+        fontWeight: '800',
+    },
+    temporalSplitRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 14,
+    },
+    temporalSplitCol: {
+        flex: 1,
+        minWidth: 260,
+        gap: 6,
+    },
+    customDatesRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+    },
+    customDateField: {
+        flex: 1,
+        minWidth: 180,
+        gap: 4,
+    },
+    customDateInput: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#DFD2C0',
+        borderRadius: 8,
+        paddingHorizontal: 11,
+        paddingVertical: 8,
+        fontSize: 13,
+        color: '#171411',
+        fontWeight: '600',
     },
 });
 

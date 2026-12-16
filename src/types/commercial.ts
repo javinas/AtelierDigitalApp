@@ -855,6 +855,23 @@ export interface UpdateCurrencyRateDTO {
     is_active?: boolean;
 }
 
+export interface LiveTrmSnapshot {
+    requested_date: string;
+    effective_date: string;
+    valid_from: string | null;
+    valid_until: string | null;
+    fetched_at: string;
+    trm_source: string;
+    ecb_source: string | null;
+    ecb_date: string | null;
+    rates: {
+        usd_cop: number | null;
+        cop_usd: number | null;
+        eur_usd: number | null;
+        eur_cop: number | null;
+    };
+}
+
 // ==============================================================================
 // 10. MÓDULO M07: COSTOS Y PAGOS (MVP ALTA COSTURA)
 // ==============================================================================
@@ -970,6 +987,8 @@ export interface AtelierFinancialCreationItem {
     id: string;
     name: string;
     creation_code?: string | null;
+    creation_type?: string | null;
+    target_date?: string | null;
     status: string;
     client_name: string;
     client_phone?: string | null;

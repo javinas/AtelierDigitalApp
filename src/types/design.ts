@@ -187,6 +187,7 @@ export interface UpdateLibraryItemDTO {
     image_url?: string | null;
     storage_path?: string | null;
     accent_hex?: string | null;
+    palette_swatches?: MoodboardColorSwatch[];
     tags?: string[];
     is_signature?: boolean;
     is_active?: boolean;

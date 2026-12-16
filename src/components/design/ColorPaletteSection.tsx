@@ -18,8 +18,16 @@ import {
 import { SIGNATURE_COLOR_PALETTES } from '../../services/designMockData';
 import { designStyles as styles } from './designStyles';
 
+export interface CustomPaletteOption {
+    id: string;
+    name: string;
+    collection: string;
+    swatches: MoodboardColorSwatch[];
+}
+
 export interface ColorPaletteSectionProps {
     palette: MoodboardColorSwatch[];
+    customPalettes?: CustomPaletteOption[];
     onUpdatePalette: (newPalette: MoodboardColorSwatch[]) => void;
 }
 
@@ -53,6 +61,7 @@ const PRESET_HEX_SWATCHES = [
 
 export const ColorPaletteSection: React.FC<ColorPaletteSectionProps> = ({
     palette,
+    customPalettes = [],
     onUpdatePalette,
 }) => {
     const [isAddingSwatch, setIsAddingSwatch] = useState<boolean>(false);
@@ -113,7 +122,14 @@ export const ColorPaletteSection: React.FC<ColorPaletteSectionProps> = ({
                     Cargar armonía de autor By Katherine Carroll:
                 </Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {SIGNATURE_COLOR_PALETTES.map((sig) => (
+                    {[
+                        ...customPalettes.map((cp) => ({
+                            id: cp.id,
+                            name: `✦ ${cp.name}`,
+                            swatches: cp.swatches,
+                        })),
+                        ...SIGNATURE_COLOR_PALETTES,
+                    ].map((sig) => (
                         <TouchableOpacity
                             key={sig.id}
                             style={{

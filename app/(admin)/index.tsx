@@ -548,6 +548,15 @@ export default function AdminHomeScreen() {
                         </TouchableOpacity>
 
                         <TouchableOpacity
+                            onPress={() => router.push('/(admin)/analytics-admin' as any)}
+                            style={[styles.topActionPill, styles.topAnalyticsPill]}
+                            activeOpacity={0.82}
+                            accessibilityLabel="Abrir Módulo 13 de Analítica Web y Marketing"
+                        >
+                            <Text style={styles.topAnalyticsPillText}>📊 Analítica M13</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
                             onPress={() => router.push('/(admin)/settings')}
                             style={styles.topActionPill}
                             activeOpacity={0.82}
@@ -2938,6 +2947,15 @@ const styles = StyleSheet.create({
     topActionPillText: {
         fontSize: 12,
         fontWeight: '600',
+        color: colors.atelierBlack,
+    },
+    topAnalyticsPill: {
+        backgroundColor: '#FBF3E4',
+        borderColor: colors.champagneGold,
+    },
+    topAnalyticsPillText: {
+        fontSize: 12,
+        fontWeight: '700',
         color: colors.atelierBlack,
     },
     topSignOutPill: {

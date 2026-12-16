@@ -10,6 +10,7 @@ import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Modal,
+    Platform,
     ScrollView,
     Text,
     TextInput,
@@ -47,6 +48,47 @@ export interface FittingSessionModalProps {
     onSaved: (session: FittingSession) => void;
 }
 
+type EditableSessionStatus = 'scheduled' | 'completed' | 'adjustments_required' | 'cancelled';
+
+const QUICK_HEEL_HEIGHTS = ['0', '5', '7', '9', '11'];
+
+const QUICK_LOCATIONS = [
+    'Atelier Principal · Probador de Autor',
+    'Probador Privado Novias',
+    'Visita a Domicilio',
+];
+
+function toEditableSessionStatus(raw?: string): EditableSessionStatus {
+    if (raw === 'completed' || raw === 'adjustments_required' || raw === 'cancelled') {
+        return raw;
+    }
+    return 'scheduled';
+}
+
+function shiftIsoDate(baseIso: string, deltaDays: number): string {
+    const clean = (baseIso || '').trim();
+    const anchorMs = /^\d{4}-\d{2}-\d{2}$/.test(clean)
+        ? Date.parse(`${clean}T12:00:00-05:00`)
+        : Date.now();
+    const target = new Date((Number.isNaN(anchorMs) ? Date.now() : anchorMs) + deltaDays * 86_400_000);
+    const y = target.getUTCFullYear();
+    const m = String(target.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(target.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+const WEB_DATE_INPUT_STYLE: React.CSSProperties = {
+    backgroundColor: '#FFFFFF',
+    border: '1px solid #E6D9C8',
+    borderRadius: 6,
+    padding: '9px 12px',
+    fontSize: 14,
+    color: '#171411',
+    width: '100%',
+    boxSizing: 'border-box',
+    fontFamily: 'inherit',
+};
+
 export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
     visible,
     creationId,
@@ -67,7 +109,7 @@ export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
     const [summaryNotes, setSummaryNotes] = useState('');
     const [clientFeedbackNotes, setClientFeedbackNotes] = useState('');
     const [requiresCadRevision, setRequiresCadRevision] = useState(false);
-    const [status, setStatus] = useState<'scheduled' | 'completed' | 'adjustments_required' | 'cancelled'>('scheduled');
+    const [status, setStatus] = useState<EditableSessionStatus>('scheduled');
     const [cancellationReason, setCancellationReason] = useState('');
 
     const [isSaving, setIsSaving] = useState(false);
@@ -75,49 +117,56 @@ export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
     const [isConcurrencyConflict, setIsConcurrencyConflict] = useState(false);
 
     useEffect(() => {
-        if (initialSession) {
-            setRoundType(initialSession.round_type);
-            setTitle(initialSession.title);
-            setScheduledDate(
-                initialSession.scheduled_at
-                    ? extractBogotaIsoDate(initialSession.scheduled_at) || getLocalIsoDate()
-                    : getLocalIsoDate(),
-            );
-            setConductedDate(
-                initialSession.conducted_at
-                    ? extractBogotaIsoDate(initialSession.conducted_at)
-                    : '',
-            );
-            setLocationNote(initialSession.location_note || 'Atelier Principal · Probador de Autor');
-            setGarmentStateNote(initialSession.garment_state_note || '');
-            setFootwearHeelCm(
-                initialSession.footwear_heel_cm !== null && initialSession.footwear_heel_cm !== undefined
-                    ? String(initialSession.footwear_heel_cm)
-                    : ''
-            );
-            setBalanceAssessment(initialSession.balance_assessment);
-            setSummaryNotes(initialSession.summary_notes || '');
-            setClientFeedbackNotes(initialSession.client_feedback_notes || '');
-            setRequiresCadRevision(Boolean(initialSession.requires_cad_revision));
-            setStatus((initialSession.status as any) || 'scheduled');
-            setCancellationReason(initialSession.cancellation_reason || '');
-        } else {
-            setRoundType('toile_first');
-            setTitle('1ª Prueba en Glasilla');
-            setScheduledDate(getLocalIsoDate());
-            setConductedDate('');
-            setLocationNote('Atelier Principal · Probador de Autor');
-            setGarmentStateNote('');
-            setFootwearHeelCm('');
-            setBalanceAssessment('pending');
-            setSummaryNotes('');
-            setClientFeedbackNotes('');
-            setRequiresCadRevision(false);
-            setStatus('scheduled');
-            setCancellationReason('');
-        }
-        setErrorMessage(null);
-        setIsConcurrencyConflict(false);
+        let active = true;
+        Promise.resolve().then(() => {
+            if (!active) return;
+            if (initialSession) {
+                setRoundType(initialSession.round_type);
+                setTitle(initialSession.title);
+                setScheduledDate(
+                    initialSession.scheduled_at
+                        ? extractBogotaIsoDate(initialSession.scheduled_at) || getLocalIsoDate()
+                        : getLocalIsoDate(),
+                );
+                setConductedDate(
+                    initialSession.conducted_at
+                        ? extractBogotaIsoDate(initialSession.conducted_at)
+                        : '',
+                );
+                setLocationNote(initialSession.location_note || 'Atelier Principal · Probador de Autor');
+                setGarmentStateNote(initialSession.garment_state_note || '');
+                setFootwearHeelCm(
+                    initialSession.footwear_heel_cm !== null && initialSession.footwear_heel_cm !== undefined
+                        ? String(initialSession.footwear_heel_cm)
+                        : ''
+                );
+                setBalanceAssessment(initialSession.balance_assessment);
+                setSummaryNotes(initialSession.summary_notes || '');
+                setClientFeedbackNotes(initialSession.client_feedback_notes || '');
+                setRequiresCadRevision(Boolean(initialSession.requires_cad_revision));
+                setStatus(toEditableSessionStatus(initialSession.status));
+                setCancellationReason(initialSession.cancellation_reason || '');
+            } else {
+                setRoundType('toile_first');
+                setTitle('1ª Prueba en Glasilla');
+                setScheduledDate(getLocalIsoDate());
+                setConductedDate('');
+                setLocationNote('Atelier Principal · Probador de Autor');
+                setGarmentStateNote('');
+                setFootwearHeelCm('');
+                setBalanceAssessment('pending');
+                setSummaryNotes('');
+                setClientFeedbackNotes('');
+                setRequiresCadRevision(false);
+                setStatus('scheduled');
+                setCancellationReason('');
+            }
+            setErrorMessage(null);
+            setIsConcurrencyConflict(false);
+        });
+        return () => {
+            active = false;
+        };
     }, [initialSession, visible]);
 
     const handleSubmit = async () => {
@@ -232,11 +281,13 @@ export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
                 <View style={styles.modalContainer}>
                     {/* Cabecera */}
                     <View style={styles.modalHeader}>
-                        <View>
+                        <View style={{ flex: 1, paddingRight: 10 }}>
                             <Text style={styles.modalTitle}>
                                 {isEditing ? `Editar Prueba · v${initialSession?.row_version}` : 'Programar Nueva Prueba de Calce'}
                             </Text>
-                            <Text style={styles.subtitleEditorial}>Atelier de Alta Costura By Katherine Carroll</Text>
+                            <Text style={[styles.subtitleEditorial, { color: '#C9BEB0' }]}>
+                                Atelier de Alta Costura By Katherine Carroll
+                            </Text>
                         </View>
                         <TouchableOpacity style={styles.modalCloseBtn} onPress={onClose}>
                             <Text style={styles.modalCloseText}>✕</Text>
@@ -307,34 +358,143 @@ export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
                             />
                         </View>
 
-                        {/* Fechas de cita y realización */}
-                        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-                            <View style={[styles.formGroup, { flex: 1, minWidth: 140 }]}>
-                                <Text style={styles.formLabel}>Fecha Cita (YYYY-MM-DD)</Text>
-                                <TextInput
-                                    style={styles.textInput}
-                                    value={scheduledDate}
-                                    onChangeText={setScheduledDate}
-                                    placeholder="2026-11-15"
-                                    placeholderTextColor="#968A7E"
-                                />
+                        {/* Fechas de cita y realización con calendario y chips rápidos */}
+                        <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+                            <View style={[styles.formGroup, { flex: 1, minWidth: 210 }]}>
+                                <Text style={styles.formLabel}>Fecha Cita (Calendario / 1 clic)</Text>
+                                <View style={[styles.chipGroup, { marginBottom: 6 }]}>
+                                    {[
+                                        { label: 'Hoy', delta: 0 },
+                                        { label: 'Mañana', delta: 1 },
+                                        { label: '+3d', delta: 3 },
+                                        { label: '+7d', delta: 7 },
+                                        { label: '+15d', delta: 15 },
+                                    ].map((opt) => {
+                                        const val = shiftIsoDate(getLocalIsoDate(), opt.delta);
+                                        const active = scheduledDate === val;
+                                        return (
+                                            <TouchableOpacity
+                                                key={opt.label}
+                                                style={[styles.chipItem, active && styles.chipItemActive]}
+                                                onPress={() => setScheduledDate(val)}
+                                                activeOpacity={0.8}
+                                            >
+                                                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                                                    {opt.label}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </View>
+                                {Platform.OS === 'web' ? (
+                                    React.createElement('input', {
+                                        type: 'date',
+                                        value: scheduledDate,
+                                        onChange: (e: { target: { value: string } }) =>
+                                            setScheduledDate(e.target.value),
+                                        style: WEB_DATE_INPUT_STYLE,
+                                    })
+                                ) : (
+                                    <TextInput
+                                        style={styles.textInput}
+                                        value={scheduledDate}
+                                        onChangeText={setScheduledDate}
+                                        placeholder="YYYY-MM-DD"
+                                        placeholderTextColor="#968A7E"
+                                    />
+                                )}
                             </View>
-                            <View style={[styles.formGroup, { flex: 1, minWidth: 140 }]}>
-                                <Text style={styles.formLabel}>Realizada en Fecha</Text>
-                                <TextInput
-                                    style={styles.textInput}
-                                    value={conductedDate}
-                                    onChangeText={setConductedDate}
-                                    placeholder="Opcional si es a futuro"
-                                    placeholderTextColor="#968A7E"
-                                />
+
+                            <View style={[styles.formGroup, { flex: 1, minWidth: 210 }]}>
+                                <Text style={styles.formLabel}>Realizada en Fecha (Opcional)</Text>
+                                <View style={[styles.chipGroup, { marginBottom: 6 }]}>
+                                    <TouchableOpacity
+                                        style={[
+                                            styles.chipItem,
+                                            conductedDate === getLocalIsoDate() && styles.chipItemActive,
+                                        ]}
+                                        onPress={() => setConductedDate(getLocalIsoDate())}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.chipText,
+                                                conductedDate === getLocalIsoDate() && styles.chipTextActive,
+                                            ]}
+                                        >
+                                            Hoy
+                                        </Text>
+                                    </TouchableOpacity>
+                                    {scheduledDate ? (
+                                        <TouchableOpacity
+                                            style={[
+                                                styles.chipItem,
+                                                conductedDate === scheduledDate && styles.chipItemActive,
+                                            ]}
+                                            onPress={() => setConductedDate(scheduledDate)}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text
+                                                style={[
+                                                    styles.chipText,
+                                                    conductedDate === scheduledDate && styles.chipTextActive,
+                                                ]}
+                                            >
+                                                Igual a Cita
+                                            </Text>
+                                        </TouchableOpacity>
+                                    ) : null}
+                                    {conductedDate ? (
+                                        <TouchableOpacity
+                                            style={styles.chipItem}
+                                            onPress={() => setConductedDate('')}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={styles.chipText}>Limpiar</Text>
+                                        </TouchableOpacity>
+                                    ) : null}
+                                </View>
+                                {Platform.OS === 'web' ? (
+                                    React.createElement('input', {
+                                        type: 'date',
+                                        value: conductedDate,
+                                        onChange: (e: { target: { value: string } }) =>
+                                            setConductedDate(e.target.value),
+                                        style: WEB_DATE_INPUT_STYLE,
+                                    })
+                                ) : (
+                                    <TextInput
+                                        style={styles.textInput}
+                                        value={conductedDate}
+                                        onChangeText={setConductedDate}
+                                        placeholder="Opcional si es a futuro"
+                                        placeholderTextColor="#968A7E"
+                                    />
+                                )}
                             </View>
                         </View>
 
-                        {/* Altura de tacón y Ubicación */}
-                        <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-                            <View style={[styles.formGroup, { flex: 1, minWidth: 140 }]}>
-                                <Text style={styles.formLabel}>Tacón Calzado (cm)</Text>
+                        {/* Altura de tacón y Ubicación con accesos rápidos */}
+                        <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+                            <View style={[styles.formGroup, { flex: 1, minWidth: 190 }]}>
+                                <Text style={styles.formLabel}>Tacón Calzado (cm · 1 clic)</Text>
+                                <View style={[styles.chipGroup, { marginBottom: 6 }]}>
+                                    {QUICK_HEEL_HEIGHTS.map((hVal) => {
+                                        const active = footwearHeelCm.trim() === hVal;
+                                        return (
+                                            <TouchableOpacity
+                                                key={hVal}
+                                                style={[styles.chipItem, active && styles.chipItemActive]}
+                                                onPress={() => setFootwearHeelCm(hVal)}
+                                                activeOpacity={0.8}
+                                            >
+                                                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                                                    {hVal === '0' ? 'Plano (0)' : `${hVal} cm`}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </View>
                                 <TextInput
                                     style={styles.textInput}
                                     value={footwearHeelCm}
@@ -345,13 +505,30 @@ export const FittingSessionModal: React.FC<FittingSessionModalProps> = ({
                                 />
                                 <Text style={styles.formHelpText}>Referencia para bastilla y ruedo.</Text>
                             </View>
-                            <View style={[styles.formGroup, { flex: 1, minWidth: 140 }]}>
+                            <View style={[styles.formGroup, { flex: 1.2, minWidth: 210 }]}>
                                 <Text style={styles.formLabel}>Ubicación / Probador</Text>
+                                <View style={[styles.chipGroup, { marginBottom: 6 }]}>
+                                    {QUICK_LOCATIONS.map((loc) => {
+                                        const active = locationNote.trim() === loc;
+                                        return (
+                                            <TouchableOpacity
+                                                key={loc}
+                                                style={[styles.chipItem, active && styles.chipItemActive]}
+                                                onPress={() => setLocationNote(loc)}
+                                                activeOpacity={0.8}
+                                            >
+                                                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                                                    {loc}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </View>
                                 <TextInput
                                     style={styles.textInput}
                                     value={locationNote}
                                     onChangeText={setLocationNote}
-                                    placeholder="Atelier Central · Probador 1"
+                                    placeholder="Atelier Principal · Probador de Autor"
                                     placeholderTextColor="#968A7E"
                                 />
                             </View>

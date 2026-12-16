@@ -346,11 +346,17 @@ export interface FittingQueueItem {
     creationStatus: string;
     clientId: string;
     clientName: string;
+    clientEmail?: string | null;
+    clientPhone?: string | null;
+    garmentType?: string | null;
+    targetDate?: string | null;
     projectId?: string | null;
     latestSessionId?: string | null;
     latestSessionNumber?: number | null;
     latestRoundType?: FittingRoundType | null;
     latestSessionStatus?: FittingSessionStatus | null;
+    latestSession?: FittingSession | null;
+    totalSessionsCount?: number;
     scheduledAt?: string | null;
     openAdjustmentsCount: number;
     criticalAdjustmentsCount: number;

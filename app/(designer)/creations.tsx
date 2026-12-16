@@ -6,13 +6,34 @@
 import React from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { CreationsModule } from '../../src/components/creations/CreationsModule';
+import type { CreationDetailTab } from '../../src/components/creations/creationsModel';
+
+const VALID_CREATION_TABS: CreationDetailTab[] = [
+    'resumen',
+    'concepto',
+    'medidas',
+    'patronaje',
+    'fitting',
+    'materiales',
+    'cotizaciones',
+    'confeccion',
+    'finanzas',
+    'bitacora',
+];
 
 export default function DesignerCreationsScreen() {
     const params = useLocalSearchParams<{
         creation_id?: string;
+        tab?: string;
         returnTo?: string;
         returnLabel?: string;
     }>();
+
+    const safeInitialTab =
+        typeof params.tab === 'string' &&
+        (VALID_CREATION_TABS as readonly string[]).includes(params.tab)
+            ? (params.tab as CreationDetailTab)
+            : null;
 
     const safeReturnTo =
         typeof params.returnTo === 'string' &&
@@ -31,9 +52,10 @@ export default function DesignerCreationsScreen() {
             onBack={() => router.replace('/(designer)')}
             titleBack="← Volver al Atelier Diseñadora"
             initialCreationId={params.creation_id}
+            initialTab={safeInitialTab}
             returnOriginLabel={safeReturnLabel}
             onReturnToOrigin={
-                safeReturnTo ? () => router.replace(safeReturnTo as any) : undefined
+                safeReturnTo ? () => router.replace(safeReturnTo as never) : undefined
             }
             onOpenClient={(clientId: string) => {
                 router.push({

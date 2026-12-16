@@ -39,6 +39,23 @@ import { fittingStyles as styles } from './fittingStyles';
 
 export type AdjustmentModalMode = 'create' | 'resolve';
 
+const QUICK_DELTA_MM = ['-15', '-10', '-5', '5', '10', '15', '20'];
+
+const QUICK_FITTING_FINDINGS = [
+    'Recoger escote para evitar bocado',
+    'Entallar costado en cintura',
+    'Ajustar caída de hombro',
+    'Subir ruedo y nivelar bajo',
+    'Afinar pinza de busto',
+    'Ajustar copa de manga',
+];
+
+const QUICK_WORKSHOP_NOTES = [
+    'Hilvanar antes de costura definitiva',
+    'Verificar sobre maniquí Stockman',
+    'Confirmar con calzado y tacón definitivo',
+];
+
 export interface FittingAdjustmentModalProps {
     visible: boolean;
     session: FittingSession;
@@ -80,34 +97,41 @@ export const FittingAdjustmentModal: React.FC<FittingAdjustmentModalProps> = ({
     const [isConcurrencyConflict, setIsConcurrencyConflict] = useState(false);
 
     useEffect(() => {
-        if (isResolving && initialAdjustment) {
-            setZoneCode(initialAdjustment.zone_code);
-            setAdjustmentKind(initialAdjustment.adjustment_kind);
-            setSeverity(initialAdjustment.severity);
-            setDescription(initialAdjustment.description);
-            setDeltaMm(
-                initialAdjustment.delta_mm !== null && initialAdjustment.delta_mm !== undefined
-                    ? String(initialAdjustment.delta_mm)
-                    : ''
-            );
-            setWorkshopNotes(initialAdjustment.workshop_notes || '');
-            setRequiresCadUpdate(Boolean(initialAdjustment.requires_cad_update));
-            setTargetStatus(initialTargetStatus || 'applied');
-            setReason('');
-        } else {
-            setZoneCode('escote');
-            setAdjustmentKind('silhouette_pin');
-            setSeverity('normal');
-            setDescription('');
-            setDeltaMm('');
-            setWorkshopNotes('');
-            setRequiresCadUpdate(false);
-            setTargetStatus('applied');
-            setReason('');
-        }
-        setErrorMessage(null);
-        setIsConcurrencyConflict(false);
-    }, [initialAdjustment, mode, initialTargetStatus, visible]);
+        let active = true;
+        Promise.resolve().then(() => {
+            if (!active) return;
+            if (isResolving && initialAdjustment) {
+                setZoneCode(initialAdjustment.zone_code);
+                setAdjustmentKind(initialAdjustment.adjustment_kind);
+                setSeverity(initialAdjustment.severity);
+                setDescription(initialAdjustment.description);
+                setDeltaMm(
+                    initialAdjustment.delta_mm !== null && initialAdjustment.delta_mm !== undefined
+                        ? String(initialAdjustment.delta_mm)
+                        : ''
+                );
+                setWorkshopNotes(initialAdjustment.workshop_notes || '');
+                setRequiresCadUpdate(Boolean(initialAdjustment.requires_cad_update));
+                setTargetStatus(initialTargetStatus || 'applied');
+                setReason('');
+            } else {
+                setZoneCode('escote');
+                setAdjustmentKind('silhouette_pin');
+                setSeverity('normal');
+                setDescription('');
+                setDeltaMm('');
+                setWorkshopNotes('');
+                setRequiresCadUpdate(false);
+                setTargetStatus('applied');
+                setReason('');
+            }
+            setErrorMessage(null);
+            setIsConcurrencyConflict(false);
+        });
+        return () => {
+            active = false;
+        };
+    }, [isResolving, initialAdjustment, mode, initialTargetStatus, visible]);
 
     const isCritical = (initialAdjustment?.severity || severity) === 'critical';
 
@@ -213,13 +237,13 @@ export const FittingAdjustmentModal: React.FC<FittingAdjustmentModalProps> = ({
                 <View style={styles.modalContainer}>
                     {/* Header */}
                     <View style={styles.modalHeader}>
-                        <View>
+                        <View style={{ flex: 1, paddingRight: 10 }}>
                             <Text style={styles.modalTitle}>
                                 {isResolving
                                     ? `Resolver Ajuste · v${initialAdjustment?.row_version}`
                                     : `Anotar Ajuste en Prueba ${session.session_number}`}
                             </Text>
-                            <Text style={styles.subtitleEditorial}>
+                            <Text style={[styles.subtitleEditorial, { color: '#C9BEB0' }]}>
                                 {isResolving ? 'Trazabilidad y dictamen de taller' : 'Checklist auditable de corrección física'}
                             </Text>
                         </View>
@@ -414,9 +438,26 @@ export const FittingAdjustmentModal: React.FC<FittingAdjustmentModalProps> = ({
                                     </Text>
                                 </View>
 
-                                {/* Descripción y delta */}
+                                {/* Descripción y delta con sugerencias rápidas */}
                                 <View style={styles.formGroup}>
-                                    <Text style={styles.formLabel}>Descripción de la Corrección *</Text>
+                                    <Text style={styles.formLabel}>Descripción de la Corrección * (Sugerencias en 1 clic)</Text>
+                                    <View style={[styles.chipGroup, { marginBottom: 8 }]}>
+                                        {QUICK_FITTING_FINDINGS.map((finding) => {
+                                            const active = description.trim() === finding;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={finding}
+                                                    style={[styles.chipItem, active && styles.chipItemActive]}
+                                                    onPress={() => setDescription(finding)}
+                                                    activeOpacity={0.8}
+                                                >
+                                                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                                                        {finding}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
                                     <TextInput
                                         style={styles.textInput}
                                         value={description}
@@ -426,22 +467,55 @@ export const FittingAdjustmentModal: React.FC<FittingAdjustmentModalProps> = ({
                                     />
                                 </View>
 
-                                <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-                                    <View style={[styles.formGroup, { flex: 1, minWidth: 140 }]}>
-                                        <Text style={styles.formLabel}>Variación (Delta en mm)</Text>
-                                        <TextInput
-                                            style={styles.textInput}
-                                            value={deltaMm}
-                                            onChangeText={setDeltaMm}
-                                            placeholder="Ej: 15 (o -10)"
-                                            placeholderTextColor="#968A7E"
-                                            keyboardType="numeric"
-                                        />
+                                <View style={styles.formGroup}>
+                                    <Text style={styles.formLabel}>Variación (Delta en mm · 1 clic)</Text>
+                                    <View style={[styles.chipGroup, { marginBottom: 8 }]}>
+                                        {QUICK_DELTA_MM.map((dVal) => {
+                                            const active = deltaMm.trim() === dVal;
+                                            const label = Number(dVal) > 0 ? `+${dVal} mm` : `${dVal} mm`;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={dVal}
+                                                    style={[styles.chipItem, active && styles.chipItemActive]}
+                                                    onPress={() => setDeltaMm(dVal)}
+                                                    activeOpacity={0.8}
+                                                >
+                                                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                                                        {label}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
                                     </View>
+                                    <TextInput
+                                        style={styles.textInput}
+                                        value={deltaMm}
+                                        onChangeText={setDeltaMm}
+                                        placeholder="Ej: 15 (o -10)"
+                                        placeholderTextColor="#968A7E"
+                                        keyboardType="numeric"
+                                    />
                                 </View>
 
                                 <View style={styles.formGroup}>
                                     <Text style={styles.formLabel}>Notas para el Taller de Costura</Text>
+                                    <View style={[styles.chipGroup, { marginBottom: 8 }]}>
+                                        {QUICK_WORKSHOP_NOTES.map((noteOpt) => {
+                                            const active = workshopNotes.trim() === noteOpt;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={noteOpt}
+                                                    style={[styles.chipItem, active && styles.chipItemActive]}
+                                                    onPress={() => setWorkshopNotes(noteOpt)}
+                                                    activeOpacity={0.8}
+                                                >
+                                                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                                                        {noteOpt}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
                                     <TextInput
                                         style={[styles.textInput, styles.textArea]}
                                         value={workshopNotes}

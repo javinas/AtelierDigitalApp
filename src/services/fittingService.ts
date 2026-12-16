@@ -294,7 +294,7 @@ export async function fetchDesignerFittingQueue(
         // Consultar creaciones activas / en proceso de fitting o producción
         let creationsQuery = supabase
             .from('creations')
-            .select('id, name, status, client_id, client:clients(id, full_name, fantasy_name)')
+            .select('id, name, status, garment_type, target_date, client_id, client:clients(id, full_name, email, phone)')
             .not('status', 'in', '("draft","cancelled")')
             .order('updated_at', { ascending: false });
 
@@ -352,8 +352,15 @@ export async function fetchDesignerFittingQueue(
 
         for (const cr of creations) {
             const rawClient = Array.isArray(cr.client) ? cr.client[0] : cr.client;
-            const clientInfo = rawClient as unknown as { id?: string; full_name?: string; fantasy_name?: string } | null;
-            const clientName = clientInfo?.fantasy_name || clientInfo?.full_name || 'Clienta de Atelier';
+            const clientInfo = rawClient as unknown as {
+                id?: string;
+                full_name?: string;
+                email?: string | null;
+                phone?: string | null;
+            } | null;
+            const clientName = clientInfo?.full_name || 'Clienta de Atelier';
+            const clientEmail = clientInfo?.email || null;
+            const clientPhone = clientInfo?.phone || null;
 
             const crSessions = allSessions.filter((s) => s.creation_id === cr.id);
             const latestSession = crSessions[0] || null;
@@ -407,10 +414,16 @@ export async function fetchDesignerFittingQueue(
                 creationStatus: cr.status,
                 clientId: cr.client_id,
                 clientName,
+                clientEmail,
+                clientPhone,
+                garmentType: (cr.garment_type as string | null) ?? null,
+                targetDate: (cr.target_date as string | null) ?? null,
                 latestSessionId: latestSession?.id || null,
                 latestSessionNumber: latestSession?.session_number || null,
                 latestRoundType: latestSession?.round_type || null,
                 latestSessionStatus: latestSession?.status || null,
+                latestSession,
+                totalSessionsCount: crSessions.length,
                 scheduledAt: latestSession?.scheduled_at || null,
                 openAdjustmentsCount,
                 criticalAdjustmentsCount,

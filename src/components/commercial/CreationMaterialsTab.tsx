@@ -94,6 +94,7 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
     } | null>(null);
 
     const qtySaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const proposalsRef = useRef<DesignProposal[]>([]);
 
     const clearPendingQtyTimer = () => {
         if (qtySaveTimerRef.current) {
@@ -108,6 +109,7 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
     ) => {
         const data = proposalsRes.data;
         setManualTrmUsdCop(trmRes.data);
+        proposalsRef.current = data;
         setProposals(data);
         setQtyDrafts({});
 
@@ -170,11 +172,10 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
             } else {
                 saved = data;
                 setActiveProposal(data);
-                setProposals((prev) => {
-                    const nextList = prev.map((p) => (p.id === data.id ? data : p));
-                    onProposalChange?.(resolvePreferredProposal(nextList));
-                    return nextList;
-                });
+                const nextList = proposalsRef.current.map((p) => (p.id === data.id ? data : p));
+                proposalsRef.current = nextList;
+                setProposals(nextList);
+                onProposalChange?.(resolvePreferredProposal(nextList));
             }
         } else {
             const { data, error } = await createProposal({
@@ -193,6 +194,7 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
             } else {
                 saved = data;
                 setActiveProposal(data);
+                proposalsRef.current = [data];
                 setProposals([data]);
                 onProposalChange?.(data);
             }
@@ -359,11 +361,10 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
         setLaborDirty(false);
         setConfirmDeleteProposalId(null);
         setCurrency(data.currency || currency);
-        setProposals((prev) => {
-            const nextList = [data, ...prev];
-            onProposalChange?.(resolvePreferredProposal(nextList));
-            return nextList;
-        });
+        const nextList = [data, ...proposalsRef.current];
+        proposalsRef.current = nextList;
+        setProposals(nextList);
+        onProposalChange?.(resolvePreferredProposal(nextList));
 
         await recordCommercialEvent({
             creation_id: creation.id,
@@ -393,7 +394,8 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
             return;
         }
 
-        const remaining = proposals.filter((p) => p.id !== targetId);
+        const remaining = proposalsRef.current.filter((p) => p.id !== targetId);
+        proposalsRef.current = remaining;
         setProposals(remaining);
         setConfirmDeleteProposalId(null);
         setLaborDirty(false);
@@ -509,13 +511,14 @@ export const CreationMaterialsTab: React.FC<CreationMaterialsTabProps> = ({
         const updatedList =
             refreshedRes.data.length > 0
                 ? refreshedRes.data
-                : proposals.map((p) =>
+                : proposalsRef.current.map((p) =>
                     p.id === data.id
                         ? data
                         : p.status === 'approved'
                             ? { ...p, status: 'superseded' as const }
                             : p
                 );
+        proposalsRef.current = updatedList;
         setProposals(updatedList);
         const approvedTarget = updatedList.find((p) => p.id === data.id) || data;
         setActiveProposal(approvedTarget);

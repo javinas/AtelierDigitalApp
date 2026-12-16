@@ -44,7 +44,6 @@ import {
 } from '../../services/fittingService';
 import { validateFittingPortalPublication } from '../../utils/portalFittingsAndAgenda';
 import {
-    FITTING_APPROVAL_SCOPE_LABELS,
     FITTING_ROUND_LABELS,
     formatFittingDate,
     getFittingSessionStatusColors,
@@ -186,7 +185,15 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
     }, [creation]);
 
     useEffect(() => {
-        loadFittingData();
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled) {
+                void loadFittingData();
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
     }, [loadFittingData]);
 
     // --------------------------------------------------------------------------
@@ -607,42 +614,124 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
     return (
         <View style={localStyles.fullContainer}>
             {/* ------------------------------------------------------------------ */}
-            {/* 1. BARRA SUPERIOR DE ACCIONES EDITORIALES                          */}
+            {/* 1. CABECERA EDITORIAL OBSIDIAN & BARRA DE 4 HITOS DEL CEREMONIAL   */}
             {/* ------------------------------------------------------------------ */}
             <View style={localStyles.tabTopBar}>
-                <View style={{ flex: 1, minWidth: 240 }}>
-                    <Text style={localStyles.eyebrowGold}>MÓDULO 06 · EXPEDIENTE SARTORIAL DE PRUEBAS</Text>
-                    <Text style={localStyles.tabTitle}>Fitting, Ajustes Anatómicos & Entrega</Text>
-                    <Text style={localStyles.tabSubtitle}>
-                        Control físico sobre clienta, aplomo de alta costura y cierre ceremonial inmutable
-                    </Text>
-                </View>
+                <View
+                    style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                        width: '100%',
+                    }}
+                >
+                    <View style={{ flex: 1, minWidth: 240 }}>
+                        <Text style={[localStyles.eyebrowGold, { color: '#C5A880', marginBottom: 4 }]}>
+                            ✦ MÓDULO 06 · EXPEDIENTE SARTORIAL DE PRUEBAS
+                        </Text>
+                        <Text style={localStyles.tabTitle}>
+                            Fitting, Ajustes Anatómicos & Entrega
+                        </Text>
+                        <Text style={localStyles.tabSubtitle}>
+                            Control físico sobre clienta, aplomo de alta costura y cierre ceremonial inmutable
+                        </Text>
+                    </View>
 
-                <View style={localStyles.topBarActions}>
-                    <TouchableOpacity
-                        style={localStyles.actionBtnPrimary}
-                        onPress={handleOpenNewSession}
-                        activeOpacity={0.85}
-                    >
-                        <Text style={localStyles.actionBtnPrimaryText}>+ Programar Prueba</Text>
-                    </TouchableOpacity>
-
-                    {/* Botón de Ceremonial de Entrega (Habilitado solo si calce final aprobado y 0 ajustes) */}
-                    {sessionReadyForDelivery && !isDelivered && (
+                    <View style={localStyles.topBarActions}>
                         <TouchableOpacity
-                            style={[
-                                localStyles.actionBtnGold,
-                                !canDeliver && localStyles.actionBtnDisabled,
-                            ]}
-                            onPress={() => handleOpenDelivery(sessionReadyForDelivery)}
-                            disabled={!canDeliver}
+                            style={localStyles.actionBtnPrimary}
+                            onPress={handleOpenNewSession}
                             activeOpacity={0.85}
                         >
-                            <Text style={localStyles.actionBtnGoldText}>
-                                {canDeliver ? '👑 Ceremonial de Entrega' : '👑 Entrega Bloqueada (Ajustes Abiertos)'}
-                            </Text>
+                            <Text style={localStyles.actionBtnPrimaryText}>+ Programar Prueba</Text>
                         </TouchableOpacity>
-                    )}
+
+                        {sessionReadyForDelivery && !isDelivered && (
+                            <TouchableOpacity
+                                style={[
+                                    localStyles.actionBtnGold,
+                                    !canDeliver && localStyles.actionBtnDisabled,
+                                ]}
+                                onPress={() => handleOpenDelivery(sessionReadyForDelivery)}
+                                disabled={!canDeliver}
+                                activeOpacity={0.85}
+                            >
+                                <Text style={localStyles.actionBtnGoldText}>
+                                    {canDeliver
+                                        ? '👑 Ceremonial de Entrega'
+                                        : '👑 Entrega Bloqueada (Ajustes Abiertos)'}
+                                </Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
+                </View>
+
+                {/* Barra visual de 4 hitos del ceremonial */}
+                <View style={localStyles.ceremonialStepper}>
+                    {[
+                        {
+                            step: 1,
+                            label: `Sesiones (${sessions.length})`,
+                            done: sessions.length > 0,
+                        },
+                        {
+                            step: 2,
+                            label:
+                                totalOpenAdjustmentsCount > 0
+                                    ? `Ajustes (${totalOpenAdjustmentsCount} abiertos)`
+                                    : 'Ajustes al día (0)',
+                            done: sessions.length > 0 && totalOpenAdjustmentsCount === 0,
+                        },
+                        {
+                            step: 3,
+                            label: sessionReadyForDelivery ? 'Calce Final Aprobado' : 'Dictamen Final',
+                            done: Boolean(sessionReadyForDelivery) || isDelivered,
+                        },
+                        {
+                            step: 4,
+                            label: isDelivered ? 'Entrega Sellada' : 'Ceremonial de Entrega',
+                            done: isDelivered,
+                        },
+                    ].map((milestone, idx) => (
+                        <View key={milestone.step} style={localStyles.ceremonialStep}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%' }}>
+                                <View
+                                    style={[
+                                        localStyles.ceremonialDot,
+                                        milestone.done && localStyles.ceremonialDotDone,
+                                    ]}
+                                >
+                                    <Text
+                                        style={{
+                                            fontSize: 10,
+                                            fontWeight: '800',
+                                            color: milestone.done ? '#171411' : '#C9BEB0',
+                                        }}
+                                    >
+                                        {milestone.done ? '✓' : milestone.step}
+                                    </Text>
+                                </View>
+                                {idx < 3 ? (
+                                    <View
+                                        style={[
+                                            localStyles.ceremonialLine,
+                                            milestone.done && { backgroundColor: '#C5A880' },
+                                        ]}
+                                    />
+                                ) : null}
+                            </View>
+                            <Text
+                                style={[
+                                    localStyles.ceremonialLabel,
+                                    milestone.done && { color: '#F8F2E9', fontWeight: '700' },
+                                ]}
+                            >
+                                {milestone.label}
+                            </Text>
+                        </View>
+                    ))}
                 </View>
             </View>
 
@@ -1175,27 +1264,24 @@ const localStyles = StyleSheet.create({
         marginBottom: 20,
     },
     tabTopBar: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'flex-start',
-        flexWrap: 'wrap',
-        gap: 12,
-        backgroundColor: colors.surface,
-        borderRadius: 8,
+        gap: 14,
+        backgroundColor: '#171411',
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: colors.sand,
-        padding: 16,
+        borderColor: 'rgba(167, 131, 80, 0.45)',
+        padding: 18,
         marginBottom: 16,
     },
     tabTitle: {
-        fontSize: 18,
+        fontFamily: 'serif',
+        fontSize: 20,
         fontWeight: '700',
-        color: colors.atelierBlack,
+        color: '#F8F2E9',
         marginVertical: 2,
     },
     tabSubtitle: {
         fontSize: 12,
-        color: colors.textSecondary,
+        color: '#C9BEB0',
         lineHeight: 17,
     },
     topBarActions: {
@@ -1204,34 +1290,70 @@ const localStyles = StyleSheet.create({
         gap: 8,
     },
     actionBtnPrimary: {
-        backgroundColor: colors.atelierBlack,
+        backgroundColor: '#C5A880',
         paddingHorizontal: 14,
         paddingVertical: 9,
-        borderRadius: 6,
+        borderRadius: 8,
         minHeight: 38,
         justifyContent: 'center',
         alignItems: 'center',
     },
     actionBtnPrimaryText: {
-        color: colors.ivoryWarm,
+        color: '#171411',
         fontSize: 12,
         fontWeight: '700',
         letterSpacing: 0.3,
     },
     actionBtnGold: {
-        backgroundColor: '#8A6A4A',
+        backgroundColor: '#F8F2E9',
         paddingHorizontal: 14,
         paddingVertical: 9,
-        borderRadius: 6,
+        borderRadius: 8,
         minHeight: 38,
         justifyContent: 'center',
         alignItems: 'center',
     },
     actionBtnGoldText: {
-        color: '#FFFFFF',
+        color: '#171411',
         fontSize: 12,
         fontWeight: '700',
         letterSpacing: 0.3,
+    },
+    ceremonialStepper: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: 'rgba(255, 255, 255, 0.12)',
+    },
+    ceremonialStep: {
+        flex: 1,
+        minWidth: 120,
+    },
+    ceremonialDot: {
+        width: 22,
+        height: 22,
+        borderRadius: 11,
+        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+        borderWidth: 1,
+        borderColor: 'rgba(197, 168, 128, 0.45)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    ceremonialDotDone: {
+        backgroundColor: '#C5A880',
+        borderColor: '#C5A880',
+    },
+    ceremonialLine: {
+        flex: 1,
+        height: 2,
+        backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    },
+    ceremonialLabel: {
+        fontSize: 11,
+        color: '#A59A8E',
+        marginTop: 5,
     },
     actionBtnDisabled: {
         opacity: 0.5,
