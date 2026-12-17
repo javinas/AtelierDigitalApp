@@ -45,6 +45,8 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === 'agenda' ||
             currentGroup === 'journal-studio' ||
             currentGroup === 'analytics' ||
+            currentGroup === 'executive-dashboard' ||
+            currentGroup === 'personal-finance' ||
             pathname === '/creations' ||
             pathname === '/clients' ||
             pathname === '/patterns' ||
@@ -56,6 +58,8 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             pathname === '/agenda' ||
             pathname === '/journal-studio' ||
             pathname === '/analytics' ||
+            pathname === '/executive-dashboard' ||
+            pathname === '/personal-finance' ||
             isDesignerClientPortal;
         const isClientPortalExperience =
             currentGroup === 'mi-portal' ||
@@ -79,7 +83,9 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === 'finances-admin' ||
             pathname === '/finances-admin' ||
             currentGroup === 'analytics-admin' ||
-            pathname === '/analytics-admin';
+            pathname === '/analytics-admin' ||
+            currentGroup === 'executive-dashboard-admin' ||
+            pathname === '/executive-dashboard-admin';
         const isSettingsLeaf =
             currentGroup === 'settings' ||
             currentScreen === 'settings' ||

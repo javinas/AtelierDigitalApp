@@ -31,6 +31,9 @@ const CARD_FINANCES = require('../../assets/editorial/legal_editorial_archive.jp
 const CARD_AGENDA = require('../../assets/creation/atelier_clients_satisfaction.jpg');
 const CARD_PORTAL = require('../../assets/editorial/legal_privacy_custody.jpg');
 const CARD_SECURITY = require('../../assets/cards/card_security.jpg');
+const CARD_M11_EXECUTIVE = require('../../assets/cards/card_m11_executive.jpg');
+const CARD_M13_ANALYTICS = require('../../assets/cards/card_m13_analytics.jpg');
+const CARD_M14_PERSONAL = require('../../assets/cards/card_m14_personal_finance.jpg');
 const RUNWAY7_POSTER = require('../../assets/journal/runway7/save-the-date-courtyard.jpg');
 
 interface AtelierPulseSnapshot {
@@ -142,6 +145,22 @@ export default function DesignerHomeScreen() {
             ({
                 display: 'grid',
                 gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
+                gap: 20,
+                alignItems: 'stretch',
+            } as any),
+    ];
+
+    const gridThreeStyle = [
+        styles.twoColGrid,
+        styles.threeColGridMargin,
+        Platform.OS === 'web' &&
+            ({
+                display: 'grid',
+                gridTemplateColumns: isDesktop
+                    ? 'repeat(3, minmax(0, 1fr))'
+                    : isTablet
+                    ? 'repeat(2, minmax(0, 1fr))'
+                    : '1fr',
                 gap: 20,
                 alignItems: 'stretch',
             } as any),
@@ -411,6 +430,15 @@ export default function DesignerHomeScreen() {
                                 accessibilityLabel="Administrar The Journal, eventos y prensa"
                             >
                                 <Text style={styles.journalHeaderBtnText}>✦ The Journal</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.analyticsHeaderBtn}
+                                onPress={() => router.push('/(designer)/executive-dashboard' as any)}
+                                activeOpacity={0.85}
+                                accessibilityLabel="Abrir Módulo 11 Tablero Ejecutivo e Integraciones"
+                            >
+                                <Text style={styles.analyticsHeaderBtnText}>✦ Ejecutivo M11</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity
@@ -887,59 +915,133 @@ export default function DesignerHomeScreen() {
                     </View>
                 </View>
 
-                {/* M13 · Analítica Web & Marketing */}
-                <View style={styles.analyticsFeatureCard}>
-                    <View style={styles.analyticsFeatureTextCol}>
-                        <Text style={styles.featureWideEyebrow}>
-                            M13 · ANALÍTICA WEB (WWW.BYKATHERINECARROLL.COM)
-                        </Text>
-                        <Text style={styles.featureWideTitle}>
-                            M13 – Analítica Web y Marketing
-                        </Text>
-                        <Text style={styles.featureWideDesc}>
-                            Consulta visitantes reales, sesiones, páginas más visitadas, evolución
-                            diaria, fuentes de tráfico, desplazamiento, clics comerciales y
-                            dispositivos de la landing pública, con exportación a CSV y privacidad
-                            Consent Mode v2.
-                        </Text>
+                {/* Inteligencia Transversal, Analítica Web & Espacio Privado (M11 · M13 · M14) */}
+                <View style={gridThreeStyle}>
+                    {/* M11 · Dashboard Ejecutivo e Integración */}
+                    <View style={styles.featureWideCard}>
+                        <View style={styles.featureWideImageWrap}>
+                            <Image
+                                source={CARD_M11_EXECUTIVE}
+                                style={styles.experienceImage}
+                                resizeMode="cover"
+                            />
+                            <View style={styles.experienceImageDimmer} />
+                            <View style={styles.experienceTag}>
+                                <Text style={styles.experienceTagText}>
+                                    M11 · CENTRO DE MANDO & INTEGRACIONES
+                                </Text>
+                            </View>
+                        </View>
+                        <View style={styles.featureWideBody}>
+                            <View style={styles.featureWideTextTop}>
+                                <Text style={styles.featureWideEyebrow}>
+                                    INTELIGENCIA TRANSVERSAL
+                                </Text>
+                                <Text style={styles.featureWideTitle}>
+                                    Dashboard Ejecutivo e Integración (M11)
+                                </Text>
+                                <Text style={styles.featureWideDesc}>
+                                    Embudo integral del Atelier, precisión de calce, carga del taller,
+                                    radar de alertas accionables y salud en vivo de GA4, SMTP Zimbra,
+                                    TRM, Copiloto IA, Portal M09 y Agenda.
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={styles.experienceButton}
+                                onPress={() => router.push('/(designer)/executive-dashboard' as any)}
+                                activeOpacity={0.88}
+                            >
+                                <Text style={styles.experienceButtonText}>
+                                    ABRIR M11 · TABLERO EJECUTIVO
+                                </Text>
+                                <Text style={styles.experienceButtonArrow}>→</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
-                    <TouchableOpacity
-                        style={styles.experienceButton}
-                        onPress={() => router.push('/(designer)/analytics' as any)}
-                        activeOpacity={0.88}
-                    >
-                        <Text style={styles.experienceButtonText}>
-                            ABRIR M13 · ANALÍTICA WEB
-                        </Text>
-                        <Text style={styles.experienceButtonArrow}>→</Text>
-                    </TouchableOpacity>
-                </View>
 
-                {/* M14 · Finanzas Personales de la Diseñadora */}
-                <View style={styles.analyticsFeatureCard}>
-                    <View style={styles.analyticsFeatureTextCol}>
-                        <Text style={styles.featureWideEyebrow}>
-                            M14 · ESPACIO PERSONAL PRIVADO (KATHERINE CARROLL)
-                        </Text>
-                        <Text style={styles.featureWideTitle}>
-                            M14 – Finanzas Personales
-                        </Text>
-                        <Text style={styles.featureWideDesc}>
-                            Control personal de ingresos, gastos, cuentas, presupuestos, calendario
-                            mensual, plantillas, repeticiones e informes propios, totalmente
-                            aislado de la operación comercial del Atelier.
-                        </Text>
+                    {/* M13 · Analítica Web y Marketing */}
+                    <View style={styles.featureWideCard}>
+                        <View style={styles.featureWideImageWrap}>
+                            <Image
+                                source={CARD_M13_ANALYTICS}
+                                style={styles.experienceImage}
+                                resizeMode="cover"
+                            />
+                            <View style={styles.experienceImageDimmer} />
+                            <View style={styles.experienceTag}>
+                                <Text style={styles.experienceTagText}>
+                                    M13 · GOOGLE ANALYTICS 4 · WEB PÚBLICA
+                                </Text>
+                            </View>
+                        </View>
+                        <View style={styles.featureWideBody}>
+                            <View style={styles.featureWideTextTop}>
+                                <Text style={styles.featureWideEyebrow}>
+                                    ANALÍTICA WEB & MARKETING
+                                </Text>
+                                <Text style={styles.featureWideTitle}>
+                                    Analítica Web y Marketing (M13)
+                                </Text>
+                                <Text style={styles.featureWideDesc}>
+                                    Consulta visitantes reales, sesiones, páginas más visitadas,
+                                    evolución diaria, fuentes de tráfico, desplazamiento, clics
+                                    comerciales y dispositivos con privacidad Consent Mode v2.
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={styles.experienceButton}
+                                onPress={() => router.push('/(designer)/analytics' as any)}
+                                activeOpacity={0.88}
+                            >
+                                <Text style={styles.experienceButtonText}>
+                                    ABRIR M13 · ANALÍTICA WEB
+                                </Text>
+                                <Text style={styles.experienceButtonArrow}>→</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
-                    <TouchableOpacity
-                        style={styles.experienceButton}
-                        onPress={() => router.push('/(designer)/personal-finance' as any)}
-                        activeOpacity={0.88}
-                    >
-                        <Text style={styles.experienceButtonText}>
-                            ABRIR M14 · FINANZAS PERSONALES
-                        </Text>
-                        <Text style={styles.experienceButtonArrow}>→</Text>
-                    </TouchableOpacity>
+
+                    {/* M14 · Finanzas Personales de la Diseñadora */}
+                    <View style={styles.featureWideCard}>
+                        <View style={styles.featureWideImageWrap}>
+                            <Image
+                                source={CARD_M14_PERSONAL}
+                                style={styles.experienceImage}
+                                resizeMode="cover"
+                            />
+                            <View style={styles.experienceImageDimmer} />
+                            <View style={styles.experienceTag}>
+                                <Text style={styles.experienceTagText}>
+                                    M14 · ESPACIO PRIVADO · KATHERINE
+                                </Text>
+                            </View>
+                        </View>
+                        <View style={styles.featureWideBody}>
+                            <View style={styles.featureWideTextTop}>
+                                <Text style={styles.featureWideEyebrow}>
+                                    FINANZAS PERSONALES AISLADAS
+                                </Text>
+                                <Text style={styles.featureWideTitle}>
+                                    Finanzas Personales (M14)
+                                </Text>
+                                <Text style={styles.featureWideDesc}>
+                                    Control personal de ingresos, gastos, cuentas, presupuestos,
+                                    calendario mensual, plantillas, repeticiones e informes propios,
+                                    totalmente aislado de la operación comercial.
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={styles.experienceButton}
+                                onPress={() => router.push('/(designer)/personal-finance' as any)}
+                                activeOpacity={0.88}
+                            >
+                                <Text style={styles.experienceButtonText}>
+                                    ABRIR M14 · FINANZAS PERSONALES
+                                </Text>
+                                <Text style={styles.experienceButtonArrow}>→</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
                 </View>
 
                 {/* ============================================================== */}
@@ -1702,24 +1804,8 @@ const styles = StyleSheet.create({
     journalStatChipDraftText: {
         color: colors.champagneGold,
     },
-    analyticsFeatureCard: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        padding: 22,
+    threeColGridMargin: {
         marginTop: 20,
-        marginBottom: 8,
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 16,
-    },
-    analyticsFeatureTextCol: {
-        flex: 1,
-        minWidth: 260,
-        gap: 6,
     },
     journalShowcaseTitle: {
         fontFamily: typography.serif,

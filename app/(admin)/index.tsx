@@ -48,6 +48,7 @@ const NAV_IMG_SETTINGS = require('../../assets/editorial/legal_atelier_workspace
 const NAV_IMG_SMTP = require('../../assets/editorial/legal_editorial_archive.jpg');
 const NAV_IMG_CLIENTS = require('../../assets/cards/card_clients.jpg');
 const NAV_IMG_FINANCES = require('../../assets/cards/card_creations.jpg');
+const NAV_IMG_M11 = require('../../assets/cards/card_m11_executive.jpg');
 const EDITORIAL_AVATARS = [
     require('../../assets/avatars/avatar_editorial_01.jpg'),
     require('../../assets/avatars/avatar_editorial_02.jpg'),
@@ -548,6 +549,15 @@ export default function AdminHomeScreen() {
                         </TouchableOpacity>
 
                         <TouchableOpacity
+                            onPress={() => router.push('/(admin)/executive-dashboard-admin' as any)}
+                            style={[styles.topActionPill, styles.topAnalyticsPill]}
+                            activeOpacity={0.82}
+                            accessibilityLabel="Abrir Módulo 11 Tablero Ejecutivo e Integraciones"
+                        >
+                            <Text style={styles.topAnalyticsPillText}>✦ Ejecutivo M11</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
                             onPress={() => router.push('/(admin)/analytics-admin' as any)}
                             style={[styles.topActionPill, styles.topAnalyticsPill]}
                             activeOpacity={0.82}
@@ -821,6 +831,30 @@ export default function AdminHomeScreen() {
                         <Text style={styles.visualNavTitle}>Finanzas del Atelier →</Text>
                         <Text style={styles.visualNavSub} numberOfLines={1}>
                             Anticipos 50 %, cartera y costos
+                        </Text>
+                    </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                    onPress={() => router.push('/(admin)/executive-dashboard-admin' as any)}
+                    style={styles.visualNavCard}
+                    activeOpacity={0.86}
+                >
+                    <View style={styles.visualNavThumbWrap}>
+                        <Image
+                            source={NAV_IMG_M11}
+                            style={styles.visualNavThumbImg}
+                            resizeMode="cover"
+                        />
+                        <View style={styles.visualNavThumbScrim} />
+                        <View style={styles.visualNavGoldTag}>
+                            <Text style={styles.visualNavGoldTagText}>M11 · EJECUTIVO</Text>
+                        </View>
+                    </View>
+                    <View style={styles.visualNavBody}>
+                        <Text style={styles.visualNavTitle}>Dashboard & Integraciones →</Text>
+                        <Text style={styles.visualNavSub} numberOfLines={1}>
+                            KPIs transversales y consola técnica
                         </Text>
                     </View>
                 </TouchableOpacity>
