@@ -423,6 +423,15 @@ export default function DesignerHomeScreen() {
                             </TouchableOpacity>
 
                             <TouchableOpacity
+                                style={styles.analyticsHeaderBtn}
+                                onPress={() => router.push('/(designer)/personal-finance' as any)}
+                                activeOpacity={0.85}
+                                accessibilityLabel="Abrir Módulo 14 de Finanzas Personales"
+                            >
+                                <Text style={styles.analyticsHeaderBtnText}>💼 Finanzas M14</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
                                 style={styles.settingsButton}
                                 onPress={() => router.push('/(designer)/settings')}
                                 activeOpacity={0.8}
@@ -901,6 +910,33 @@ export default function DesignerHomeScreen() {
                     >
                         <Text style={styles.experienceButtonText}>
                             ABRIR M13 · ANALÍTICA WEB
+                        </Text>
+                        <Text style={styles.experienceButtonArrow}>→</Text>
+                    </TouchableOpacity>
+                </View>
+
+                {/* M14 · Finanzas Personales de la Diseñadora */}
+                <View style={styles.analyticsFeatureCard}>
+                    <View style={styles.analyticsFeatureTextCol}>
+                        <Text style={styles.featureWideEyebrow}>
+                            M14 · ESPACIO PERSONAL PRIVADO (KATHERINE CARROLL)
+                        </Text>
+                        <Text style={styles.featureWideTitle}>
+                            M14 – Finanzas Personales
+                        </Text>
+                        <Text style={styles.featureWideDesc}>
+                            Control personal de ingresos, gastos, cuentas, presupuestos, calendario
+                            mensual, plantillas, repeticiones e informes propios, totalmente
+                            aislado de la operación comercial del Atelier.
+                        </Text>
+                    </View>
+                    <TouchableOpacity
+                        style={styles.experienceButton}
+                        onPress={() => router.push('/(designer)/personal-finance' as any)}
+                        activeOpacity={0.88}
+                    >
+                        <Text style={styles.experienceButtonText}>
+                            ABRIR M14 · FINANZAS PERSONALES
                         </Text>
                         <Text style={styles.experienceButtonArrow}>→</Text>
                     </TouchableOpacity>
