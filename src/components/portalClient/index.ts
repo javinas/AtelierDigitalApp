@@ -46,3 +46,6 @@ export type { CreationFabricSelectionSectionProps } from './CreationFabricSelect
 
 export { CreationInteractionPanel } from './CreationInteractionPanel';
 export type { CreationInteractionPanelProps } from './CreationInteractionPanel';
+
+export { PortalMaisonJournalSection } from './PortalMaisonJournalSection';
+export type { PortalMaisonJournalSectionProps } from './PortalMaisonJournalSection';

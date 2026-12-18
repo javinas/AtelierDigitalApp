@@ -1,14 +1,14 @@
 // ==============================================================================
-// ATELIER DIGITAL — COMPONENTE: NAVEGACIÓN MODULAR DEL PORTAL (M09 P1.3)
+// ATELIER DIGITAL — NAVEGACIÓN DEL SALÓN PRIVADO DE CLIENTA (M09 2.0)
 // Archivo: src/components/portalClient/PortalSectionNav.tsx
 // ==============================================================================
 
 import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { PortalResponsiveMetrics } from '../../types/portal';
 import { PortalSectionKey, PortalSectionNavItem } from '../../utils/portalCreationProgress';
+import { PortalSalonIcon, PortalSalonIconName } from './PortalSalonIcons';
 
 export interface PortalSectionNavProps {
     sections: PortalSectionNavItem[];
@@ -17,13 +17,32 @@ export interface PortalSectionNavProps {
     responsive: PortalResponsiveMetrics;
 }
 
+function resolveSectionIcon(key: PortalSectionKey): PortalSalonIconName {
+    switch (key) {
+        case 'creations':
+            return 'dress';
+        case 'fittings':
+            return 'fitting';
+        case 'appointments':
+            return 'calendar';
+        case 'quotations':
+            return 'quote';
+        case 'measurements':
+            return 'ruler';
+        case 'maison':
+            return 'spark';
+        case 'all':
+        default:
+            return 'crown';
+    }
+}
+
 export const PortalSectionNav: React.FC<PortalSectionNavProps> = ({
     sections,
     activeSection,
     onSelectSection,
     responsive,
 }) => {
-    // Si solo hay 0 o 1 módulo autorizado (ej. únicamente Creaciones), no recargar la vista
     if (sections.length <= 1) {
         return null;
     }
@@ -35,10 +54,16 @@ export const PortalSectionNav: React.FC<PortalSectionNavProps> = ({
                 key={item.key}
                 style={[styles.pill, isActive && styles.pillActive]}
                 onPress={() => onSelectSection(item.key)}
-                activeOpacity={0.8}
+                activeOpacity={0.82}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: isActive }}
             >
+                <PortalSalonIcon
+                    name={resolveSectionIcon(item.key)}
+                    size={14}
+                    color={isActive ? '#DFBD83' : '#8A6A4A'}
+                    fillAccent="transparent"
+                />
                 <Text style={[styles.pillText, isActive && styles.pillTextActive]}>
                     {item.label}
                 </Text>
@@ -79,9 +104,9 @@ export const PortalSectionNav: React.FC<PortalSectionNavProps> = ({
 const styles = StyleSheet.create({
     navContainer: {
         marginBottom: 20,
+        paddingBottom: 10,
         borderBottomWidth: 1,
-        borderBottomColor: colors.border,
-        paddingBottom: 12,
+        borderBottomColor: '#E6D9C8',
     },
     horizontalRow: {
         flexDirection: 'row',
@@ -93,50 +118,50 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         flexWrap: 'wrap',
         alignItems: 'center',
-        gap: 10,
+        gap: 8,
     },
     pill: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
         paddingHorizontal: 14,
-        paddingVertical: 8,
-        borderRadius: 4,
+        paddingVertical: 9,
+        borderRadius: 999,
         borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.surface,
+        borderColor: '#E0D2BE',
+        backgroundColor: '#F5EDE2',
     },
     pillActive: {
-        backgroundColor: colors.atelierBlack,
-        borderColor: colors.champagneGold,
+        backgroundColor: '#171411',
+        borderColor: '#A78350',
     },
     pillText: {
         fontSize: 12,
         fontWeight: '600',
-        color: colors.textSecondary,
+        color: '#6E5544',
         fontFamily: typography.sans,
-        letterSpacing: 0.4,
+        letterSpacing: 0.3,
     },
     pillTextActive: {
-        color: colors.ivoryWarm,
+        color: '#F8F2E9',
     },
     countChip: {
-        backgroundColor: colors.surfaceSubtle,
-        borderRadius: 10,
-        paddingHorizontal: 6,
-        paddingVertical: 1,
+        backgroundColor: '#EAE0D2',
+        borderRadius: 999,
+        paddingHorizontal: 7,
+        paddingVertical: 2,
         minWidth: 20,
         alignItems: 'center',
     },
     countChipActive: {
-        backgroundColor: colors.champagneGold,
+        backgroundColor: '#DFBD83',
     },
     countChipText: {
         fontSize: 10,
         fontWeight: '700',
-        color: colors.textSecondary,
+        color: '#6E5544',
     },
     countChipTextActive: {
-        color: colors.atelierBlack,
+        color: '#171411',
     },
 });

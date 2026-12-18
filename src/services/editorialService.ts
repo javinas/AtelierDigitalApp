@@ -41,7 +41,7 @@ export interface EditorialServiceOptions {
     dbClient?: any;
 }
 
-const EVENT_SELECT_COLUMNS = [
+const EVENT_SELECT_BASE_COLUMNS = [
     'id',
     'slug',
     'title_es',
@@ -79,7 +79,9 @@ const EVENT_SELECT_COLUMNS = [
     'updated_by',
 ].join(', ');
 
-const POST_SELECT_COLUMNS = [
+const EVENT_SELECT_COLUMNS = `${EVENT_SELECT_BASE_COLUMNS}, vip_portal_only`;
+
+const POST_SELECT_BASE_COLUMNS = [
     'id',
     'slug',
     'title_es',
@@ -111,6 +113,8 @@ const POST_SELECT_COLUMNS = [
     'updated_by',
 ].join(', ');
 
+const POST_SELECT_COLUMNS = `${POST_SELECT_BASE_COLUMNS}, vip_portal_only`;
+
 const SOURCE_SELECT_COLUMNS = [
     'id',
     'name',
@@ -124,6 +128,13 @@ const SOURCE_SELECT_COLUMNS = [
     'created_at',
     'updated_at',
 ].join(', ');
+
+function isMissingColumnError(error: { code?: string; message?: string } | null | undefined): boolean {
+    if (!error) return false;
+    const code = String(error.code || '').toUpperCase();
+    const msg = String(error.message || '');
+    return code === '42703' || /column .* does not exist/i.test(msg);
+}
 
 function isMissingTableError(error: { code?: string; message?: string } | null | undefined): boolean {
     if (!error) return false;
@@ -169,6 +180,7 @@ function normalizeEventRow(raw: Record<string, unknown>): EditorialEvent {
                 : null,
         is_published: Boolean(raw.is_published),
         is_featured: Boolean(raw.is_featured),
+        vip_portal_only: Boolean(raw.vip_portal_only),
         display_order: Number.isFinite(Number(raw.display_order)) ? Math.round(Number(raw.display_order)) : 0,
         seo_title_es: String(raw.seo_title_es || ''),
         seo_title_en: String(raw.seo_title_en || ''),
@@ -206,6 +218,7 @@ function normalizePostRow(raw: Record<string, unknown>): EditorialPost {
         origin_type: (raw.origin_type as EditorialPostOrigin) || 'manual',
         publication_status: (raw.publication_status as EditorialPublicationStatus) || 'draft',
         is_featured: Boolean(raw.is_featured),
+        vip_portal_only: Boolean(raw.vip_portal_only),
         display_order: Number.isFinite(Number(raw.display_order)) ? Math.round(Number(raw.display_order)) : 0,
         seo_title_es: String(raw.seo_title_es || ''),
         seo_title_en: String(raw.seo_title_en || ''),
@@ -273,7 +286,7 @@ export async function fetchPublicEditorialBundle(
 }> {
     const client = options?.dbClient || supabase;
     try {
-        const [eventsRes, postsRes] = await Promise.all([
+        let [eventsRes, postsRes] = await Promise.all([
             client
                 .from('editorial_events')
                 .select(EVENT_SELECT_COLUMNS)
@@ -289,6 +302,25 @@ export async function fetchPublicEditorialBundle(
                 .order('display_order', { ascending: true })
                 .order('published_date', { ascending: false }),
         ]);
+
+        if (isMissingColumnError(eventsRes.error) || isMissingColumnError(postsRes.error)) {
+            [eventsRes, postsRes] = await Promise.all([
+                client
+                    .from('editorial_events')
+                    .select(EVENT_SELECT_BASE_COLUMNS)
+                    .eq('is_published', true)
+                    .order('is_featured', { ascending: false })
+                    .order('display_order', { ascending: true })
+                    .order('event_date', { ascending: false }),
+                client
+                    .from('editorial_posts')
+                    .select(POST_SELECT_BASE_COLUMNS)
+                    .eq('publication_status', 'published')
+                    .order('is_featured', { ascending: false })
+                    .order('display_order', { ascending: true })
+                    .order('published_date', { ascending: false }),
+            ]);
+        }
 
         if (isMissingTableError(eventsRes.error) || isMissingTableError(postsRes.error)) {
             return {
@@ -383,7 +415,7 @@ export async function fetchAdminEditorialBundle(
 }> {
     const client = options?.dbClient || supabase;
     try {
-        const [eventsRes, postsRes, sourcesRes] = await Promise.all([
+        let [eventsRes, postsRes, sourcesRes] = await Promise.all([
             client
                 .from('editorial_events')
                 .select(EVENT_SELECT_COLUMNS)
@@ -401,6 +433,23 @@ export async function fetchAdminEditorialBundle(
                 .select(SOURCE_SELECT_COLUMNS)
                 .order('created_at', { ascending: true }),
         ]);
+
+        if (isMissingColumnError(eventsRes.error) || isMissingColumnError(postsRes.error)) {
+            [eventsRes, postsRes] = await Promise.all([
+                client
+                    .from('editorial_events')
+                    .select(EVENT_SELECT_BASE_COLUMNS)
+                    .order('is_featured', { ascending: false })
+                    .order('display_order', { ascending: true })
+                    .order('created_at', { ascending: false }),
+                client
+                    .from('editorial_posts')
+                    .select(POST_SELECT_BASE_COLUMNS)
+                    .order('is_featured', { ascending: false })
+                    .order('display_order', { ascending: true })
+                    .order('published_date', { ascending: false }),
+            ]);
+        }
 
         if (
             isMissingTableError(eventsRes.error) ||
@@ -500,6 +549,7 @@ export async function saveEditorialEvent(
         external_url: normalizedDraft.external_url?.trim() || null,
         is_published: Boolean(normalizedDraft.is_published),
         is_featured: Boolean(normalizedDraft.is_featured),
+        vip_portal_only: Boolean(normalizedDraft.vip_portal_only),
         display_order: Math.round(Number(normalizedDraft.display_order || 0)),
         seo_title_es: normalizedDraft.seo_title_es.trim(),
         seo_title_en: normalizedDraft.seo_title_en.trim(),
@@ -510,20 +560,33 @@ export async function saveEditorialEvent(
     };
 
     try {
-        const query = isExistingUuid
-            ? client
-                  .from('editorial_events')
-                  .update(payload)
-                  .eq('id', normalizedDraft.id)
-                  .select(EVENT_SELECT_COLUMNS)
-                  .single()
-            : client
-                  .from('editorial_events')
-                  .insert(payload)
-                  .select(EVENT_SELECT_COLUMNS)
-                  .single();
+        const executeWrite = (targetPayload: Record<string, unknown>, cols: string) =>
+            isExistingUuid
+                ? client
+                      .from('editorial_events')
+                      .update(targetPayload)
+                      .eq('id', normalizedDraft.id)
+                      .select(cols)
+                      .single()
+                : client
+                      .from('editorial_events')
+                      .insert(targetPayload)
+                      .select(cols)
+                      .single();
 
-        const { data, error } = await query;
+        let { data, error } = await executeWrite(payload, EVENT_SELECT_COLUMNS);
+        if (error && isMissingColumnError(error)) {
+            if (normalizedDraft.vip_portal_only || normalizedDraft.category === 'vip_privileges') {
+                return {
+                    success: false,
+                    error: 'Para guardar Privilegios/Visibilidad VIP M09 falta aplicar la migración SQL de Opción B en Supabase.',
+                };
+            }
+            const legacyPayload = { ...payload };
+            delete legacyPayload.vip_portal_only;
+            ({ data, error } = await executeWrite(legacyPayload, EVENT_SELECT_BASE_COLUMNS));
+        }
+
         if (error) {
             if (isMissingTableError(error)) {
                 return {
@@ -607,6 +670,7 @@ export async function saveEditorialPost(
         origin_type: normalizedDraft.origin_type || 'manual',
         publication_status: normalizedDraft.publication_status || 'draft',
         is_featured: Boolean(normalizedDraft.is_featured),
+        vip_portal_only: Boolean(normalizedDraft.vip_portal_only),
         display_order: Math.round(Number(normalizedDraft.display_order || 0)),
         seo_title_es: normalizedDraft.seo_title_es.trim(),
         seo_title_en: normalizedDraft.seo_title_en.trim(),
@@ -617,20 +681,33 @@ export async function saveEditorialPost(
     };
 
     try {
-        const query = isExistingUuid
-            ? client
-                  .from('editorial_posts')
-                  .update(payload)
-                  .eq('id', normalizedDraft.id)
-                  .select(POST_SELECT_COLUMNS)
-                  .single()
-            : client
-                  .from('editorial_posts')
-                  .insert(payload)
-                  .select(POST_SELECT_COLUMNS)
-                  .single();
+        const executeWrite = (targetPayload: Record<string, unknown>, cols: string) =>
+            isExistingUuid
+                ? client
+                      .from('editorial_posts')
+                      .update(targetPayload)
+                      .eq('id', normalizedDraft.id)
+                      .select(cols)
+                      .single()
+                : client
+                      .from('editorial_posts')
+                      .insert(targetPayload)
+                      .select(cols)
+                      .single();
 
-        const { data, error } = await query;
+        let { data, error } = await executeWrite(payload, POST_SELECT_COLUMNS);
+        if (error && isMissingColumnError(error)) {
+            if (normalizedDraft.vip_portal_only || normalizedDraft.category === 'vip_privileges') {
+                return {
+                    success: false,
+                    error: 'Para guardar Privilegios/Visibilidad VIP M09 falta aplicar la migración SQL de Opción B en Supabase.',
+                };
+            }
+            const legacyPayload = { ...payload };
+            delete legacyPayload.vip_portal_only;
+            ({ data, error } = await executeWrite(legacyPayload, POST_SELECT_BASE_COLUMNS));
+        }
+
         if (error) {
             if (isMissingTableError(error)) {
                 return {

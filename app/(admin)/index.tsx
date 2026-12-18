@@ -47,6 +47,7 @@ const NAV_IMG_SECURITY = require('../../assets/cards/card_security.jpg');
 const NAV_IMG_SETTINGS = require('../../assets/editorial/legal_atelier_workspace.jpg');
 const NAV_IMG_SMTP = require('../../assets/editorial/legal_editorial_archive.jpg');
 const NAV_IMG_CLIENTS = require('../../assets/cards/card_clients.jpg');
+const NAV_IMG_M09 = require('../../assets/editorial/portal_salon_hero.jpg');
 const NAV_IMG_FINANCES = require('../../assets/cards/card_creations.jpg');
 const NAV_IMG_M11 = require('../../assets/cards/card_m11_executive.jpg');
 const EDITORIAL_AVATARS = [
@@ -812,6 +813,30 @@ export default function AdminHomeScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                    onPress={() => router.push('/(admin)/client-portal' as any)}
+                    style={styles.visualNavCard}
+                    activeOpacity={0.86}
+                >
+                    <View style={styles.visualNavThumbWrap}>
+                        <Image
+                            source={NAV_IMG_M09}
+                            style={styles.visualNavThumbImg}
+                            resizeMode="cover"
+                        />
+                        <View style={styles.visualNavThumbScrim} />
+                        <View style={styles.visualNavGoldTag}>
+                            <Text style={styles.visualNavGoldTagText}>M09 · SALÓN PRIVADO</Text>
+                        </View>
+                    </View>
+                    <View style={styles.visualNavBody}>
+                        <Text style={styles.visualNavTitle}>Consola Portal M09 →</Text>
+                        <Text style={styles.visualNavSub} numberOfLines={1}>
+                            Portales, solicitudes y bandeja P4
+                        </Text>
+                    </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
                     onPress={() => router.push('/(admin)/finances-admin' as any)}
                     style={styles.visualNavCard}
                     activeOpacity={0.86}
@@ -1505,11 +1530,33 @@ export default function AdminHomeScreen() {
                     </Text>
 
                     <TouchableOpacity
-                        onPress={() => router.push('/(admin)/clients')}
+                        onPress={() => router.push('/(admin)/client-portal' as any)}
                         style={styles.openSettingsButton}
                         activeOpacity={0.85}
                     >
                         <Text style={styles.openSettingsButtonText}>
+                            Abrir Consola Portal M09 →
+                        </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => router.push('/(admin)/clients')}
+                        style={[
+                            styles.openSettingsButton,
+                            {
+                                backgroundColor: colors.ivoryWarm,
+                                borderColor: colors.champagneGold,
+                                marginTop: 8,
+                            },
+                        ]}
+                        activeOpacity={0.85}
+                    >
+                        <Text
+                            style={[
+                                styles.openSettingsButtonText,
+                                { color: colors.atelierBlack },
+                            ]}
+                        >
                             Gestionar Directorio de Clientes →
                         </Text>
                     </TouchableOpacity>

@@ -242,7 +242,8 @@ export type PortalSectionKey =
     | 'measurements'
     | 'quotations'
     | 'appointments'
-    | 'fittings';
+    | 'fittings'
+    | 'maison';
 
 export interface PortalSectionNavItem {
     key: PortalSectionKey;

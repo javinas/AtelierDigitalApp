@@ -2,7 +2,7 @@
 // ATELIER DIGITAL — HELPERS PUROS: THE JOURNAL (VALIDACIÓN, RESOLUCIÓN, RSS/OG)
 // Archivo: src/utils/editorialHelpers.ts
 // ==============================================================================
-// Funciones puras sin dependencias de supabase.storage ni llamadas remotas.
+// Funciones puras de validación editorial sin llamadas remotas ni acceso a buckets.
 // Espejan las reglas del SQL 20261207000000_editorial_journal_events_press.sql.
 // ==============================================================================
 
@@ -236,11 +236,12 @@ export function removeGalleryImage(
 }
 
 /**
- * Filtra defensivamente eventos estrictamente publicados para vistas públicas.
+ * Filtra defensivamente eventos estrictamente publicados para vistas públicas
+ * (excluye cualquier contenido marcado exclusivo para clientas VIP del Salón M09).
  */
 export function filterPublicEvents(events: readonly EditorialEvent[]): EditorialEvent[] {
     return events
-        .filter((e) => e.is_published === true)
+        .filter((e) => e.is_published === true && e.vip_portal_only !== true)
         .sort((a, b) => {
             if (a.is_featured !== b.is_featured) return a.is_featured ? -1 : 1;
             if (a.display_order !== b.display_order) return a.display_order - b.display_order;
@@ -250,9 +251,46 @@ export function filterPublicEvents(events: readonly EditorialEvent[]): Editorial
 
 /**
  * Filtra defensivamente publicaciones estrictamente en estado 'published'.
- * Jamás expone borradores ('draft') ni archivadas ('archived') al público.
+ * Jamás expone borradores ('draft'), archivadas ('archived') ni piezas VIP M09 al público.
  */
 export function filterPublicPosts(
+    posts: readonly EditorialPost[],
+    category?: EditorialCategory | 'all',
+): EditorialPost[] {
+    return posts
+        .filter(
+            (p) =>
+                p.publication_status === 'published' &&
+                p.vip_portal_only !== true &&
+                (!category || category === 'all' || p.category === category),
+        )
+        .sort((a, b) => {
+            if (a.is_featured !== b.is_featured) return a.is_featured ? -1 : 1;
+            if (a.display_order !== b.display_order) return a.display_order - b.display_order;
+            return (b.published_date || '').localeCompare(a.published_date || '');
+        });
+}
+
+/**
+ * Filtra eventos publicados accesibles dentro del Salón Privado M09 (públicos + exclusivos VIP).
+ */
+export function filterPortalEditorialEvents(events: readonly EditorialEvent[]): EditorialEvent[] {
+    return events
+        .filter((e) => e.is_published === true)
+        .sort((a, b) => {
+            if (a.is_featured !== b.is_featured) return a.is_featured ? -1 : 1;
+            if (Boolean(a.vip_portal_only) !== Boolean(b.vip_portal_only)) {
+                return a.vip_portal_only ? -1 : 1;
+            }
+            if (a.display_order !== b.display_order) return a.display_order - b.display_order;
+            return (b.event_date || '').localeCompare(a.event_date || '');
+        });
+}
+
+/**
+ * Filtra publicaciones en estado 'published' accesibles dentro del Salón Privado M09.
+ */
+export function filterPortalEditorialPosts(
     posts: readonly EditorialPost[],
     category?: EditorialCategory | 'all',
 ): EditorialPost[] {
@@ -264,6 +302,9 @@ export function filterPublicPosts(
         )
         .sort((a, b) => {
             if (a.is_featured !== b.is_featured) return a.is_featured ? -1 : 1;
+            if (Boolean(a.vip_portal_only) !== Boolean(b.vip_portal_only)) {
+                return a.vip_portal_only ? -1 : 1;
+            }
             if (a.display_order !== b.display_order) return a.display_order - b.display_order;
             return (b.published_date || '').localeCompare(a.published_date || '');
         });

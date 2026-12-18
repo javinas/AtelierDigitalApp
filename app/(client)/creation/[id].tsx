@@ -15,6 +15,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    Image,
     RefreshControl,
     ScrollView,
     StyleSheet,
@@ -25,10 +26,16 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useClientPortal } from '../../../src/context/ClientPortalContext';
+import { usePortalPrivacy } from '../../../src/context/PortalPrivacyContext';
 import { usePortalResponsive } from '../../../src/hooks/usePortalResponsive';
 import { usePortalSignedMedia } from '../../../src/hooks/usePortalSignedMedia';
 import { colors } from '../../../src/theme/colors';
 import { typography } from '../../../src/theme/typography';
+import { resolvePortalGarmentPhoto } from '../../../src/utils/portalGarmentMedia';
+import {
+    PortalSalonIcon,
+    PortalSalonIconName,
+} from '../../../src/components/portalClient/PortalSalonIcons';
 import {
     PortalCreationInteractionView,
     PortalCreationMaterialView,
@@ -49,6 +56,7 @@ import {
     formatCreationStatusLabel,
     formatCreationTypeLabel,
     formatGarmentTypeLabel,
+    getPortalM03StageMetadata,
 } from '../../../src/utils/portalFormatters';
 import {
     classifyPortalProgressReadResult,
@@ -74,6 +82,14 @@ import {
     PortalTopBar,
 } from '../../../src/components/portalClient';
 
+type CreationDetailTab =
+    | 'overview'
+    | 'moodboard'
+    | 'fabrics'
+    | 'fittings'
+    | 'financial'
+    | 'interactions';
+
 export default function ClientCreationDetailScreen() {
     const params = useLocalSearchParams<{ id?: string | string[] }>();
     const rawId = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -81,6 +97,8 @@ export default function ClientCreationDetailScreen() {
     const isUuidValid = isValidPortalUuid(creationId);
 
     const responsive = usePortalResponsive();
+    const { privacyMode } = usePortalPrivacy();
+    const [activeTab, setActiveTab] = useState<CreationDetailTab>('overview');
     const {
         dashboard,
         loading: dashboardLoading,
@@ -475,6 +493,136 @@ export default function ClientCreationDetailScreen() {
         return classifyPortalProgressReadResult(activeProgressResult);
     }, [activeProgressResult]);
 
+    const hasAppointmentsTabContent = Boolean(
+        canViewAppointmentsGlobal &&
+            (creationAppointments.totalVisible > 0 ||
+                appointmentsSectionError === 'recoverable_error'),
+    );
+
+    const detailTabs = useMemo(() => {
+        if (!creation) return [];
+        const list: {
+            key: CreationDetailTab;
+            label: string;
+            icon: PortalSalonIconName;
+            count?: number;
+        }[] = [{ key: 'overview', label: 'Progreso & Ficha', icon: 'crown' }];
+
+        if (creation.can_view_sketches) {
+            const count =
+                activeMoodboardItemsResult?.ok && Array.isArray(activeMoodboardItemsResult.data)
+                    ? activeMoodboardItemsResult.data.length
+                    : undefined;
+            list.push({
+                key: 'moodboard',
+                label: 'Moodboard & Bocetos',
+                icon: 'palette',
+                count,
+            });
+        }
+        if (creation.can_view_fabrics) {
+            const count =
+                activeMaterialsResult?.ok && Array.isArray(activeMaterialsResult.data)
+                    ? activeMaterialsResult.data.length
+                    : undefined;
+            list.push({
+                key: 'fabrics',
+                label: 'Telas & Materiales',
+                icon: 'fabric',
+                count,
+            });
+        }
+        if (creation.can_view_fittings || hasAppointmentsTabContent) {
+            list.push({
+                key: 'fittings',
+                label: 'Pruebas & Agenda',
+                icon: 'fitting',
+                count: creationFittings.length + creationAppointments.totalVisible,
+            });
+        }
+        if (creation.can_view_budget) {
+            list.push({
+                key: 'financial',
+                label: 'Cotización & Pagos',
+                icon: 'quote',
+                count: creationQuotes.length,
+            });
+        }
+        if (creation.can_approve_sketches || creation.can_send_observations) {
+            const p4Count =
+                p4InteractionsRecord?.creationId === creation.id &&
+                p4InteractionsRecord.result.ok
+                    ? p4InteractionsRecord.result.data.length
+                    : undefined;
+            list.push({
+                key: 'interactions',
+                label: 'Aprobaciones & Notas',
+                icon: 'message',
+                count: p4Count,
+            });
+        }
+        return list;
+    }, [
+        activeMaterialsResult,
+        activeMoodboardItemsResult,
+        creation,
+        creationAppointments.totalVisible,
+        creationFittings.length,
+        creationQuotes.length,
+        hasAppointmentsTabContent,
+        p4InteractionsRecord,
+    ]);
+
+    const effectiveTab: CreationDetailTab = detailTabs.some((t) => t.key === activeTab)
+        ? activeTab
+        : 'overview';
+
+    const heroStageInfo = useMemo(() => {
+        const primary = progressState.primaryProject;
+        if (primary?.current_stage) {
+            const meta = getPortalM03StageMetadata(primary.current_stage);
+            if (meta) {
+                const pct = Math.min(100, Math.max(8, Math.round((meta.step / 8) * 100)));
+                return {
+                    pct,
+                    stepText: `Etapa ${meta.step} de 8 · ${meta.label}`,
+                    orderNumber: primary.project_number,
+                };
+            }
+        }
+        if (creation?.status === 'delivered') {
+            return {
+                pct: 100,
+                stepText: 'Entrega Final Completada',
+                orderNumber: primary?.project_number ?? null,
+            };
+        }
+        return null;
+    }, [creation?.status, progressState.primaryProject]);
+
+    const heroFinancialStatusLabel = useMemo(() => {
+        if (!creation?.can_view_budget) return null;
+        if (privacyMode) return 'Cuenta · ••••••';
+        const accepted = creationQuotes.find((q) => q.status === 'accepted');
+        if (accepted) {
+            if (
+                typeof accepted.balance_pending_amount === 'number' &&
+                accepted.balance_pending_amount <= 0
+            ) {
+                return '✦ Paz y Salvo 100%';
+            }
+            return `Cotización ${accepted.quote_number || 'Aprobada'}`;
+        }
+        if (creationQuotes.length > 0) return `${creationQuotes.length} cotización(es)`;
+        if (creationPayments.length > 0) return `${creationPayments.length} abono(s)`;
+        return null;
+    }, [creation?.can_view_budget, creationPayments.length, creationQuotes, privacyMode]);
+
+    const hasApprovedMoodboardConcept = Boolean(
+        activeMoodboardsResult?.ok &&
+            activeMoodboardsResult.data.some((board) => board.status === 'approved'),
+    );
+
     const handleBackToHome = useCallback(() => {
         if (router.canGoBack()) {
             router.back();
@@ -507,6 +655,12 @@ export default function ClientCreationDetailScreen() {
                 onBack={handleBackToHome}
                 onExploreAtelier={() => router.push('/diseno' as any)}
                 onSignOut={signOutPortal}
+                onOpenNotes={
+                    creation &&
+                    (creation.can_approve_sketches || creation.can_send_observations)
+                        ? () => setActiveTab('interactions')
+                        : undefined
+                }
             />
 
             <ScrollView
@@ -616,173 +770,504 @@ export default function ClientCreationDetailScreen() {
                         </TouchableOpacity>
                     </View>
                 ) : (
-                    /* Caso 4: Creación autorizada verificada */
+                    /* Caso 4: Creación autorizada verificada — Hero Panorámico + Pestañas a Ancho Completo */
                     <>
-                        <View
-                            style={[
-                                styles.detailLayout,
-                                responsive.isDesktop && styles.detailLayoutDesktop,
-                            ]}
-                        >
-                            {/* Columna Principal */}
+                        {/* Hero Panorámico de la Creación */}
+                        <View style={styles.heroCard}>
+                            <Image
+                                source={resolvePortalGarmentPhoto(
+                                    creation.garment_type,
+                                    creation.creation_type,
+                                )}
+                                style={styles.heroBackdropPhoto}
+                                resizeMode="cover"
+                            />
+                            <View style={styles.heroBackdropScrim} />
+
                             <View
                                 style={[
-                                    styles.mainColumn,
-                                    responsive.isDesktop && styles.mainColumnDesktop,
+                                    styles.heroInnerContent,
+                                    { padding: responsive.cardPadding },
                                 ]}
                             >
-                                {/* Hero Editorial de la Creación */}
-                                <View
-                                    style={[
-                                        styles.heroCard,
-                                        { padding: responsive.cardPadding },
-                                    ]}
-                                >
-                                    <View style={styles.heroHeaderRow}>
+                                <View style={styles.heroHeaderRow}>
+                                    <View style={styles.heroEyebrowBadge}>
+                                        <PortalSalonIcon
+                                            name="dress"
+                                            size={13}
+                                            color="#DFBD83"
+                                            fillAccent="transparent"
+                                        />
                                         <Text style={styles.heroEyebrow}>
                                             {formatCreationTypeLabel(
-                                                creation.creation_type
+                                                creation.creation_type,
                                             ).toUpperCase()}
                                         </Text>
-                                        <View style={styles.heroStatusBadge}>
-                                            <Text style={styles.heroStatusBadgeText}>
-                                                {formatCreationStatusLabel(creation.status)}
-                                            </Text>
-                                        </View>
                                     </View>
-
-                                    <Text
-                                        style={[
-                                            styles.heroTitle,
-                                            responsive.isMobile && styles.heroTitleMobile,
-                                        ]}
-                                    >
-                                        {creation.name}
-                                    </Text>
-
-                                    {creation.description ? (
-                                        <Text style={styles.heroDescription}>
-                                            {creation.description}
+                                    <View style={styles.heroStatusBadge}>
+                                        <Text style={styles.heroStatusBadgeText}>
+                                            {formatCreationStatusLabel(creation.status)}
                                         </Text>
-                                    ) : (
-                                        <Text style={styles.heroDescriptionMuted}>
-                                            Pieza exclusiva en diseño y confección artesanal de alta costura By Katherine Carroll.
-                                        </Text>
-                                    )}
+                                    </View>
                                 </View>
 
-                                {/* Stepper de Progreso M03 (Lector P1.2 + Opción A) */}
-                                <CreationProgressStepper
-                                    creationStatus={creation.status}
-                                    progressState={progressState}
-                                    responsive={responsive}
-                                    onRetry={loadCreationProgress}
-                                />
+                                <Text
+                                    style={[
+                                        styles.heroTitle,
+                                        responsive.isMobile && styles.heroTitleMobile,
+                                    ]}
+                                >
+                                    {creation.name}
+                                </Text>
 
-                                {/* Bocetos, Arquitectura y Paleta M04 -> M09 P2 (solo si can_view_sketches === true) */}
-                                {creation.can_view_sketches && (
-                                    <CreationDesignMoodboardSection
-                                        moodboardsResult={activeMoodboardsResult}
-                                        itemsResult={activeMoodboardItemsResult}
-                                        responsive={responsive}
-                                        isLoading={p2SketchesLoading}
-                                        onRetry={loadCreationMoodboard}
-                                        getMediaSlot={sketchesMedia.getMediaSlot}
-                                        requestMediaUrl={sketchesMedia.requestMediaUrl}
-                                        handleImageLoadError={sketchesMedia.handleImageLoadError}
-                                    />
+                                {creation.description ? (
+                                    <Text style={styles.heroDescription}>
+                                        {creation.description}
+                                    </Text>
+                                ) : (
+                                    <Text style={styles.heroDescriptionMuted}>
+                                        Pieza exclusiva en diseño y confección artesanal de alta costura By Katherine Carroll.
+                                    </Text>
                                 )}
 
-                                {/* Selección Textil Curada M05 -> M09 P2 (solo si can_view_fabrics === true) */}
-                                {creation.can_view_fabrics && (
-                                    <CreationFabricSelectionSection
-                                        materialsResult={activeMaterialsResult}
-                                        responsive={responsive}
-                                        isLoading={p2FabricsLoading}
-                                        onRetry={loadCreationMaterials}
-                                        getMediaSlot={fabricsMedia.getMediaSlot}
-                                        requestMediaUrl={fabricsMedia.requestMediaUrl}
-                                        handleImageLoadError={fabricsMedia.handleImageLoadError}
-                                    />
-                                )}
+                                <View style={styles.heroMetaChipsRow}>
+                                    {creation.occasion ? (
+                                        <View style={styles.heroMetaChip}>
+                                            <Text style={styles.heroMetaChipText}>
+                                                Ocasión: {creation.occasion}
+                                            </Text>
+                                        </View>
+                                    ) : null}
+                                    {creation.garment_type ? (
+                                        <View style={styles.heroMetaChip}>
+                                            <Text style={styles.heroMetaChipText}>
+                                                Silueta: {formatGarmentTypeLabel(creation.garment_type)}
+                                            </Text>
+                                        </View>
+                                    ) : null}
+                                    {creation.target_date ? (
+                                        <View style={styles.heroMetaChip}>
+                                            <Text style={styles.heroMetaChipText}>
+                                                Entrega estimada: {formatBogotaDate(creation.target_date)}
+                                            </Text>
+                                        </View>
+                                    ) : null}
+                                    {heroFinancialStatusLabel ? (
+                                        <TouchableOpacity
+                                            style={styles.heroGoldSummaryChip}
+                                            onPress={() => setActiveTab('financial')}
+                                            activeOpacity={0.82}
+                                        >
+                                            <Text style={styles.heroGoldSummaryChipText}>
+                                                {heroFinancialStatusLabel}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    ) : null}
+                                    {hasApprovedMoodboardConcept ? (
+                                        <TouchableOpacity
+                                            style={styles.heroGoldSummaryChip}
+                                            onPress={() => setActiveTab('moodboard')}
+                                            activeOpacity={0.82}
+                                        >
+                                            <Text style={styles.heroGoldSummaryChipText}>
+                                                ✦ Concepto Aprobado
+                                            </Text>
+                                        </TouchableOpacity>
+                                    ) : null}
+                                </View>
 
-                                {/* Seguimiento Curado de Pruebas de Calce M06 -> M09 (solo si can_view_fittings === true) */}
-                                {creation.can_view_fittings && (
-                                    <CreationFittingTracker
-                                        sessions={creationFittings}
-                                        responsive={responsive}
-                                        sectionError={fittingsSectionError}
-                                        onRetry={reloadDashboard}
-                                    />
-                                )}
+                                {heroStageInfo ? (
+                                    <View style={styles.heroProgressWrap}>
+                                        <View style={styles.heroProgressHeader}>
+                                            <Text style={styles.heroProgressLabel}>
+                                                {heroStageInfo.stepText}
+                                                {heroStageInfo.orderNumber
+                                                    ? ` · Orden ${heroStageInfo.orderNumber}`
+                                                    : ''}
+                                            </Text>
+                                            <Text style={styles.heroProgressPct}>
+                                                {heroStageInfo.pct}%
+                                            </Text>
+                                        </View>
+                                        <View style={styles.heroProgressTrack}>
+                                            <View
+                                                style={[
+                                                    styles.heroProgressFill,
+                                                    { width: `${heroStageInfo.pct}%` },
+                                                ]}
+                                            />
+                                        </View>
+                                    </View>
+                                ) : null}
+                            </View>
+                        </View>
 
-                                {/* Citas de Agenda M08 asociadas a esta creación (solo si appointments:view está activo y existen citas vinculadas o error de lectura) */}
-                                {canViewAppointmentsGlobal &&
-                                    (creationAppointments.totalVisible > 0 ||
-                                        appointmentsSectionError === 'recoverable_error') && (
+                        {/* Barra de Pestañas de la Pieza */}
+                        {detailTabs.length > 1 ? (
+                            <View style={styles.pieceTabsContainer}>
+                                {responsive.isMobile ? (
+                                    <ScrollView
+                                        horizontal
+                                        showsHorizontalScrollIndicator={false}
+                                        contentContainerStyle={styles.pieceTabsRow}
+                                    >
+                                        {detailTabs.map((tab) => {
+                                            const active = effectiveTab === tab.key;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={tab.key}
+                                                    style={[
+                                                        styles.pieceTabPill,
+                                                        active && styles.pieceTabPillActive,
+                                                    ]}
+                                                    onPress={() => setActiveTab(tab.key)}
+                                                    activeOpacity={0.84}
+                                                    accessibilityRole="tab"
+                                                    accessibilityState={{ selected: active }}
+                                                >
+                                                    <PortalSalonIcon
+                                                        name={tab.icon}
+                                                        size={14}
+                                                        color={active ? '#DFBD83' : '#8A6A4A'}
+                                                        fillAccent="transparent"
+                                                    />
+                                                    <Text
+                                                        style={[
+                                                            styles.pieceTabText,
+                                                            active && styles.pieceTabTextActive,
+                                                        ]}
+                                                    >
+                                                        {tab.label}
+                                                    </Text>
+                                                    {typeof tab.count === 'number' ? (
+                                                        <View
+                                                            style={[
+                                                                styles.pieceTabCount,
+                                                                active &&
+                                                                    styles.pieceTabCountActive,
+                                                            ]}
+                                                        >
+                                                            <Text
+                                                                style={[
+                                                                    styles.pieceTabCountText,
+                                                                    active &&
+                                                                        styles.pieceTabCountTextActive,
+                                                                ]}
+                                                            >
+                                                                {tab.count}
+                                                            </Text>
+                                                        </View>
+                                                    ) : null}
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </ScrollView>
+                                ) : (
+                                    <View style={styles.pieceTabsWrap}>
+                                        {detailTabs.map((tab) => {
+                                            const active = effectiveTab === tab.key;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={tab.key}
+                                                    style={[
+                                                        styles.pieceTabPill,
+                                                        active && styles.pieceTabPillActive,
+                                                    ]}
+                                                    onPress={() => setActiveTab(tab.key)}
+                                                    activeOpacity={0.84}
+                                                    accessibilityRole="tab"
+                                                    accessibilityState={{ selected: active }}
+                                                >
+                                                    <PortalSalonIcon
+                                                        name={tab.icon}
+                                                        size={14}
+                                                        color={active ? '#DFBD83' : '#8A6A4A'}
+                                                        fillAccent="transparent"
+                                                    />
+                                                    <Text
+                                                        style={[
+                                                            styles.pieceTabText,
+                                                            active && styles.pieceTabTextActive,
+                                                        ]}
+                                                    >
+                                                        {tab.label}
+                                                    </Text>
+                                                    {typeof tab.count === 'number' ? (
+                                                        <View
+                                                            style={[
+                                                                styles.pieceTabCount,
+                                                                active &&
+                                                                    styles.pieceTabCountActive,
+                                                            ]}
+                                                        >
+                                                            <Text
+                                                                style={[
+                                                                    styles.pieceTabCountText,
+                                                                    active &&
+                                                                        styles.pieceTabCountTextActive,
+                                                                ]}
+                                                            >
+                                                                {tab.count}
+                                                            </Text>
+                                                        </View>
+                                                    ) : null}
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
+                                )}
+                            </View>
+                        ) : null}
+
+                        {/* Contenido a Ancho Completo según Pestaña Activa */}
+                        <View style={styles.fullWidthTabBody}>
+                            {effectiveTab === 'overview' && (
+                                <>
+                                    {/* Stepper de Progreso M03 (Lector P1.2 + Opción A) */}
+                                    <CreationProgressStepper
+                                        creationStatus={creation.status}
+                                        progressState={progressState}
+                                        responsive={responsive}
+                                        onRetry={loadCreationProgress}
+                                    />
+
+                                    {/* Ficha Técnica y Permisos en 2 columnas equilibradas */}
                                     <View
                                         style={[
-                                            styles.contextCard,
-                                            { padding: responsive.cardPadding },
+                                            styles.overviewMetaGrid,
+                                            !responsive.isMobile && styles.overviewMetaGridDesktop,
                                         ]}
                                     >
-                                        <Text style={styles.sectionEyebrow}>
-                                            CITAS DE AGENDA VINCULADAS A ESTA PRENDA
-                                        </Text>
+                                        <View
+                                            style={[
+                                                styles.sideCard,
+                                                !responsive.isMobile && styles.sideCardHalf,
+                                                { padding: responsive.cardPadding },
+                                            ]}
+                                        >
+                                            <Text style={styles.sectionEyebrow}>
+                                                FICHA DE LA CREACIÓN
+                                            </Text>
+                                            <View style={styles.metaList}>
+                                                <View style={styles.metaRow}>
+                                                    <Text style={styles.metaLabel}>Categoría</Text>
+                                                    <Text style={styles.metaValue}>
+                                                        {formatCreationTypeLabel(
+                                                            creation.creation_type,
+                                                        )}
+                                                    </Text>
+                                                </View>
+                                                {creation.occasion && (
+                                                    <View style={styles.metaRow}>
+                                                        <Text style={styles.metaLabel}>
+                                                            Ocasión
+                                                        </Text>
+                                                        <Text style={styles.metaValue}>
+                                                            {creation.occasion}
+                                                        </Text>
+                                                    </View>
+                                                )}
+                                                {creation.garment_type && (
+                                                    <View style={styles.metaRow}>
+                                                        <Text style={styles.metaLabel}>
+                                                            Silueta
+                                                        </Text>
+                                                        <Text style={styles.metaValue}>
+                                                            {formatGarmentTypeLabel(
+                                                                creation.garment_type,
+                                                            )}
+                                                        </Text>
+                                                    </View>
+                                                )}
+                                                {creation.target_date && (
+                                                    <View style={styles.metaRow}>
+                                                        <Text style={styles.metaLabel}>
+                                                            Fecha Objetivo
+                                                        </Text>
+                                                        <Text style={styles.metaValue}>
+                                                            {formatBogotaDate(creation.target_date)}
+                                                        </Text>
+                                                    </View>
+                                                )}
+                                                <View style={styles.metaRow}>
+                                                    <Text style={styles.metaLabel}>
+                                                        Inicio en Dossier
+                                                    </Text>
+                                                    <Text style={styles.metaValue}>
+                                                        {formatBogotaDate(creation.created_at)}
+                                                    </Text>
+                                                </View>
+                                            </View>
+                                        </View>
 
-                                        {appointmentsSectionError === 'recoverable_error' ? (
-                                            <PortalErrorBanner
-                                                message="No fue posible consultar las citas vinculadas en este instante."
-                                                retryLabel="Reintentar"
-                                                onRetry={reloadDashboard}
-                                            />
-                                        ) : (
-                                            <View style={styles.contextList}>
-                                                {creationAppointments.upcoming.map(
-                                                    (appt, index) => (
+                                        <View
+                                            style={[
+                                                styles.sideCard,
+                                                !responsive.isMobile && styles.sideCardHalf,
+                                                { padding: responsive.cardPadding },
+                                            ]}
+                                        >
+                                            <Text style={styles.sectionEyebrow}>
+                                                ELEMENTOS HABILITADOS
+                                            </Text>
+                                            <View style={styles.permList}>
+                                                <Text style={styles.permItemActive}>
+                                                    ✦ Ficha y seguimiento de la prenda
+                                                </Text>
+                                                <Text
+                                                    style={
+                                                        creation.can_view_sketches
+                                                            ? styles.permItemActive
+                                                            : styles.permItemReserved
+                                                    }
+                                                >
+                                                    {creation.can_view_sketches
+                                                        ? '✦ Bocetos de diseño autorizados'
+                                                        : '· Bocetos reservados en taller'}
+                                                </Text>
+                                                <Text
+                                                    style={
+                                                        creation.can_view_fabrics
+                                                            ? styles.permItemActive
+                                                            : styles.permItemReserved
+                                                    }
+                                                >
+                                                    {creation.can_view_fabrics
+                                                        ? '✦ Selección textil autorizada'
+                                                        : '· Selección textil reservada en taller'}
+                                                </Text>
+                                                <Text
+                                                    style={
+                                                        creation.can_view_fittings
+                                                            ? styles.permItemActive
+                                                            : styles.permItemReserved
+                                                    }
+                                                >
+                                                    {creation.can_view_fittings
+                                                        ? '✦ Pruebas de calce habilitadas'
+                                                        : '· Pruebas en coordinación de taller'}
+                                                </Text>
+                                                <Text
+                                                    style={
+                                                        creation.can_view_budget
+                                                            ? styles.permItemActive
+                                                            : styles.permItemReserved
+                                                    }
+                                                >
+                                                    {creation.can_view_budget
+                                                        ? '✦ Cotización y estado de cuenta habilitados'
+                                                        : '· Propuesta económica reservada'}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                    </View>
+                                </>
+                            )}
+
+                            {effectiveTab === 'moodboard' && creation.can_view_sketches && (
+                                <CreationDesignMoodboardSection
+                                    moodboardsResult={activeMoodboardsResult}
+                                    itemsResult={activeMoodboardItemsResult}
+                                    responsive={responsive}
+                                    isLoading={p2SketchesLoading}
+                                    onRetry={loadCreationMoodboard}
+                                    getMediaSlot={sketchesMedia.getMediaSlot}
+                                    requestMediaUrl={sketchesMedia.requestMediaUrl}
+                                    handleImageLoadError={sketchesMedia.handleImageLoadError}
+                                />
+                            )}
+
+                            {effectiveTab === 'fabrics' && creation.can_view_fabrics && (
+                                <CreationFabricSelectionSection
+                                    materialsResult={activeMaterialsResult}
+                                    responsive={responsive}
+                                    isLoading={p2FabricsLoading}
+                                    onRetry={loadCreationMaterials}
+                                    getMediaSlot={fabricsMedia.getMediaSlot}
+                                    requestMediaUrl={fabricsMedia.requestMediaUrl}
+                                    handleImageLoadError={fabricsMedia.handleImageLoadError}
+                                />
+                            )}
+
+                            {effectiveTab === 'fittings' && (
+                                <>
+                                    {creation.can_view_fittings && (
+                                        <CreationFittingTracker
+                                            sessions={creationFittings}
+                                            responsive={responsive}
+                                            sectionError={fittingsSectionError}
+                                            onRetry={reloadDashboard}
+                                        />
+                                    )}
+
+                                    {hasAppointmentsTabContent && (
+                                        <View
+                                            style={[
+                                                styles.contextCard,
+                                                { padding: responsive.cardPadding },
+                                            ]}
+                                        >
+                                            <Text style={styles.sectionEyebrow}>
+                                                CITAS DE AGENDA VINCULADAS A ESTA PRENDA
+                                            </Text>
+
+                                            {appointmentsSectionError === 'recoverable_error' ? (
+                                                <PortalErrorBanner
+                                                    message="No fue posible consultar las citas vinculadas en este instante."
+                                                    retryLabel="Reintentar"
+                                                    onRetry={reloadDashboard}
+                                                />
+                                            ) : (
+                                                <View style={styles.contextList}>
+                                                    {creationAppointments.upcoming.map(
+                                                        (appt, index) => (
+                                                            <PortalAppointmentCard
+                                                                key={appt.id}
+                                                                appointment={appt}
+                                                                responsive={responsive}
+                                                                isNextHighlight={index === 0}
+                                                                creationName={creation.name}
+                                                            />
+                                                        ),
+                                                    )}
+                                                    {creationAppointments.past.map((appt) => (
                                                         <PortalAppointmentCard
                                                             key={appt.id}
                                                             appointment={appt}
                                                             responsive={responsive}
-                                                            isNextHighlight={index === 0}
+                                                            isPastHistory
                                                             creationName={creation.name}
                                                         />
-                                                    )
-                                                )}
-                                                {creationAppointments.past.map((appt) => (
-                                                    <PortalAppointmentCard
-                                                        key={appt.id}
-                                                        appointment={appt}
-                                                        responsive={responsive}
-                                                        isPastHistory
-                                                        creationName={creation.name}
-                                                    />
-                                                ))}
-                                            </View>
-                                        )}
-                                    </View>
-                                )}
+                                                    ))}
+                                                </View>
+                                            )}
+                                        </View>
+                                    )}
+                                </>
+                            )}
 
-                                {/* Cotizaciones, Pagos y Saldos M07 -> M09 P5 (solo si can_view_budget === true) */}
-                                {creation.can_view_budget && (
-                                    <CreationFinancialSection
-                                        creationId={creation.id}
-                                        quotes={creationQuotes}
-                                        payments={creationPayments}
-                                        responsive={responsive}
-                                        isLoading={dashboardRefreshing}
-                                        quotesSectionError={quotesSectionError}
-                                        paymentsSectionError={paymentsSectionError}
-                                        onRetry={reloadDashboard}
-                                    />
-                                )}
+                            {effectiveTab === 'financial' && creation.can_view_budget && (
+                                <CreationFinancialSection
+                                    creationId={creation.id}
+                                    quotes={creationQuotes}
+                                    payments={creationPayments}
+                                    responsive={responsive}
+                                    isLoading={dashboardRefreshing}
+                                    quotesSectionError={quotesSectionError}
+                                    paymentsSectionError={paymentsSectionError}
+                                    onRetry={reloadDashboard}
+                                />
+                            )}
 
-                                {/* Aprobaciones y Observaciones de Clienta M09 P4 (Zero Trust) */}
-                                {(creation.can_approve_sketches || creation.can_send_observations) && (
+                            {effectiveTab === 'interactions' &&
+                                (creation.can_approve_sketches ||
+                                    creation.can_send_observations) && (
                                     <CreationInteractionPanel
                                         creationId={creation.id}
                                         canApproveSketches={Boolean(creation.can_approve_sketches)}
-                                        canSendObservations={Boolean(creation.can_send_observations)}
+                                        canSendObservations={Boolean(
+                                            creation.can_send_observations,
+                                        )}
                                         canViewSketches={Boolean(creation.can_view_sketches)}
                                         canViewFabrics={Boolean(creation.can_view_fabrics)}
                                         canViewBudget={Boolean(creation.can_view_budget)}
@@ -796,130 +1281,12 @@ export default function ClientCreationDetailScreen() {
                                             isDemoMode ||
                                                 (p4InteractionsRecord?.creationId === creation.id &&
                                                     p4InteractionsRecord.result.status ===
-                                                        'backend_unavailable')
+                                                        'backend_unavailable'),
                                         )}
                                         responsive={responsive}
                                         onSubmitted={loadCreationInteractions}
                                     />
                                 )}
-                            </View>
-
-                            {/* Barra Lateral Editorial (Ficha Técnica y Permisos Autorizados) */}
-                            <View
-                                style={[
-                                    styles.sideColumn,
-                                    responsive.isDesktop && styles.sideColumnDesktop,
-                                ]}
-                            >
-                                <View
-                                    style={[
-                                        styles.sideCard,
-                                        { padding: responsive.cardPadding },
-                                    ]}
-                                >
-                                    <Text style={styles.sectionEyebrow}>FICHA DE LA CREACIÓN</Text>
-                                    <View style={styles.metaList}>
-                                        <View style={styles.metaRow}>
-                                            <Text style={styles.metaLabel}>Categoría</Text>
-                                            <Text style={styles.metaValue}>
-                                                {formatCreationTypeLabel(creation.creation_type)}
-                                            </Text>
-                                        </View>
-                                        {creation.occasion && (
-                                            <View style={styles.metaRow}>
-                                                <Text style={styles.metaLabel}>Ocasión</Text>
-                                                <Text style={styles.metaValue}>
-                                                    {creation.occasion}
-                                                </Text>
-                                            </View>
-                                        )}
-                                        {creation.garment_type && (
-                                            <View style={styles.metaRow}>
-                                                <Text style={styles.metaLabel}>Silueta</Text>
-                                                <Text style={styles.metaValue}>
-                                                    {formatGarmentTypeLabel(creation.garment_type)}
-                                                </Text>
-                                            </View>
-                                        )}
-                                        {creation.target_date && (
-                                            <View style={styles.metaRow}>
-                                                <Text style={styles.metaLabel}>
-                                                    Fecha Objetivo
-                                                </Text>
-                                                <Text style={styles.metaValue}>
-                                                    {formatBogotaDate(creation.target_date)}
-                                                </Text>
-                                            </View>
-                                        )}
-                                        <View style={styles.metaRow}>
-                                            <Text style={styles.metaLabel}>Inicio en Dossier</Text>
-                                            <Text style={styles.metaValue}>
-                                                {formatBogotaDate(creation.created_at)}
-                                            </Text>
-                                        </View>
-                                    </View>
-                                </View>
-
-                                <View
-                                    style={[
-                                        styles.sideCard,
-                                        { padding: responsive.cardPadding },
-                                    ]}
-                                >
-                                    <Text style={styles.sectionEyebrow}>
-                                        ELEMENTOS HABILITADOS
-                                    </Text>
-                                    <View style={styles.permList}>
-                                        <Text style={styles.permItemActive}>
-                                            ✦ Ficha y seguimiento de la prenda
-                                        </Text>
-                                        <Text
-                                            style={
-                                                creation.can_view_sketches
-                                                    ? styles.permItemActive
-                                                    : styles.permItemReserved
-                                            }
-                                        >
-                                            {creation.can_view_sketches
-                                                ? '✦ Bocetos de diseño autorizados'
-                                                : '· Bocetos reservados en taller'}
-                                        </Text>
-                                        <Text
-                                            style={
-                                                creation.can_view_fabrics
-                                                    ? styles.permItemActive
-                                                    : styles.permItemReserved
-                                            }
-                                        >
-                                            {creation.can_view_fabrics
-                                                ? '✦ Selección textil autorizada'
-                                                : '· Selección textil reservada en taller'}
-                                        </Text>
-                                        <Text
-                                            style={
-                                                creation.can_view_fittings
-                                                    ? styles.permItemActive
-                                                    : styles.permItemReserved
-                                            }
-                                        >
-                                            {creation.can_view_fittings
-                                                ? '✦ Pruebas de calce habilitadas'
-                                                : '· Pruebas en coordinación de taller'}
-                                        </Text>
-                                        <Text
-                                            style={
-                                                creation.can_view_budget
-                                                    ? styles.permItemActive
-                                                    : styles.permItemReserved
-                                            }
-                                        >
-                                            {creation.can_view_budget
-                                                ? '✦ Cotización y estado de cuenta habilitados'
-                                                : '· Propuesta económica reservada'}
-                                        </Text>
-                                    </View>
-                                </View>
-                            </View>
                         </View>
 
                         <PortalLegalCard
@@ -1005,32 +1372,109 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         letterSpacing: 1,
     },
-    detailLayout: {
-        gap: 20,
+    fullWidthTabBody: {
+        width: '100%',
+        marginBottom: 8,
     },
-    detailLayoutDesktop: {
+    overviewMetaGrid: {
+        gap: 16,
+    },
+    overviewMetaGridDesktop: {
         flexDirection: 'row',
-        alignItems: 'flex-start',
-        gap: 24,
+        alignItems: 'stretch',
+        gap: 18,
     },
-    mainColumn: {
-        width: '100%',
-    },
-    mainColumnDesktop: {
-        flex: 1.85,
-    },
-    sideColumn: {
-        width: '100%',
-    },
-    sideColumnDesktop: {
+    sideCardHalf: {
         flex: 1,
     },
-    heroCard: {
-        backgroundColor: colors.surface,
+    pieceTabsContainer: {
+        marginBottom: 18,
+        paddingBottom: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: '#E6D9C8',
+    },
+    pieceTabsRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingRight: 8,
+    },
+    pieceTabsWrap: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    pieceTabPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 7,
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+        borderRadius: 999,
+        backgroundColor: '#F5EDE2',
         borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 6,
+        borderColor: '#E0D2BE',
+    },
+    pieceTabPillActive: {
+        backgroundColor: '#171411',
+        borderColor: '#A78350',
+    },
+    pieceTabText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#6E5544',
+        fontFamily: typography.sans,
+    },
+    pieceTabTextActive: {
+        color: '#F8F2E9',
+    },
+    pieceTabCount: {
+        backgroundColor: '#EAE0D2',
+        borderRadius: 999,
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+    },
+    pieceTabCountActive: {
+        backgroundColor: '#DFBD83',
+    },
+    pieceTabCountText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#6E5544',
+    },
+    pieceTabCountTextActive: {
+        color: '#171411',
+    },
+    heroCard: {
+        backgroundColor: '#171411',
+        borderWidth: 1,
+        borderColor: 'rgba(223, 189, 131, 0.38)',
+        borderRadius: 16,
         marginBottom: 20,
+        overflow: 'hidden',
+        position: 'relative',
+    },
+    heroBackdropPhoto: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100%',
+        height: '100%',
+        opacity: 0.32,
+    },
+    heroBackdropScrim: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: 'rgba(23, 20, 17, 0.72)',
+    },
+    heroInnerContent: {
+        position: 'relative',
+        zIndex: 1,
     },
     heroHeaderRow: {
         flexDirection: 'row',
@@ -1038,46 +1482,124 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         flexWrap: 'wrap',
         gap: 8,
-        marginBottom: 10,
+        marginBottom: 12,
     },
-    heroEyebrow: {
-        color: colors.accent,
-        fontSize: 10,
-        fontWeight: '700',
-        letterSpacing: 1.5,
-    },
-    heroStatusBadge: {
-        backgroundColor: colors.surfaceSubtle,
+    heroEyebrowBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: 'rgba(223, 189, 131, 0.14)',
         borderWidth: 1,
-        borderColor: colors.champagneGold,
-        borderRadius: 4,
+        borderColor: 'rgba(223, 189, 131, 0.42)',
+        borderRadius: 999,
         paddingHorizontal: 10,
         paddingVertical: 4,
     },
+    heroEyebrow: {
+        color: '#DFBD83',
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.4,
+    },
+    heroStatusBadge: {
+        backgroundColor: 'rgba(248, 242, 233, 0.94)',
+        borderWidth: 1,
+        borderColor: '#DFBD83',
+        borderRadius: 999,
+        paddingHorizontal: 11,
+        paddingVertical: 4,
+    },
     heroStatusBadgeText: {
-        color: colors.accentDark,
+        color: '#171411',
         fontSize: 11,
-        fontWeight: '600',
+        fontWeight: '700',
     },
     heroTitle: {
-        color: colors.textPrimary,
-        fontSize: 24,
+        color: '#F8F2E9',
+        fontSize: 27,
         fontWeight: '600',
         fontFamily: typography.serif,
-        marginBottom: 10,
+        marginBottom: 8,
     },
     heroTitleMobile: {
-        fontSize: 21,
+        fontSize: 22,
     },
     heroDescription: {
-        color: colors.textSecondary,
+        color: '#E6D9C8',
         fontSize: 13.5,
         lineHeight: 21,
     },
     heroDescriptionMuted: {
-        color: colors.textMuted,
+        color: '#B5A898',
         fontSize: 13,
         lineHeight: 20,
+    },
+    heroMetaChipsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginTop: 14,
+    },
+    heroMetaChip: {
+        backgroundColor: 'rgba(248, 242, 233, 0.08)',
+        borderWidth: 1,
+        borderColor: 'rgba(230, 217, 200, 0.2)',
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+    },
+    heroMetaChipText: {
+        color: '#E6D9C8',
+        fontSize: 11,
+        fontWeight: '500',
+    },
+    heroGoldSummaryChip: {
+        backgroundColor: 'rgba(223, 189, 131, 0.18)',
+        borderWidth: 1,
+        borderColor: 'rgba(223, 189, 131, 0.5)',
+        borderRadius: 999,
+        paddingHorizontal: 11,
+        paddingVertical: 4,
+    },
+    heroGoldSummaryChipText: {
+        color: '#DFBD83',
+        fontSize: 11,
+        fontWeight: '700',
+    },
+    heroProgressWrap: {
+        marginTop: 16,
+        paddingTop: 12,
+        borderTopWidth: 1,
+        borderTopColor: 'rgba(230, 217, 200, 0.16)',
+        gap: 6,
+    },
+    heroProgressHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    heroProgressLabel: {
+        color: '#E6D9C8',
+        fontSize: 11.5,
+        fontWeight: '600',
+    },
+    heroProgressPct: {
+        color: '#DFBD83',
+        fontSize: 12,
+        fontWeight: '700',
+    },
+    heroProgressTrack: {
+        height: 6,
+        borderRadius: 999,
+        backgroundColor: 'rgba(248, 242, 233, 0.14)',
+        overflow: 'hidden',
+    },
+    heroProgressFill: {
+        height: '100%',
+        borderRadius: 999,
+        backgroundColor: '#DFBD83',
     },
     contextCard: {
         backgroundColor: colors.surface,

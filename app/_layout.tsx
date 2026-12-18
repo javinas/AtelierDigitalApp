@@ -225,11 +225,6 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
         const isProductionBuild =
             typeof __DEV__ !== 'undefined' ? !__DEV__ : process.env.NODE_ENV === 'production';
 
-        if (isProductionBuild && isDesignerClientPortal) {
-            router.replace(role === 'admin' ? '/(admin)' : role === 'designer' ? '/(designer)/clients' : '/(client)');
-            return;
-        }
-
         if (isProductionBuild && isClientPortalExperience) {
             router.replace(role === 'client' ? '/(client)' : role === 'admin' ? '/(admin)' : '/(designer)');
             return;

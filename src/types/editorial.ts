@@ -11,7 +11,8 @@ export type EditorialCategory =
     | 'press_interviews'
     | 'collections_launches'
     | 'backstage_experiences'
-    | 'awards_trajectory';
+    | 'awards_trajectory'
+    | 'vip_privileges';
 
 export type EditorialEventStatus =
     | 'upcoming'
@@ -35,6 +36,7 @@ export const EDITORIAL_CATEGORIES: readonly EditorialCategory[] = [
     'collections_launches',
     'backstage_experiences',
     'awards_trajectory',
+    'vip_privileges',
 ];
 
 export const EDITORIAL_EVENT_STATUSES: readonly EditorialEventStatus[] = [
@@ -95,6 +97,7 @@ export interface EditorialEvent {
     external_url: string | null;
     is_published: boolean;
     is_featured: boolean;
+    vip_portal_only?: boolean;
     display_order: number;
     seo_title_es: string;
     seo_title_en: string;
@@ -127,6 +130,7 @@ export interface EditorialPost {
     origin_type: EditorialPostOrigin;
     publication_status: EditorialPublicationStatus;
     is_featured: boolean;
+    vip_portal_only?: boolean;
     display_order: number;
     seo_title_es: string;
     seo_title_en: string;
@@ -182,6 +186,11 @@ export const EDITORIAL_CATEGORY_LABELS: Record<EditorialCategory, EditorialCateg
         code: 'awards_trajectory',
         labelEs: 'Reconocimientos y trayectoria',
         labelEn: 'Awards & Trajectory',
+    },
+    vip_privileges: {
+        code: 'vip_privileges',
+        labelEs: 'Privilegios y ofertas VIP',
+        labelEn: 'VIP Privileges & Offers',
     },
 };
 

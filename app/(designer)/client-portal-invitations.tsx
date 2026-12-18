@@ -1,11 +1,11 @@
 // ==============================================================================
-// ATELIER DIGITAL — RUTA DISEÑADORA: INVITACIONES DEL PORTAL (M09)
+// ATELIER DIGITAL — PANTALLA: PORTAL E INVITACIONES REALES (M09 2.0)
 // Archivo: app/(designer)/client-portal-invitations.tsx
 // ==============================================================================
 
 import React from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { DesignerPortalInvitationsScreen } from '../../src/components/portalInvitations';
+import { RealPortalDesignerConsole } from '../../src/components/portal';
 import { useAuth } from '../../src/context/AuthContext';
 
 export default function DesignerClientPortalInvitationsRoute() {
@@ -14,12 +14,10 @@ export default function DesignerClientPortalInvitationsRoute() {
     const rawClientId = Array.isArray(params.client_id) ? params.client_id[0] : params.client_id;
 
     return (
-        <DesignerPortalInvitationsScreen
+        <RealPortalDesignerConsole
+            initialTab="portals"
             initialClientId={rawClientId}
             onBack={() => router.replace(role === 'admin' ? '/(admin)' : '/(designer)')}
-            onOpenPermissions={(clientId) =>
-                router.push(`/(designer)/client-portal?client_id=${encodeURIComponent(clientId)}`)
-            }
         />
     );
 }

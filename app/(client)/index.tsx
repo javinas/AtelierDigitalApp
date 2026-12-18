@@ -13,9 +13,14 @@
 // 7. Transparencia de entorno y cumplimiento Ley 1581 de 2012 (Habeas Data).
 // ==============================================================================
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    Image,
+    Linking,
+    Modal,
+    Platform,
+    Pressable,
     RefreshControl,
     ScrollView,
     StyleSheet,
@@ -25,8 +30,18 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useAtelierSettings } from '../../src/context/AtelierSettingsContext';
 import { useAuth } from '../../src/context/AuthContext';
 import { useClientPortal } from '../../src/context/ClientPortalContext';
+import { resolvePortalGarmentPhoto } from '../../src/utils/portalGarmentMedia';
+import { fetchPortalEditorialBundle } from '../../src/services/portalEditorialService';
+import { resolveEditorialImageSource } from '../../src/utils/editorialHelpers';
+import { EditorialEvent, EditorialPost } from '../../src/types/editorial';
+import { PortalSalonIcon } from '../../src/components/portalClient/PortalSalonIcons';
+import {
+    openExternalSafely,
+    resolveAtelierWhatsAppUrl,
+} from '../../src/components/portalClient/PortalConciergeModal';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import {
@@ -48,6 +63,7 @@ import {
 import {
     buildAvailablePortalSections,
     PortalSectionKey,
+    PortalSectionNavItem,
 } from '../../src/utils/portalCreationProgress';
 import {
     classifyPortalSectionError,
@@ -61,6 +77,7 @@ import {
     PortalDemoModeBanner,
     PortalErrorBanner,
     PortalLegalCard,
+    PortalMaisonJournalSection,
     PortalProfileCard,
     PortalSectionNav,
     PortalTopBar,
@@ -68,6 +85,7 @@ import {
 
 export default function ClientHomeScreen() {
     const { user, profile } = useAuth();
+    const { publicSettings } = useAtelierSettings();
     const responsive = usePortalResponsive();
     const {
         dashboard,
@@ -80,8 +98,41 @@ export default function ClientHomeScreen() {
         logTelemetryOnce,
     } = useClientPortal();
 
-    const [activeSection, setActiveSection] = useState<PortalSectionKey>('all');
+    const [activeSection, setActiveSection] = useState<PortalSectionKey>('creations');
+    const [hasUserPickedSection, setHasUserPickedSection] = useState<boolean>(false);
+    const [permissionsModalOpen, setPermissionsModalOpen] = useState<boolean>(false);
     const [showPastAppointments, setShowPastAppointments] = useState<boolean>(false);
+
+    const [editorialLoading, setEditorialLoading] = useState<boolean>(true);
+    const [portalEditorialEvents, setPortalEditorialEvents] = useState<EditorialEvent[]>([]);
+    const [portalEditorialPosts, setPortalEditorialPosts] = useState<EditorialPost[]>([]);
+
+    const loadEditorialFeed = useCallback(async () => {
+        setEditorialLoading(true);
+        try {
+            const bundle = await fetchPortalEditorialBundle();
+            setPortalEditorialEvents(bundle.events);
+            setPortalEditorialPosts(bundle.posts);
+        } finally {
+            setEditorialLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+        fetchPortalEditorialBundle()
+            .then((bundle) => {
+                if (!active) return;
+                setPortalEditorialEvents(bundle.events);
+                setPortalEditorialPosts(bundle.posts);
+            })
+            .finally(() => {
+                if (active) setEditorialLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const loadClientDashboard = reloadDashboard;
     const onRefresh = refreshDashboard;
@@ -199,10 +250,69 @@ export default function ClientHomeScreen() {
         ]
     );
 
-    const effectiveSection: PortalSectionKey =
-        activeSection === 'all' || availableSections.some((item) => item.key === activeSection)
-            ? activeSection
-            : 'all';
+    const orderedSections: PortalSectionNavItem[] = useMemo(() => {
+        const specific = availableSections.filter((item) => item.key !== 'all');
+        const allTab = availableSections.find((item) => item.key === 'all');
+        const maisonTab: PortalSectionNavItem = {
+            key: 'maison',
+            label: 'Maison & Journal',
+            count: portalEditorialEvents.length + portalEditorialPosts.length,
+        };
+        const result: PortalSectionNavItem[] = [...specific, maisonTab];
+        if (allTab && specific.length > 1) {
+            result.push(allTab);
+        }
+        return result;
+    }, [availableSections, portalEditorialEvents.length, portalEditorialPosts.length]);
+
+    const featuredMaisonEvent = useMemo(
+        () =>
+            portalEditorialEvents.find((e) => e.is_featured) ||
+            portalEditorialEvents[0] ||
+            null,
+        [portalEditorialEvents],
+    );
+
+    const vipPrivilegesCount = useMemo(
+        () =>
+            portalEditorialEvents.filter((e) => e.category === 'vip_privileges' || e.vip_portal_only)
+                .length +
+            portalEditorialPosts.filter((p) => p.category === 'vip_privileges' || p.vip_portal_only)
+                .length,
+        [portalEditorialEvents, portalEditorialPosts],
+    );
+
+    const firstSpecificSection: PortalSectionKey =
+        orderedSections.find((item) => item.key !== 'all')?.key ?? 'all';
+
+    const effectiveSection: PortalSectionKey = !hasUserPickedSection
+        ? firstSpecificSection
+        : activeSection === 'all' ||
+            orderedSections.some((item) => item.key === activeSection)
+          ? activeSection
+          : firstSpecificSection;
+
+    const financialSummaryChip: string | null = useMemo(() => {
+        if (!hasQuotationsSection) return null;
+        if (commercialQuotes.length === 0) {
+            return payments.length > 0
+                ? `${payments.length} abono${payments.length === 1 ? '' : 's'}`
+                : 'Sin cotización';
+        }
+        const activeQuotes = commercialQuotes.filter(
+            (q) => q.status === 'accepted' || q.status === 'sent',
+        );
+        const refList = activeQuotes.length > 0 ? activeQuotes : commercialQuotes;
+        const hasPendingBalance = refList.some(
+            (q) => typeof q.balance_pending_amount === 'number' && q.balance_pending_amount > 0,
+        );
+        if (!hasPendingBalance && refList.some((q) => q.status === 'accepted')) {
+            return 'Paz y Salvo';
+        }
+        return `${commercialQuotes.length} ${
+            commercialQuotes.length === 1 ? 'cotización' : 'cotizaciones'
+        }`;
+    }, [commercialQuotes, hasQuotationsSection, payments.length]);
 
     useEffect(() => {
         if (!isActiveAccess || dashboard?.isDemoMode) return;
@@ -304,13 +414,47 @@ export default function ClientHomeScreen() {
 
                 {!loading && (
                     <>
-                        {/* Tarjeta de Identidad y Bienvenida */}
+                        {/* Tarjeta de Identidad y Bienvenida — Salón Privado VIP */}
                         <PortalProfileCard
                             access={access}
                             displayName={displayName}
                             displayEmail={displayEmail}
                             displayCity={displayCity}
                             responsive={responsive}
+                            onPressHighlight={(section) => {
+                                setHasUserPickedSection(true);
+                                setActiveSection(section);
+                            }}
+                            onOpenPermissions={() => setPermissionsModalOpen(true)}
+                            salonHighlights={
+                                isActiveAccess || dashboard?.isDemoMode
+                                    ? {
+                                          creationsCount: projection?.creationModules
+                                              .hasAnyVisibleCreation
+                                              ? creations.length
+                                              : null,
+                                          measurementsCount: projection?.globalModules
+                                              .measurementsView
+                                              ? measurementSessions.length
+                                              : null,
+                                          financialSummary: financialSummaryChip,
+                                          fittingsCount: projection?.creationModules
+                                              .hasAnyVisibleFittings
+                                              ? fittingSessions.length
+                                              : null,
+                                          quotesCount: hasQuotationsSection
+                                              ? commercialQuotes.length
+                                              : null,
+                                          nextAppointmentLabel:
+                                              projection?.globalModules.appointmentsView &&
+                                              groupedAppointments.upcoming[0]?.starts_at
+                                                  ? formatBogotaDate(
+                                                        groupedAppointments.upcoming[0].starts_at,
+                                                    )
+                                                  : null,
+                                      }
+                                    : null
+                            }
                         />
 
                         {/* ESTADOS NO ACTIVOS (suspended/revoked, invited, o sin vinculación) */}
@@ -335,113 +479,6 @@ export default function ClientHomeScreen() {
                         ) : (
                             /* ESTADO 4: PORTAL ACTIVO (o vista DEMO explícita sin datos simulados) */
                             <>
-                                {/* Tarjeta de Transparencia de Gobernanza */}
-                                <View style={styles.governanceCard}>
-                                    <View style={styles.governanceHeader}>
-                                        <Text style={styles.governanceEyebrow}>
-                                            GOBERNANZA ZERO TRUST & PRIVACIDAD
-                                        </Text>
-                                        <Text style={styles.governanceTitle}>
-                                            Módulos Habilitados en tu Cuenta
-                                        </Text>
-                                        <Text style={styles.governanceSubtitle}>
-                                            Katherine Carroll administra de forma granular cada interruptor para proteger la confidencialidad de tus piezas.
-                                        </Text>
-                                    </View>
-
-                                    <View style={styles.switchesGrid}>
-                                        <View style={styles.switchStatusRow}>
-                                            <Text style={styles.switchLabel}>
-                                                👗 Creaciones de Alta Costura
-                                            </Text>
-                                            <Text
-                                                style={[
-                                                    styles.switchBadge,
-                                                    projection?.creationModules
-                                                        .hasAnyVisibleCreation
-                                                        ? styles.switchBadgeGranted
-                                                        : styles.switchBadgeRestricted,
-                                                ]}
-                                            >
-                                                {projection?.creationModules.hasAnyVisibleCreation
-                                                    ? 'Autorizado (Doble Candado)'
-                                                    : 'Restringido'}
-                                            </Text>
-                                        </View>
-
-                                        <View style={styles.switchStatusRow}>
-                                            <Text style={styles.switchLabel}>
-                                                📏 Historial de Sesiones de Medidas
-                                            </Text>
-                                            <Text
-                                                style={[
-                                                    styles.switchBadge,
-                                                    projection?.globalModules.measurementsView
-                                                        ? styles.switchBadgeGranted
-                                                        : styles.switchBadgeRestricted,
-                                                ]}
-                                            >
-                                                {projection?.globalModules.measurementsView
-                                                    ? 'Autorizado'
-                                                    : 'Restringido'}
-                                            </Text>
-                                        </View>
-
-                                        <View style={styles.switchStatusRow}>
-                                            <Text style={styles.switchLabel}>
-                                                💼 Cotizaciones Formales
-                                            </Text>
-                                            <Text
-                                                style={[
-                                                    styles.switchBadge,
-                                                    hasQuotationsSection
-                                                        ? styles.switchBadgeGranted
-                                                        : styles.switchBadgeRestricted,
-                                                ]}
-                                            >
-                                                {hasQuotationsSection ? 'Autorizado' : 'Restringido'}
-                                            </Text>
-                                        </View>
-
-                                        <View style={styles.switchStatusRow}>
-                                            <Text style={styles.switchLabel}>
-                                                📅 Agenda & Citas Atelier
-                                            </Text>
-                                            <Text
-                                                style={[
-                                                    styles.switchBadge,
-                                                    projection?.globalModules.appointmentsView
-                                                        ? styles.switchBadgeGranted
-                                                        : styles.switchBadgeRestricted,
-                                                ]}
-                                            >
-                                                {projection?.globalModules.appointmentsView
-                                                    ? 'Autorizado'
-                                                    : 'Restringido'}
-                                            </Text>
-                                        </View>
-
-                                        <View style={styles.switchStatusRow}>
-                                            <Text style={styles.switchLabel}>
-                                                ✦ Pruebas de Calce (Fittings)
-                                            </Text>
-                                            <Text
-                                                style={[
-                                                    styles.switchBadge,
-                                                    projection?.creationModules
-                                                        .hasAnyVisibleFittings
-                                                        ? styles.switchBadgeGranted
-                                                        : styles.switchBadgeRestricted,
-                                                ]}
-                                            >
-                                                {projection?.creationModules.hasAnyVisibleFittings
-                                                    ? 'Autorizado'
-                                                    : 'Restringido'}
-                                            </Text>
-                                        </View>
-                                    </View>
-                                </View>
-
                                 {/* ESTADO VACÍO ZERO TRUST (Si no hay módulos habilitados) */}
                                 {!hasAnySectionToShow && (
                                     <View style={styles.preparationCard}>
@@ -480,9 +517,12 @@ export default function ClientHomeScreen() {
 
                                 {/* NAVEGACIÓN MODULAR DE SECCIONES AUTORIZADAS (M09 P1.3) */}
                                 <PortalSectionNav
-                                    sections={availableSections}
+                                    sections={orderedSections}
                                     activeSection={effectiveSection}
-                                    onSelectSection={setActiveSection}
+                                    onSelectSection={(sec) => {
+                                        setHasUserPickedSection(true);
+                                        setActiveSection(sec);
+                                    }}
                                     responsive={responsive}
                                 />
 
@@ -513,227 +553,327 @@ export default function ClientHomeScreen() {
                                                 </Text>
                                             </View>
                                         ) : (
-                                            creations.map((creation) => (
-                                                <View key={creation.id} style={styles.creationCard}>
-                                                    <View style={styles.creationCardHeader}>
-                                                        <View style={styles.creationTitleWrap}>
-                                                            <Text style={styles.creationTypeBadge}>
-                                                                {formatCreationTypeLabel(
-                                                                    creation.creation_type
+                                            <View
+                                                style={[
+                                                    styles.creationsEditorialGrid,
+                                                    Platform.OS === 'web' &&
+                                                        !responsive.isMobile &&
+                                                        creations.length > 1 &&
+                                                        ({
+                                                            display: 'grid',
+                                                            gridTemplateColumns:
+                                                                'repeat(2, minmax(0, 1fr))',
+                                                            gap: 16,
+                                                            alignItems: 'stretch',
+                                                        } as any),
+                                                ]}
+                                            >
+                                                {creations.map((creation) => {
+                                                    const isPanoramic =
+                                                        creations.length === 1 && !responsive.isMobile;
+                                                    return (
+                                                    <View
+                                                        key={creation.id}
+                                                        style={[
+                                                            styles.creationCard,
+                                                            isPanoramic && styles.creationCardPanoramic,
+                                                        ]}
+                                                    >
+                                                        <View
+                                                            style={[
+                                                                styles.creationPhotoBanner,
+                                                                isPanoramic &&
+                                                                    styles.creationPhotoBannerPanoramic,
+                                                            ]}
+                                                        >
+                                                            <Image
+                                                                source={resolvePortalGarmentPhoto(
+                                                                    creation.garment_type,
+                                                                    creation.creation_type,
                                                                 )}
-                                                            </Text>
+                                                                style={styles.creationPhotoImg}
+                                                                resizeMode="cover"
+                                                            />
+                                                            <View style={styles.creationPhotoScrim} />
+                                                            <View style={styles.creationFloatingBadge}>
+                                                                <Text
+                                                                    style={
+                                                                        styles.creationFloatingBadgeText
+                                                                    }
+                                                                >
+                                                                    {formatCreationTypeLabel(
+                                                                        creation.creation_type,
+                                                                    ).toUpperCase()}
+                                                                </Text>
+                                                            </View>
+                                                            <View style={styles.creationFloatingStatus}>
+                                                                <Text
+                                                                    style={
+                                                                        styles.creationFloatingStatusText
+                                                                    }
+                                                                >
+                                                                    {formatCreationStatusLabel(
+                                                                        creation.status,
+                                                                    )}
+                                                                </Text>
+                                                            </View>
+                                                        </View>
+
+                                                        <View style={styles.creationCardBody}>
                                                             <Text style={styles.creationName}>
                                                                 {creation.name}
                                                             </Text>
-                                                        </View>
-                                                        <View style={styles.creationStatusBadge}>
-                                                            <Text
-                                                                style={
-                                                                    styles.creationStatusBadgeText
-                                                                }
-                                                            >
-                                                                {formatCreationStatusLabel(
-                                                                    creation.status
+
+                                                            {creation.description && (
+                                                                <Text
+                                                                    style={styles.creationDescription}
+                                                                    numberOfLines={3}
+                                                                >
+                                                                    {creation.description}
+                                                                </Text>
+                                                            )}
+
+                                                            <View style={styles.creationDetailsGrid}>
+                                                                {creation.occasion && (
+                                                                    <View style={styles.detailItem}>
+                                                                        <Text style={styles.detailLabel}>
+                                                                            Ocasión
+                                                                        </Text>
+                                                                        <Text style={styles.detailValue}>
+                                                                            {creation.occasion}
+                                                                        </Text>
+                                                                    </View>
                                                                 )}
-                                                            </Text>
+                                                                {creation.target_date && (
+                                                                    <View style={styles.detailItem}>
+                                                                        <Text style={styles.detailLabel}>
+                                                                            Fecha Estimada
+                                                                        </Text>
+                                                                        <Text style={styles.detailValue}>
+                                                                            {formatBogotaDate(
+                                                                                creation.target_date,
+                                                                            )}
+                                                                        </Text>
+                                                                    </View>
+                                                                )}
+                                                                {creation.garment_type && (
+                                                                    <View style={styles.detailItem}>
+                                                                        <Text style={styles.detailLabel}>
+                                                                            Silueta
+                                                                        </Text>
+                                                                        <Text style={styles.detailValue}>
+                                                                            {formatGarmentTypeLabel(
+                                                                                creation.garment_type,
+                                                                            )}
+                                                                        </Text>
+                                                                    </View>
+                                                                )}
+                                                            </View>
+
+                                                            <View style={styles.subPermissionsContainer}>
+                                                                <Text style={styles.subPermissionsHeader}>
+                                                                    EXPERIENCIA HABILITADA EN TU PIEZA:
+                                                                </Text>
+                                                                <View style={styles.subPermissionsRow}>
+                                                                    <View
+                                                                        style={[
+                                                                            styles.subPermPill,
+                                                                            creation.can_view_sketches
+                                                                                ? styles.subPermPillActive
+                                                                                : styles.subPermPillInactive,
+                                                                        ]}
+                                                                    >
+                                                                        <Text
+                                                                            style={[
+                                                                                styles.subPermPillText,
+                                                                                creation.can_view_sketches
+                                                                                    ? styles.subPermPillTextActive
+                                                                                    : styles.subPermPillTextInactive,
+                                                                            ]}
+                                                                        >
+                                                                            {creation.can_view_sketches
+                                                                                ? '✦ Bocetos Autorizados'
+                                                                                : '✦ Bocetos en Taller'}
+                                                                        </Text>
+                                                                    </View>
+
+                                                                    <View
+                                                                        style={[
+                                                                            styles.subPermPill,
+                                                                            creation.can_view_fittings
+                                                                                ? styles.subPermPillActive
+                                                                                : styles.subPermPillInactive,
+                                                                        ]}
+                                                                    >
+                                                                        <Text
+                                                                            style={[
+                                                                                styles.subPermPillText,
+                                                                                creation.can_view_fittings
+                                                                                    ? styles.subPermPillTextActive
+                                                                                    : styles.subPermPillTextInactive,
+                                                                            ]}
+                                                                        >
+                                                                            {creation.can_view_fittings
+                                                                                ? '✦ Pruebas Habilitadas'
+                                                                                : '✦ Pruebas en Taller'}
+                                                                        </Text>
+                                                                    </View>
+
+                                                                    <View
+                                                                        style={[
+                                                                            styles.subPermPill,
+                                                                            creation.can_view_fabrics
+                                                                                ? styles.subPermPillActive
+                                                                                : styles.subPermPillInactive,
+                                                                        ]}
+                                                                    >
+                                                                        <Text
+                                                                            style={[
+                                                                                styles.subPermPillText,
+                                                                                creation.can_view_fabrics
+                                                                                    ? styles.subPermPillTextActive
+                                                                                    : styles.subPermPillTextInactive,
+                                                                            ]}
+                                                                        >
+                                                                            {creation.can_view_fabrics
+                                                                                ? '✦ Telas Autorizadas'
+                                                                                : '✦ Telas en Taller'}
+                                                                        </Text>
+                                                                    </View>
+
+                                                                    {creation.can_approve_sketches && (
+                                                                        <View
+                                                                            style={[
+                                                                                styles.subPermPill,
+                                                                                styles.subPermPillActive,
+                                                                            ]}
+                                                                        >
+                                                                            <Text
+                                                                                style={[
+                                                                                    styles.subPermPillText,
+                                                                                    styles.subPermPillTextActive,
+                                                                                ]}
+                                                                            >
+                                                                                ✦ Aprobación Activa
+                                                                            </Text>
+                                                                        </View>
+                                                                    )}
+
+                                                                    {creation.can_view_budget && (
+                                                                        <View
+                                                                            style={[
+                                                                                styles.subPermPill,
+                                                                                styles.subPermPillActive,
+                                                                            ]}
+                                                                        >
+                                                                            <Text
+                                                                                style={[
+                                                                                    styles.subPermPillText,
+                                                                                    styles.subPermPillTextActive,
+                                                                                ]}
+                                                                            >
+                                                                                ✦ Presupuesto Habilitado
+                                                                            </Text>
+                                                                        </View>
+                                                                    )}
+
+                                                                    {creation.can_send_observations && (
+                                                                        <View
+                                                                            style={[
+                                                                                styles.subPermPill,
+                                                                                styles.subPermPillActive,
+                                                                            ]}
+                                                                        >
+                                                                            <Text
+                                                                                style={[
+                                                                                    styles.subPermPillText,
+                                                                                    styles.subPermPillTextActive,
+                                                                                ]}
+                                                                            >
+                                                                                ✦ Observaciones Activas
+                                                                            </Text>
+                                                                        </View>
+                                                                    )}
+                                                                </View>
+                                                            </View>
+
+                                                            <View style={styles.creationActionRow}>
+                                                                <TouchableOpacity
+                                                                    style={styles.creationDetailButton}
+                                                                    onPress={() =>
+                                                                        router.push({
+                                                                            pathname:
+                                                                                '/(client)/creation/[id]' as any,
+                                                                            params: { id: creation.id },
+                                                                        })
+                                                                    }
+                                                                    activeOpacity={0.85}
+                                                                >
+                                                                    <Text
+                                                                        style={
+                                                                            styles.creationDetailButtonText
+                                                                        }
+                                                                    >
+                                                                        ENTRAR AL DOSSIER DE TU PIEZA
+                                                                    </Text>
+                                                                    <PortalSalonIcon
+                                                                        name="arrowRight"
+                                                                        size={15}
+                                                                        color="#DFBD83"
+                                                                        fillAccent="transparent"
+                                                                    />
+                                                                </TouchableOpacity>
+                                                            </View>
                                                         </View>
                                                     </View>
-
-                                                    {creation.description && (
-                                                        <Text style={styles.creationDescription}>
-                                                            {creation.description}
-                                                        </Text>
-                                                    )}
-
-                                                    <View style={styles.creationDetailsGrid}>
-                                                        {creation.occasion && (
-                                                            <View style={styles.detailItem}>
-                                                                <Text style={styles.detailLabel}>
-                                                                    Ocasión
-                                                                </Text>
-                                                                <Text style={styles.detailValue}>
-                                                                    {creation.occasion}
-                                                                </Text>
-                                                            </View>
-                                                        )}
-                                                        {creation.target_date && (
-                                                            <View style={styles.detailItem}>
-                                                                <Text style={styles.detailLabel}>
-                                                                    Fecha Estimada
-                                                                </Text>
-                                                                <Text style={styles.detailValue}>
-                                                                    {formatBogotaDate(
-                                                                        creation.target_date
-                                                                    )}
-                                                                </Text>
-                                                            </View>
-                                                        )}
-                                                        {creation.garment_type && (
-                                                            <View style={styles.detailItem}>
-                                                                <Text style={styles.detailLabel}>
-                                                                    Silueta
-                                                                </Text>
-                                                                <Text style={styles.detailValue}>
-                                                                    {formatGarmentTypeLabel(
-                                                                        creation.garment_type
-                                                                    )}
-                                                                </Text>
-                                                            </View>
-                                                        )}
-                                                    </View>
-
-                                                    {/* Sub-permisos exactos proyectados por v_portal_creations */}
-                                                    <View style={styles.subPermissionsContainer}>
-                                                        <Text style={styles.subPermissionsHeader}>
-                                                            ELEMENTOS AUTORIZADOS DE ESTA CREACIÓN:
-                                                        </Text>
-                                                        <View style={styles.subPermissionsRow}>
-                                                            <View
-                                                                style={[
-                                                                    styles.subPermPill,
-                                                                    creation.can_view_sketches
-                                                                        ? styles.subPermPillActive
-                                                                        : styles.subPermPillInactive,
-                                                                ]}
-                                                            >
-                                                                <Text
-                                                                    style={[
-                                                                        styles.subPermPillText,
-                                                                        creation.can_view_sketches
-                                                                            ? styles.subPermPillTextActive
-                                                                            : styles.subPermPillTextInactive,
-                                                                    ]}
-                                                                >
-                                                                    {creation.can_view_sketches
-                                                                        ? '✦ Bocetos de Diseño Autorizados'
-                                                                        : '✦ Bocetos Reservados en Taller'}
-                                                                </Text>
-                                                            </View>
-
-                                                            <View
-                                                                style={[
-                                                                    styles.subPermPill,
-                                                                    creation.can_view_fittings
-                                                                        ? styles.subPermPillActive
-                                                                        : styles.subPermPillInactive,
-                                                                ]}
-                                                            >
-                                                                <Text
-                                                                    style={[
-                                                                        styles.subPermPillText,
-                                                                        creation.can_view_fittings
-                                                                            ? styles.subPermPillTextActive
-                                                                            : styles.subPermPillTextInactive,
-                                                                    ]}
-                                                                >
-                                                                    {creation.can_view_fittings
-                                                                        ? '✦ Pruebas de Calce Habilitadas'
-                                                                        : '✦ Pruebas en Coordinación de Taller'}
-                                                                </Text>
-                                                            </View>
-
-                                                            <View
-                                                                style={[
-                                                                    styles.subPermPill,
-                                                                    creation.can_view_fabrics
-                                                                        ? styles.subPermPillActive
-                                                                        : styles.subPermPillInactive,
-                                                                ]}
-                                                            >
-                                                                <Text
-                                                                    style={[
-                                                                        styles.subPermPillText,
-                                                                        creation.can_view_fabrics
-                                                                            ? styles.subPermPillTextActive
-                                                                            : styles.subPermPillTextInactive,
-                                                                    ]}
-                                                                >
-                                                                    {creation.can_view_fabrics
-                                                                        ? '✦ Selección Textil Autorizada'
-                                                                        : '✦ Selección Textil Reservada en Taller'}
-                                                                </Text>
-                                                            </View>
-
-                                                            {creation.can_approve_sketches && (
-                                                                <View
-                                                                    style={[
-                                                                        styles.subPermPill,
-                                                                        styles.subPermPillActive,
-                                                                    ]}
-                                                                >
-                                                                    <Text
-                                                                        style={[
-                                                                            styles.subPermPillText,
-                                                                            styles.subPermPillTextActive,
-                                                                        ]}
-                                                                    >
-                                                                        ✦ Aprobación de Bocetos Activa
-                                                                    </Text>
-                                                                </View>
-                                                            )}
-
-                                                            {creation.can_view_budget && (
-                                                                <View
-                                                                    style={[
-                                                                        styles.subPermPill,
-                                                                        styles.subPermPillActive,
-                                                                    ]}
-                                                                >
-                                                                    <Text
-                                                                        style={[
-                                                                            styles.subPermPillText,
-                                                                            styles.subPermPillTextActive,
-                                                                        ]}
-                                                                    >
-                                                                        ✦ Presupuesto Habilitado
-                                                                    </Text>
-                                                                </View>
-                                                            )}
-
-                                                            {creation.can_send_observations && (
-                                                                <View
-                                                                    style={[
-                                                                        styles.subPermPill,
-                                                                        styles.subPermPillActive,
-                                                                    ]}
-                                                                >
-                                                                    <Text
-                                                                        style={[
-                                                                            styles.subPermPillText,
-                                                                            styles.subPermPillTextActive,
-                                                                        ]}
-                                                                    >
-                                                                        ✦ Observaciones Habilitadas
-                                                                    </Text>
-                                                                </View>
-                                                            )}
-                                                        </View>
-                                                    </View>
-
-                                                    <View style={styles.creationActionRow}>
-                                                        <TouchableOpacity
-                                                            style={styles.creationDetailButton}
-                                                            onPress={() =>
-                                                                router.push({
-                                                                    pathname:
-                                                                        '/(client)/creation/[id]' as any,
-                                                                    params: { id: creation.id },
-                                                                })
-                                                            }
-                                                            activeOpacity={0.85}
-                                                        >
-                                                            <Text
-                                                                style={
-                                                                    styles.creationDetailButtonText
-                                                                }
-                                                            >
-                                                                VER DETALLE Y SEGUIMIENTO →
-                                                            </Text>
-                                                        </TouchableOpacity>
-                                                    </View>
-                                                </View>
-                                            ))
+                                                    );
+                                                })}
+                                            </View>
                                         )}
+
+                                        {effectiveSection === 'creations' && featuredMaisonEvent ? (
+                                            <TouchableOpacity
+                                                style={styles.maisonTeaserCard}
+                                                onPress={() => {
+                                                    setHasUserPickedSection(true);
+                                                    setActiveSection('maison');
+                                                }}
+                                                activeOpacity={0.86}
+                                            >
+                                                <Image
+                                                    source={
+                                                        resolveEditorialImageSource(
+                                                            featuredMaisonEvent.hero_image_path,
+                                                        ) ||
+                                                        resolvePortalGarmentPhoto(
+                                                            creations[0]?.garment_type,
+                                                            creations[0]?.creation_type,
+                                                        )
+                                                    }
+                                                    style={styles.maisonTeaserThumb}
+                                                    resizeMode="cover"
+                                                />
+                                                <View style={styles.maisonTeaserBody}>
+                                                    <Text style={styles.maisonTeaserEyebrow}>
+                                                        ✦ EN LA MAISON AHORA · THE JOURNAL
+                                                        {vipPrivilegesCount > 0
+                                                            ? ` · ${vipPrivilegesCount} PRIVILEGIO${vipPrivilegesCount === 1 ? '' : 'S'} VIP`
+                                                            : ''}
+                                                    </Text>
+                                                    <Text style={styles.maisonTeaserTitle} numberOfLines={1}>
+                                                        {featuredMaisonEvent.title_es}
+                                                    </Text>
+                                                    <Text style={styles.maisonTeaserSub} numberOfLines={2}>
+                                                        Descubre eventos de la diseñadora, logros, publicaciones y beneficios exclusivos de tu Salón Privado.
+                                                    </Text>
+                                                </View>
+                                                <View style={styles.maisonTeaserCta}>
+                                                    <Text style={styles.maisonTeaserCtaText}>
+                                                        Explorar →
+                                                    </Text>
+                                                </View>
+                                            </TouchableOpacity>
+                                        ) : null}
                                     </View>
                                 )}
 
@@ -1159,8 +1299,220 @@ export default function ClientHomeScreen() {
                                         )}
                                     </View>
                                 )}
+                                {/* MÓDULO 6: UNIVERSO MAISON & THE JOURNAL (OPCIÓN B — EVENTOS, MARCA Y PRIVILEGIOS VIP) */}
+                                {effectiveSection === 'maison' && (
+                                    <PortalMaisonJournalSection
+                                        events={portalEditorialEvents}
+                                        posts={portalEditorialPosts}
+                                        loading={editorialLoading}
+                                        responsive={responsive}
+                                        onRefresh={() => void loadEditorialFeed()}
+                                    />
+                                )}
                             </>
                         )}
+
+                        {/* Concierge Directo de Alta Costura */}
+                        <View style={styles.conciergeCard}>
+                            <View style={styles.conciergeTextCol}>
+                                <Text style={styles.conciergeEyebrow}>
+                                    CONCIERGE PERSONALIZADO · ATELIER DE AUTOR
+                                </Text>
+                                <Text style={styles.conciergeTitle}>
+                                    Tu Asesora de Alta Costura · {publicSettings.commercial_name || 'Katherine Carroll'}
+                                </Text>
+                                <Text style={styles.conciergeDesc}>
+                                    ¿Deseas coordinar una prueba privada, consultar detalles de tu prenda o solicitar atención preferencial? Comunícate directamente con nuestro salón.
+                                </Text>
+                            </View>
+                            <View style={styles.conciergeActionsRow}>
+                                {resolveAtelierWhatsAppUrl(
+                                    publicSettings.whatsapp_number,
+                                    publicSettings.contact_phone,
+                                ) ? (
+                                    <TouchableOpacity
+                                        style={styles.conciergePrimaryBtn}
+                                        activeOpacity={0.85}
+                                        onPress={() => {
+                                            const waUrl = resolveAtelierWhatsAppUrl(
+                                                publicSettings.whatsapp_number,
+                                                publicSettings.contact_phone,
+                                            );
+                                            if (waUrl) openExternalSafely(waUrl);
+                                        }}
+                                    >
+                                        <PortalSalonIcon
+                                            name="whatsapp"
+                                            size={15}
+                                            color="#171411"
+                                            fillAccent="transparent"
+                                        />
+                                        <Text style={styles.conciergePrimaryBtnText}>
+                                            WhatsApp Atelier ↗
+                                        </Text>
+                                    </TouchableOpacity>
+                                ) : null}
+                                {publicSettings.contact_email ? (
+                                    <TouchableOpacity
+                                        style={styles.conciergeSecondaryBtn}
+                                        activeOpacity={0.85}
+                                        onPress={() =>
+                                            void Linking.openURL(
+                                                `mailto:${publicSettings.contact_email}?subject=Consulta%20Sal%C3%B3n%20Privado`,
+                                            )
+                                        }
+                                    >
+                                        <PortalSalonIcon
+                                            name="mail"
+                                            size={15}
+                                            color="#DFBD83"
+                                            fillAccent="transparent"
+                                        />
+                                        <Text style={styles.conciergeSecondaryBtnText}>
+                                            Correo Directo
+                                        </Text>
+                                    </TouchableOpacity>
+                                ) : null}
+                            </View>
+                        </View>
+
+                        {/* Modal Discreto de Gobernanza Zero Trust & Privacidad */}
+                        <Modal
+                            visible={permissionsModalOpen}
+                            transparent
+                            animationType="fade"
+                            onRequestClose={() => setPermissionsModalOpen(false)}
+                        >
+                            <View style={styles.modalBackdrop}>
+                                <Pressable
+                                    style={styles.modalBackdropHitbox}
+                                    onPress={() => setPermissionsModalOpen(false)}
+                                />
+                                <View style={styles.modalCard}>
+                                    <View style={styles.modalHeader}>
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={styles.modalEyebrow}>
+                                                GOBERNANZA ZERO TRUST & PRIVACIDAD
+                                            </Text>
+                                            <Text style={styles.modalTitle}>
+                                                Módulos Habilitados en tu Cuenta
+                                            </Text>
+                                        </View>
+                                        <TouchableOpacity
+                                            style={styles.modalCloseBtn}
+                                            onPress={() => setPermissionsModalOpen(false)}
+                                        >
+                                            <Text style={styles.modalCloseBtnText}>✕</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                    <ScrollView style={styles.modalBody}>
+                                        <Text style={styles.governanceSubtitle}>
+                                            Katherine Carroll administra de forma granular cada interruptor para proteger la confidencialidad de tus piezas.
+                                        </Text>
+                                        <View style={[styles.switchesGrid, { marginTop: 12 }]}>
+                                            <View style={styles.switchStatusRow}>
+                                                <View style={styles.switchLabelWrap}>
+                                                    <PortalSalonIcon name="dress" size={15} color="#A78350" />
+                                                    <Text style={styles.switchLabel}>
+                                                        Creaciones de Alta Costura
+                                                    </Text>
+                                                </View>
+                                                <Text
+                                                    style={[
+                                                        styles.switchBadge,
+                                                        projection?.creationModules.hasAnyVisibleCreation
+                                                            ? styles.switchBadgeGranted
+                                                            : styles.switchBadgeRestricted,
+                                                    ]}
+                                                >
+                                                    {projection?.creationModules.hasAnyVisibleCreation
+                                                        ? 'Autorizado (Doble Candado)'
+                                                        : 'Restringido'}
+                                                </Text>
+                                            </View>
+                                            <View style={styles.switchStatusRow}>
+                                                <View style={styles.switchLabelWrap}>
+                                                    <PortalSalonIcon name="ruler" size={15} color="#A78350" />
+                                                    <Text style={styles.switchLabel}>
+                                                        Historial de Sesiones de Medidas
+                                                    </Text>
+                                                </View>
+                                                <Text
+                                                    style={[
+                                                        styles.switchBadge,
+                                                        projection?.globalModules.measurementsView
+                                                            ? styles.switchBadgeGranted
+                                                            : styles.switchBadgeRestricted,
+                                                    ]}
+                                                >
+                                                    {projection?.globalModules.measurementsView
+                                                        ? 'Autorizado'
+                                                        : 'Restringido'}
+                                                </Text>
+                                            </View>
+                                            <View style={styles.switchStatusRow}>
+                                                <View style={styles.switchLabelWrap}>
+                                                    <PortalSalonIcon name="quote" size={15} color="#A78350" />
+                                                    <Text style={styles.switchLabel}>
+                                                        Cotizaciones Formales
+                                                    </Text>
+                                                </View>
+                                                <Text
+                                                    style={[
+                                                        styles.switchBadge,
+                                                        hasQuotationsSection
+                                                            ? styles.switchBadgeGranted
+                                                            : styles.switchBadgeRestricted,
+                                                    ]}
+                                                >
+                                                    {hasQuotationsSection ? 'Autorizado' : 'Restringido'}
+                                                </Text>
+                                            </View>
+                                            <View style={styles.switchStatusRow}>
+                                                <View style={styles.switchLabelWrap}>
+                                                    <PortalSalonIcon name="calendar" size={15} color="#A78350" />
+                                                    <Text style={styles.switchLabel}>
+                                                        Agenda & Citas Atelier
+                                                    </Text>
+                                                </View>
+                                                <Text
+                                                    style={[
+                                                        styles.switchBadge,
+                                                        projection?.globalModules.appointmentsView
+                                                            ? styles.switchBadgeGranted
+                                                            : styles.switchBadgeRestricted,
+                                                    ]}
+                                                >
+                                                    {projection?.globalModules.appointmentsView
+                                                        ? 'Autorizado'
+                                                        : 'Restringido'}
+                                                </Text>
+                                            </View>
+                                            <View style={styles.switchStatusRow}>
+                                                <View style={styles.switchLabelWrap}>
+                                                    <PortalSalonIcon name="fitting" size={15} color="#A78350" />
+                                                    <Text style={styles.switchLabel}>
+                                                        Pruebas de Calce (Fittings)
+                                                    </Text>
+                                                </View>
+                                                <Text
+                                                    style={[
+                                                        styles.switchBadge,
+                                                        projection?.creationModules.hasAnyVisibleFittings
+                                                            ? styles.switchBadgeGranted
+                                                            : styles.switchBadgeRestricted,
+                                                    ]}
+                                                >
+                                                    {projection?.creationModules.hasAnyVisibleFittings
+                                                        ? 'Autorizado'
+                                                        : 'Restringido'}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                    </ScrollView>
+                                </View>
+                            </View>
+                        </Modal>
 
                         {/* Tarjeta de Privacidad, Derechos ARCO y Transparencia Legal (Ley 1581 de 2012) */}
                         <PortalLegalCard
@@ -1362,14 +1714,88 @@ const styles = StyleSheet.create({
         lineHeight: 18,
     },
 
-    /* Tarjeta de Creación de Alta Costura */
+    /* Tarjeta de Creación de Alta Costura — Salón Editorial */
+    creationsEditorialGrid: {
+        gap: 16,
+    },
     creationCard: {
-        backgroundColor: colors.surface,
+        backgroundColor: '#FFFFFF',
         borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 6,
-        padding: 20,
-        marginBottom: 14,
+        borderColor: '#E6D9C8',
+        borderRadius: 14,
+        overflow: 'hidden',
+        justifyContent: 'space-between',
+    },
+    creationCardPanoramic: {
+        width: '100%',
+        flexDirection: 'row',
+        alignItems: 'stretch',
+    },
+    creationPhotoBanner: {
+        width: '100%',
+        height: 175,
+        backgroundColor: '#171411',
+        position: 'relative',
+        overflow: 'hidden',
+    },
+    creationPhotoBannerPanoramic: {
+        width: '40%',
+        minHeight: 280,
+        height: 'auto' as any,
+    },
+    creationPhotoImg: {
+        width: '100%',
+        height: '100%',
+    },
+    creationPhotoScrim: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: 'rgba(23, 20, 17, 0.28)',
+    },
+    creationFloatingBadge: {
+        position: 'absolute',
+        top: 12,
+        left: 12,
+        backgroundColor: 'rgba(23, 20, 17, 0.86)',
+        borderWidth: 1,
+        borderColor: 'rgba(223, 189, 131, 0.5)',
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+    },
+    creationFloatingBadgeText: {
+        color: '#DFBD83',
+        fontSize: 9.5,
+        fontWeight: '700',
+        letterSpacing: 1,
+    },
+    creationFloatingStatus: {
+        position: 'absolute',
+        bottom: 12,
+        right: 12,
+        backgroundColor: 'rgba(248, 242, 233, 0.94)',
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+    },
+    creationFloatingStatusText: {
+        color: '#171411',
+        fontSize: 10.5,
+        fontWeight: '700',
+    },
+    creationCardBody: {
+        flex: 1,
+        padding: 18,
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    switchLabelWrap: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
     },
     creationCardHeader: {
         flexDirection: 'row',
@@ -1726,24 +2152,209 @@ const styles = StyleSheet.create({
         lineHeight: 16,
     },
     creationActionRow: {
-        marginTop: 14,
+        marginTop: 8,
         paddingTop: 12,
         borderTopWidth: 1,
-        borderTopColor: colors.line,
-        alignItems: 'flex-start',
+        borderTopColor: '#EFE6D9',
     },
     creationDetailButton: {
-        backgroundColor: colors.atelierBlack,
+        backgroundColor: '#171411',
         borderWidth: 1,
-        borderColor: colors.champagneGold,
-        borderRadius: 4,
-        paddingHorizontal: 14,
-        paddingVertical: 9,
+        borderColor: '#A78350',
+        borderRadius: 10,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
     },
     creationDetailButtonText: {
-        color: colors.ivoryWarm,
+        color: '#F8F2E9',
         fontSize: 11,
         fontWeight: '700',
         letterSpacing: 1,
+    },
+    conciergeCard: {
+        backgroundColor: '#171411',
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: 'rgba(223, 189, 131, 0.36)',
+        padding: 22,
+        marginTop: 8,
+        marginBottom: 18,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 16,
+    },
+    conciergeTextCol: {
+        flex: 1,
+        minWidth: 240,
+        gap: 4,
+    },
+    conciergeEyebrow: {
+        color: '#A78350',
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.2,
+    },
+    conciergeTitle: {
+        fontFamily: typography.serif,
+        fontSize: 20,
+        color: '#F8F2E9',
+    },
+    conciergeDesc: {
+        fontSize: 12.5,
+        color: '#C9BFB3',
+        lineHeight: 18,
+    },
+    conciergeActionsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    conciergePrimaryBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 7,
+        backgroundColor: '#DFBD83',
+        paddingHorizontal: 15,
+        paddingVertical: 10,
+        borderRadius: 999,
+    },
+    conciergePrimaryBtnText: {
+        color: '#171411',
+        fontSize: 12,
+        fontWeight: '700',
+    },
+    conciergeSecondaryBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 7,
+        borderWidth: 1,
+        borderColor: 'rgba(223, 189, 131, 0.45)',
+        paddingHorizontal: 15,
+        paddingVertical: 10,
+        borderRadius: 999,
+        backgroundColor: 'rgba(248, 242, 233, 0.06)',
+    },
+    conciergeSecondaryBtnText: {
+        color: '#DFBD83',
+        fontSize: 12,
+        fontWeight: '600',
+    },
+    modalBackdrop: {
+        flex: 1,
+        backgroundColor: 'rgba(23, 20, 17, 0.72)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 18,
+    },
+    modalBackdropHitbox: {
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+    },
+    modalCard: {
+        width: '100%',
+        maxWidth: 520,
+        maxHeight: '88%',
+        backgroundColor: '#F8F2E9',
+        borderRadius: 18,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: 'rgba(167, 131, 80, 0.45)',
+    },
+    modalHeader: {
+        backgroundColor: '#171411',
+        padding: 18,
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(223, 189, 131, 0.25)',
+    },
+    modalEyebrow: {
+        color: '#DFBD83',
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 1.2,
+        marginBottom: 4,
+    },
+    modalTitle: {
+        color: '#F8F2E9',
+        fontFamily: typography.serif,
+        fontSize: 19,
+        fontWeight: '700',
+    },
+    modalCloseBtn: {
+        width: 30,
+        height: 30,
+        borderRadius: 15,
+        backgroundColor: 'rgba(248, 242, 233, 0.12)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    modalCloseBtnText: {
+        color: '#F8F2E9',
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    modalBody: {
+        padding: 18,
+    },
+    maisonTeaserCard: {
+        marginTop: 18,
+        backgroundColor: '#171411',
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: 'rgba(223, 189, 131, 0.42)',
+        padding: 14,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 14,
+    },
+    maisonTeaserThumb: {
+        width: 72,
+        height: 86,
+        borderRadius: 10,
+        backgroundColor: '#25201B',
+    },
+    maisonTeaserBody: {
+        flex: 1,
+        minWidth: 200,
+        gap: 3,
+    },
+    maisonTeaserEyebrow: {
+        color: '#DFBD83',
+        fontSize: 9.5,
+        fontWeight: '700',
+        letterSpacing: 1,
+    },
+    maisonTeaserTitle: {
+        fontFamily: typography.serif,
+        color: '#F8F2E9',
+        fontSize: 17,
+        fontWeight: '700',
+    },
+    maisonTeaserSub: {
+        color: '#C9BFB3',
+        fontSize: 12,
+        lineHeight: 17,
+    },
+    maisonTeaserCta: {
+        backgroundColor: '#DFBD83',
+        borderRadius: 999,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+    },
+    maisonTeaserCtaText: {
+        color: '#171411',
+        fontSize: 11.5,
+        fontWeight: '700',
     },
 });

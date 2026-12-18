@@ -110,6 +110,7 @@ function createEmptyEvent(): EditorialEvent {
         external_url: null,
         is_published: false,
         is_featured: false,
+        vip_portal_only: false,
         display_order: 10,
         seo_title_es: '',
         seo_title_en: '',
@@ -141,6 +142,7 @@ function createEmptyPost(): EditorialPost {
         origin_type: 'manual',
         publication_status: 'draft',
         is_featured: false,
+        vip_portal_only: false,
         display_order: 10,
         seo_title_es: '',
         seo_title_en: '',
@@ -1129,6 +1131,27 @@ export function EditorialJournalManager({
                                     {editingEvent.is_featured ? '★ Evento Destacado' : '☆ Marcar como destacado'}
                                 </Text>
                             </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.chip, editingEvent.vip_portal_only && styles.chipActive]}
+                                onPress={() =>
+                                    setEditingEvent((prev) =>
+                                        prev
+                                            ? { ...prev, vip_portal_only: !prev.vip_portal_only }
+                                            : prev,
+                                    )
+                                }
+                            >
+                                <Text
+                                    style={[
+                                        styles.chipText,
+                                        editingEvent.vip_portal_only && styles.chipTextActive,
+                                    ]}
+                                >
+                                    {editingEvent.vip_portal_only
+                                        ? '✦ Exclusivo Clientas Salón M09 (VIP)'
+                                        : '🌐 Web Pública y Salón M09'}
+                                </Text>
+                            </TouchableOpacity>
                         </View>
 
                         <FormButton
@@ -1180,6 +1203,11 @@ export function EditorialJournalManager({
                                                 {ev.is_featured ? (
                                                     <View style={styles.pillFeatured}>
                                                         <Text style={styles.pillFeaturedText}>★ DESTACADO</Text>
+                                                    </View>
+                                                ) : null}
+                                                {ev.vip_portal_only ? (
+                                                    <View style={styles.pillVipOnly}>
+                                                        <Text style={styles.pillVipOnlyText}>✦ SOLO SALÓN M09</Text>
                                                     </View>
                                                 ) : null}
                                                 <Text style={styles.metaChip}>
@@ -1526,6 +1554,27 @@ export function EditorialJournalManager({
                                     {editingPost.is_featured ? '★ Publicación Destacada' : '☆ Marcar como destacada'}
                                 </Text>
                             </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.chip, editingPost.vip_portal_only && styles.chipActive]}
+                                onPress={() =>
+                                    setEditingPost((prev) =>
+                                        prev
+                                            ? { ...prev, vip_portal_only: !prev.vip_portal_only }
+                                            : prev,
+                                    )
+                                }
+                            >
+                                <Text
+                                    style={[
+                                        styles.chipText,
+                                        editingPost.vip_portal_only && styles.chipTextActive,
+                                    ]}
+                                >
+                                    {editingPost.vip_portal_only
+                                        ? '✦ Exclusivo Clientas Salón M09 (VIP)'
+                                        : '🌐 Web Pública y Salón M09'}
+                                </Text>
+                            </TouchableOpacity>
                         </View>
 
                         <FormButton
@@ -1612,6 +1661,11 @@ export function EditorialJournalManager({
                                                 <Text style={styles.metaChip}>
                                                     {EDITORIAL_CATEGORY_LABELS[post.category].labelEs}
                                                 </Text>
+                                                {post.vip_portal_only ? (
+                                                    <View style={styles.pillVipOnly}>
+                                                        <Text style={styles.pillVipOnlyText}>✦ SOLO SALÓN M09</Text>
+                                                    </View>
+                                                ) : null}
                                             </View>
                                             <Text style={styles.dateMeta}>{post.published_date}</Text>
                                         </View>
@@ -2021,6 +2075,19 @@ const styles = StyleSheet.create({
         fontSize: 10,
         fontWeight: '700',
         color: colors.bronze,
+    },
+    pillVipOnly: {
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 3,
+    },
+    pillVipOnlyText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: colors.champagneGold,
     },
     metaChip: {
         fontSize: 11,

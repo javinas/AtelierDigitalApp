@@ -996,3 +996,107 @@ table.pay-table tbody tr:last-child td { border-bottom: none; }
 </body>
 </html>`;
 }
+
+export interface PortalFinancialStatementA4Params {
+    commercialName: string;
+    creationName: string;
+    quoteNumber?: string | null;
+    quoteStatusLabel?: string | null;
+    currencyLabel: string;
+    quotedTotalFormatted: string;
+    paidTotalFormatted: string;
+    pendingBalanceFormatted: string;
+    validUntilFormatted?: string | null;
+    scheduleSummary?: string | null;
+    termsText?: string | null;
+    paymentRows: {
+        dateFormatted: string;
+        typeLabel: string;
+        methodLabel: string;
+        reference: string;
+        amountFormatted: string;
+    }[];
+}
+
+export function buildPortalFinancialStatementHtmlA4(
+    p: PortalFinancialStatementA4Params,
+): string {
+    const rowsHtml =
+        p.paymentRows.length > 0
+            ? p.paymentRows
+                  .map(
+                      (r) => `
+            <tr>
+                <td>${escapePrintHtml(r.dateFormatted)}</td>
+                <td>${escapePrintHtml(r.typeLabel)}</td>
+                <td>${escapePrintHtml(r.methodLabel)}${r.reference ? ` · Ref: ${escapePrintHtml(r.reference)}` : ''}</td>
+                <td class="right">${escapePrintHtml(r.amountFormatted)}</td>
+            </tr>`,
+                  )
+                  .join('')
+            : `<tr><td colspan="4" style="text-align:center;color:#766B62;padding:14px;">Sin abonos registrados hasta la fecha.</td></tr>`;
+
+    return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Estado de Cuenta · ${escapePrintHtml(p.creationName)}</title>
+<style>
+  @page { size: A4; margin: 16mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #171411; background: #FFFFFF; }
+  .sheet { max-width: 760px; margin: 0 auto; padding: 12px 4px; }
+  .top-band { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #DFBD83; padding-bottom: 14px; margin-bottom: 18px; }
+  .brand-eyebrow { font-size: 10px; font-weight: 700; letter-spacing: 1.8px; color: #A78350; margin: 0 0 4px 0; text-transform: uppercase; }
+  .brand-title { font-family: Georgia, serif; font-size: 24px; margin: 0; color: #171411; }
+  .doc-pill { background: #171411; color: #DFBD83; font-size: 10px; font-weight: 700; letter-spacing: 1.1px; padding: 6px 12px; border-radius: 999px; }
+  .info-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; background: #F8F2E9; border: 1px solid #E6D9C8; border-radius: 10px; padding: 14px; margin-bottom: 18px; }
+  .info-lbl { font-size: 10px; font-weight: 700; color: #8A6A4A; letter-spacing: 0.7px; margin: 0 0 3px 0; text-transform: uppercase; }
+  .info-val { font-size: 13px; font-weight: 700; color: #171411; margin: 0; }
+  .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+  .kpi-box { border: 1px solid #E6D9C8; border-radius: 10px; padding: 12px 14px; background: #FAF5EE; }
+  .kpi-lbl { font-size: 10px; font-weight: 700; color: #766B62; letter-spacing: 0.6px; margin: 0 0 4px 0; }
+  .kpi-val { font-family: Georgia, serif; font-size: 18px; font-weight: 700; color: #171411; margin: 0; }
+  .section-lbl { font-size: 11px; font-weight: 700; letter-spacing: 1.1px; color: #8A6A4A; margin: 0 0 8px 0; text-transform: uppercase; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px; }
+  th { text-align: left; padding: 9px 10px; background: #171411; color: #F8F2E9; font-size: 10px; letter-spacing: 0.8px; }
+  td { padding: 9px 10px; border-bottom: 1px solid #E6D9C8; color: #2B241E; }
+  .right { text-align: right; font-weight: 700; }
+  .notes-box { background: #F8F2E9; border: 1px solid #E6D9C8; border-radius: 8px; padding: 12px 14px; font-size: 11px; color: #4C423A; line-height: 1.5; margin-bottom: 18px; }
+  .footer { font-size: 10px; color: #766B62; border-top: 1px solid #E6D9C8; padding-top: 10px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="top-band">
+    <div>
+      <p class="brand-eyebrow">${escapePrintHtml(p.commercialName)} · SALÓN PRIVADO DE CLIENTA</p>
+      <h1 class="brand-title">${escapePrintHtml(p.creationName)}</h1>
+    </div>
+    <div class="doc-pill">${escapePrintHtml(p.quoteStatusLabel || 'ESTADO DE CUENTA')}</div>
+  </div>
+  <div class="info-grid">
+    <div><p class="info-lbl">Referencia</p><p class="info-val">${escapePrintHtml(p.quoteNumber || 'Dossier Privado')}</p></div>
+    <div><p class="info-lbl">Moneda</p><p class="info-val">${escapePrintHtml(p.currencyLabel)}</p></div>
+    <div><p class="info-lbl">Vigencia</p><p class="info-val">${escapePrintHtml(p.validUntilFormatted || 'Vigente en dossier')}</p></div>
+  </div>
+  <div class="kpi-row">
+    <div class="kpi-box"><p class="kpi-lbl">VALOR ACORDADO</p><p class="kpi-val">${escapePrintHtml(p.quotedTotalFormatted)}</p></div>
+    <div class="kpi-box"><p class="kpi-lbl">ABONOS REGISTRADOS</p><p class="kpi-val">${escapePrintHtml(p.paidTotalFormatted)}</p></div>
+    <div class="kpi-box"><p class="kpi-lbl">SALDO PENDIENTE</p><p class="kpi-val">${escapePrintHtml(p.pendingBalanceFormatted)}</p></div>
+  </div>
+  <p class="section-lbl">Historial de Pagos y Abonos</p>
+  <table>
+    <thead><tr><th>Fecha</th><th>Concepto</th><th>Medio / Referencia</th><th class="right">Monto</th></tr></thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  ${
+      p.scheduleSummary || p.termsText
+          ? `<div class="notes-box">${p.scheduleSummary ? `<strong>Plan de pagos:</strong> ${escapePrintHtml(p.scheduleSummary)}<br/>` : ''}${p.termsText ? `<strong>Condiciones:</strong> ${escapePrintHtml(p.termsText)}` : ''}</div>`
+          : ''
+  }
+  <div class="footer">${escapePrintHtml(p.commercialName)} · Documento consultivo emitido desde tu Salón Privado M09</div>
+</div>
+</body>
+</html>`;
+}

@@ -17,13 +17,19 @@
 import React, { useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    Platform,
     StyleSheet,
     Text,
     TouchableOpacity,
     View,
 } from 'react-native';
+import { usePortalPrivacy } from '../../context/PortalPrivacyContext';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
+import {
+    buildPortalFinancialStatementHtmlA4,
+    printEditorialHtmlA4,
+} from '../../utils/editorialPrintA4';
 import {
     PortalCommercialQuoteView,
     PortalCurrencyPaymentBucket,
@@ -53,9 +59,11 @@ export interface CreationFinancialSectionProps {
     paymentsSectionError?: PortalSectionErrorState;
     onRetry?: () => void;
     creationName?: string | null;
+    commercialName?: string | null;
     onPressCreation?: (() => void) | null;
     showSectionTitle?: boolean;
     initialShowHistory?: boolean;
+    privacyMasked?: boolean;
 }
 
 function getBannerTone(displayState: PortalFinancialDisplayState): {
@@ -128,11 +136,16 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
     paymentsSectionError = 'none',
     onRetry,
     creationName = null,
+    commercialName = null,
     onPressCreation = null,
     showSectionTitle = true,
     initialShowHistory = false,
+    privacyMasked,
 }) => {
     const [showQuoteHistory, setShowQuoteHistory] = useState<boolean>(initialShowHistory);
+    const { privacyMode } = usePortalPrivacy();
+    const effectiveMasked = privacyMasked !== undefined ? privacyMasked : privacyMode;
+    const maskAmount = (formatted: string) => (effectiveMasked ? '••••••' : formatted);
 
     const statement = useMemo(
         () =>
@@ -240,7 +253,9 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                         item.isRefund && styles.paymentAmountTextRefund,
                     ]}
                 >
-                    {item.isRefund && !item.formattedAmount.startsWith('−')
+                    {effectiveMasked
+                        ? '••••••'
+                        : item.isRefund && !item.formattedAmount.startsWith('−')
                         ? `− ${item.formattedAmount}`
                         : item.formattedAmount}
                 </Text>
@@ -518,7 +533,7 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                                             : 'Valor Total Cotizado'}
                                     </Text>
                                     <Text style={styles.kpiValuePrimary}>
-                                        {statement.formattedQuotedTotal}
+                                        {maskAmount(statement.formattedQuotedTotal)}
                                     </Text>
                                 </View>
 
@@ -532,7 +547,7 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                                         >
                                             <Text style={styles.kpiLabel}>Abonos Registrados</Text>
                                             <Text style={styles.kpiValuePaid}>
-                                                {statement.formattedAuthoritativePaid}
+                                                {maskAmount(statement.formattedAuthoritativePaid)}
                                             </Text>
                                         </View>
 
@@ -555,7 +570,9 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                                                         styles.kpiValuePaid,
                                                 ]}
                                             >
-                                                {statement.formattedAuthoritativePendingBalance}
+                                                {maskAmount(
+                                                    statement.formattedAuthoritativePendingBalance,
+                                                )}
                                             </Text>
                                         </View>
                                     </>
@@ -572,7 +589,7 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                                         >
                                             <Text style={styles.kpiLabel}>Anticipo Requerido</Text>
                                             <Text style={styles.kpiValueSecondary}>
-                                                {statement.formattedSuggestedAdvance}
+                                                {maskAmount(statement.formattedSuggestedAdvance)}
                                             </Text>
                                         </View>
                                     )}
@@ -592,9 +609,11 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                                                     Subtotal base
                                                 </Text>
                                                 <Text style={styles.breakdownItemValue}>
-                                                    {formatPortalCurrencyAmount(
-                                                        primaryQuote.subtotal_gross,
-                                                        statement.contractCurrency
+                                                    {maskAmount(
+                                                        formatPortalCurrencyAmount(
+                                                            primaryQuote.subtotal_gross,
+                                                            statement.contractCurrency,
+                                                        ),
                                                     )}
                                                 </Text>
                                             </View>
@@ -607,11 +626,12 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                                                     Descuento especial aplicado
                                                 </Text>
                                                 <Text style={styles.breakdownItemDiscount}>
-                                                    −{' '}
-                                                    {formatPortalCurrencyAmount(
-                                                        primaryQuote.discount_amount,
-                                                        statement.contractCurrency
-                                                    )}
+                                                    {effectiveMasked
+                                                        ? '••••••'
+                                                        : `− ${formatPortalCurrencyAmount(
+                                                              primaryQuote.discount_amount,
+                                                              statement.contractCurrency,
+                                                          )}`}
                                                 </Text>
                                             </View>
                                         )}
@@ -625,9 +645,11 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                                                     Subtotal neto
                                                 </Text>
                                                 <Text style={styles.breakdownItemValue}>
-                                                    {formatPortalCurrencyAmount(
-                                                        primaryQuote.subtotal_net,
-                                                        statement.contractCurrency
+                                                    {maskAmount(
+                                                        formatPortalCurrencyAmount(
+                                                            primaryQuote.subtotal_net,
+                                                            statement.contractCurrency,
+                                                        ),
                                                     )}
                                                 </Text>
                                             </View>
@@ -644,9 +666,11 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                                                         : ''}
                                                 </Text>
                                                 <Text style={styles.breakdownItemValue}>
-                                                    {formatPortalCurrencyAmount(
-                                                        primaryQuote.tax_amount,
-                                                        statement.contractCurrency
+                                                    {maskAmount(
+                                                        formatPortalCurrencyAmount(
+                                                            primaryQuote.tax_amount,
+                                                            statement.contractCurrency,
+                                                        ),
                                                     )}
                                                 </Text>
                                             </View>
@@ -799,9 +823,11 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                                             </View>
 
                                             <Text style={styles.historyAmountText}>
-                                                {formatPortalCurrencyAmount(
-                                                    histQuote.total_amount,
-                                                    histQuote.currency
+                                                {maskAmount(
+                                                    formatPortalCurrencyAmount(
+                                                        histQuote.total_amount,
+                                                        histQuote.currency,
+                                                    ),
                                                 )}
                                             </Text>
 
@@ -915,10 +941,60 @@ export const CreationFinancialSection: React.FC<CreationFinancialSectionProps> =
                         </View>
                     )}
 
-                    <Text style={styles.consultativeFootnote}>
-                        Información comercial y estado de cuenta estrictamente consultivos,
-                        sincronizados con administración del Atelier By Katherine Carroll.
-                    </Text>
+                    <View style={styles.footnoteActionRow}>
+                        <Text style={[styles.consultativeFootnote, { flex: 1 }]}>
+                            Información comercial y estado de cuenta estrictamente consultivos,
+                            sincronizados con administración del Atelier By Katherine Carroll.
+                        </Text>
+
+                        {Platform.OS === 'web' &&
+                        (primaryQuote !== null || statement.totalValidMovementsCount > 0) &&
+                        !effectiveMasked ? (
+                            <TouchableOpacity
+                                style={styles.printA4Btn}
+                                activeOpacity={0.85}
+                                onPress={() => {
+                                    const allRows = orderedBuckets.flatMap((b) =>
+                                        b.items.map((it) => ({
+                                            dateFormatted: formatBogotaDate(it.movementDate),
+                                            typeLabel: it.movementTypeLabel,
+                                            methodLabel: it.paymentMethodLabel,
+                                            reference: it.referenceNumber || '',
+                                            amountFormatted: it.formattedAmount,
+                                        })),
+                                    );
+                                    const html = buildPortalFinancialStatementHtmlA4({
+                                        commercialName:
+                                            commercialName ||
+                                            'By Katherine Carroll',
+                                        creationName:
+                                            creationName || 'Creación de Alta Costura',
+                                        quoteNumber: primaryQuote?.quote_number ?? null,
+                                        quoteStatusLabel: statement.statusBadgeLabel,
+                                        currencyLabel: statement.contractCurrency || 'COP',
+                                        quotedTotalFormatted: statement.formattedQuotedTotal,
+                                        paidTotalFormatted: statement.formattedAuthoritativePaid,
+                                        pendingBalanceFormatted:
+                                            statement.formattedAuthoritativePendingBalance,
+                                        validUntilFormatted: primaryQuote?.valid_until
+                                            ? formatBogotaDate(primaryQuote.valid_until)
+                                            : null,
+                                        scheduleSummary,
+                                        termsText,
+                                        paymentRows: allRows,
+                                    });
+                                    printEditorialHtmlA4(
+                                        html,
+                                        `Estado de Cuenta · ${creationName || 'Atelier'}`,
+                                    );
+                                }}
+                            >
+                                <Text style={styles.printA4BtnText}>
+                                    Imprimir / Guardar PDF A4
+                                </Text>
+                            </TouchableOpacity>
+                        ) : null}
+                    </View>
                 </>
             )}
         </View>
@@ -1641,5 +1717,27 @@ const styles = StyleSheet.create({
         lineHeight: 16,
         color: colors.textMuted,
         fontStyle: 'italic',
+    },
+    footnoteActionRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        marginTop: 12,
+    },
+    printA4Btn: {
+        backgroundColor: '#171411',
+        borderWidth: 1,
+        borderColor: '#DFBD83',
+        borderRadius: 999,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+    },
+    printA4BtnText: {
+        color: '#DFBD83',
+        fontSize: 11,
+        fontWeight: '700',
+        fontFamily: typography.sans,
     },
 });

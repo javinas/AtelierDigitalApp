@@ -1,16 +1,11 @@
 // ==============================================================================
-// ATELIER DIGITAL — RUTA: PORTAL DE LA CLIENTA (M09)
+// ATELIER DIGITAL — REDIRECCIÓN CANÓNICA: /mi-portal -> SALÓN PRIVADO (M09)
 // Archivo: app/(client)/mi-portal.tsx
 // ==============================================================================
 
 import React from 'react';
-import { router } from 'expo-router';
-import { ClientPortalExperienceScreen } from '../../src/components/clientPortal';
+import { Redirect } from 'expo-router';
 
 export default function ClientPortalExperienceRoute() {
-    return (
-        <ClientPortalExperienceScreen
-            onBack={() => router.replace('/(client)')}
-        />
-    );
+    return <Redirect href="/(client)" />;
 }

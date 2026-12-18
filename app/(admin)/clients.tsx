@@ -8,13 +8,36 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ClientsModule } from '../../src/components/clients/ClientsModule';
 
 export default function AdminClientsScreen() {
-    const params = useLocalSearchParams<{ tab?: string }>();
+    const params = useLocalSearchParams<{
+        client_id?: string;
+        tab?: string;
+        returnTo?: string;
+        returnLabel?: string;
+    }>();
+
+    const safeReturnTo =
+        typeof params.returnTo === 'string' &&
+        (params.returnTo.startsWith('/(designer)/') || params.returnTo.startsWith('/(admin)/'))
+            ? params.returnTo
+            : null;
+    const safeReturnLabel =
+        safeReturnTo && typeof params.returnLabel === 'string' && params.returnLabel.trim()
+            ? params.returnLabel.trim()
+            : safeReturnTo
+              ? 'Volver al módulo anterior'
+              : null;
+
     return (
         <ClientsModule
             onBack={() => router.replace('/(admin)')}
             titleBack="← Volver a Usuarios y Roles"
+            initialDossierClientId={params.client_id || null}
             initialTab={
                 params.tab === 'pending_registrations' ? 'pending_registrations' : 'directory'
+            }
+            returnOriginLabel={safeReturnLabel}
+            onReturnToOrigin={
+                safeReturnTo ? () => router.replace(safeReturnTo as any) : undefined
             }
         />
     );

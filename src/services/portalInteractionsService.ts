@@ -20,6 +20,8 @@ import {
     PortalViewReadResult,
 } from '../types/portal';
 
+export type { DesignerPortalInteractionRecord };
+
 export interface PortalInteractionsServiceOptions {
     dbClient?: any;
 }
@@ -388,6 +390,56 @@ export async function acknowledgePortalInteraction(
         return {
             ok: false,
             error: err?.message || 'Error inesperado acusando recibo.',
+        };
+    }
+}
+
+/**
+ * Consulta consolidada para Diseñadora / Admin de todas las interacciones P4
+ * en portales privados de clientas (aprobaciones de bocetos y observaciones).
+ */
+export async function fetchAllPortalInteractionsForDesigner(
+    options?: PortalInteractionsServiceOptions,
+): Promise<{
+    data: DesignerPortalInteractionRecord[];
+    error: string | null;
+    pendingMigration: boolean;
+}> {
+    const db = options?.dbClient || supabase;
+    try {
+        const { data, error } = await db
+            .from('client_portal_interactions')
+            .select(
+                'id, portal_access_id, client_id, creation_id, interaction_type, topic, message, status, designer_note, reviewed_at, created_at',
+            )
+            .order('created_at', { ascending: false })
+            .limit(100);
+
+        if (error) {
+            if (isMissingRelationError(error)) {
+                return { data: [], error: null, pendingMigration: true };
+            }
+            return {
+                data: [],
+                error: error.message || 'No fue posible cargar la bandeja P4 del atelier.',
+                pendingMigration: false,
+            };
+        }
+
+        const rows: DesignerPortalInteractionRecord[] = Array.isArray(data)
+            ? data.map((row: any) => ({
+                  ...sanitizeInteractionRow(row),
+                  client_id: String(row?.client_id || ''),
+                  portal_access_id: String(row?.portal_access_id || ''),
+              }))
+            : [];
+
+        return { data: rows, error: null, pendingMigration: false };
+    } catch (err: any) {
+        return {
+            data: [],
+            error: err?.message || 'Error de conexión cargando bandeja P4.',
+            pendingMigration: false,
         };
     }
 }

@@ -861,11 +861,11 @@ export default function DesignerHomeScreen() {
                             </View>
                             <TouchableOpacity
                                 style={styles.experienceButton}
-                                onPress={() => router.push('/(designer)/clients')}
+                                onPress={() => router.push('/(designer)/client-portal' as any)}
                                 activeOpacity={0.88}
                             >
                                 <Text style={styles.experienceButtonText}>
-                                    GESTIONAR PORTALES EN CLIENTAS
+                                    ABRIR CONSOLA PORTAL M09
                                 </Text>
                                 <Text style={styles.experienceButtonArrow}>→</Text>
                             </TouchableOpacity>
