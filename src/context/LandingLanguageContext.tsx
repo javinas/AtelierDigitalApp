@@ -85,6 +85,16 @@ export function LandingLanguageProvider({ children }: { children: React.ReactNod
                 if (metaDesc) {
                     metaDesc.setAttribute('content', trans.seo.description);
                 }
+
+                const ogTitle = document.querySelector('meta[property="og:title"]');
+                if (ogTitle) {
+                    ogTitle.setAttribute('content', trans.seo.title);
+                }
+
+                const ogDesc = document.querySelector('meta[property="og:description"]');
+                if (ogDesc) {
+                    ogDesc.setAttribute('content', trans.seo.description);
+                }
             } catch {
                 // Entornos no navegables
             }

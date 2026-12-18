@@ -3,7 +3,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!_expo/|assets/|favicon\\.ico|metadata\\.json).*)",
+      "source": "/((?!_expo/|assets/|favicon\\.ico|metadata\\.json|robots\\.txt|sitemap\\.xml|og-image\\.jpg).*)",
       "destination": "/index.html"
     }
   ],

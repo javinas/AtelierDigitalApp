@@ -33,12 +33,13 @@ import { removeBrandLogo } from '../../src/services/brandLogoService';
 import {
     AtelierSettingsEditor,
     DesignerSelfProfileSection,
+    LandingConfigEditorPanel,
     SettingsSectionTab,
 } from '../../src/components/settings';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 
-type DesignerCenterTab = SettingsSectionTab | 'profile';
+type DesignerCenterTab = SettingsSectionTab | 'profile' | 'landing';
 
 const NAV_TABS: readonly {
     key: DesignerCenterTab;
@@ -64,6 +65,11 @@ const NAV_TABS: readonly {
         key: 'profile',
         label: '4. Mi Perfil',
         subtitle: 'Datos personales de cuenta',
+    },
+    {
+        key: 'landing',
+        label: '5. Portada Web (A–F)',
+        subtitle: 'Secciones, fotos y textos ES/EN',
     },
 ];
 
@@ -306,6 +312,10 @@ export default function DesignerSettingsScreen() {
                     <View style={styles.mainPanel}>
                         {activeTab === 'profile' ? (
                             <DesignerSelfProfileSection />
+                        ) : activeTab === 'landing' ? (
+                            <LandingConfigEditorPanel
+                                onNotify={(text, isError) => setBanner({ text, isError })}
+                            />
                         ) : (
                             <AtelierSettingsEditor
                                 settings={draft}

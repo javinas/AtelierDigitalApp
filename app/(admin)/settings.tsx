@@ -35,6 +35,7 @@ import { removeBrandLogo } from '../../src/services/brandLogoService';
 import {
     AtelierSettingsEditor,
     DesignerSelfProfileSection,
+    LandingConfigEditorPanel,
     SettingsSectionTab,
 } from '../../src/components/settings';
 import { colors } from '../../src/theme/colors';
@@ -42,7 +43,7 @@ import { typography } from '../../src/theme/typography';
 
 const BRAND_LOGO = require('../../assets/logo_transparent.png');
 
-type AdminSettingsTab = SettingsSectionTab | 'profile';
+type AdminSettingsTab = SettingsSectionTab | 'profile' | 'landing';
 
 const ADMIN_TABS: readonly {
     key: AdminSettingsTab;
@@ -68,6 +69,11 @@ const ADMIN_TABS: readonly {
         key: 'profile',
         label: '4. Mi Perfil',
         subtitle: 'Cuenta personal y contraseña',
+    },
+    {
+        key: 'landing',
+        label: '5. Portada Web (A–F)',
+        subtitle: 'Secciones, fotos y textos ES/EN',
     },
 ];
 
@@ -378,6 +384,10 @@ export default function SettingsScreen() {
                     <View style={styles.mainPanel}>
                         {activeTab === 'profile' ? (
                             <DesignerSelfProfileSection />
+                        ) : activeTab === 'landing' ? (
+                            <LandingConfigEditorPanel
+                                onNotify={(text, isError) => setBanner({ text, isError })}
+                            />
                         ) : (
                             <AtelierSettingsEditor
                                 settings={draft}

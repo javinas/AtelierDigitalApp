@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
     ActivityIndicator,
     Image,
     Linking,
+    Platform,
     ScrollView,
     StyleSheet,
     Text,
@@ -18,11 +19,18 @@ import PublicFooter from '../src/components/PublicFooter';
 import { colors } from '../src/theme/colors';
 import { typography } from '../src/theme/typography';
 import { SERVICES } from '../src/data/servicesData';
+import { supabase } from '../src/supabase';
+import { useAtelierSettings } from '../src/context/AtelierSettingsContext';
+import {
+    buildInstagramUrl,
+    normalizeInstagramHandle,
+} from '../src/utils/atelierFormatters';
 import {
     LegalConsentCheckbox,
     PrivacyNoticeBanner,
 } from '../src/components/PrivacyNoticeBanner';
 import {
+    trackContactClick,
     trackContactFormSubmit,
     trackSocialMediaClick,
 } from '../src/services/webAnalyticsTracker';
@@ -31,7 +39,9 @@ export default function ContactoScreen() {
     const { width } = useWindowDimensions();
     const isDesktop = width >= 940;
     const params = useLocalSearchParams<{ servicio?: string }>();
+    const { publicSettings } = useAtelierSettings();
 
+    const [prevServicioParam, setPrevServicioParam] = useState<string | undefined>(params.servicio);
     // Form states
     const [nombre, setNombre] = useState('');
     const [email, setEmail] = useState('');
@@ -41,6 +51,12 @@ export default function ContactoScreen() {
     );
     const [descripcion, setDescripcion] = useState('');
     const [privacyAccepted, setPrivacyAccepted] = useState(false);
+    const [submitError, setSubmitError] = useState<string | null>(null);
+
+    if (params.servicio && params.servicio !== prevServicioParam) {
+        setPrevServicioParam(params.servicio);
+        setServicioSeleccionado(params.servicio);
+    }
 
     // Error states
     const [errors, setErrors] = useState<{
@@ -54,18 +70,33 @@ export default function ContactoScreen() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isSubmitted, setIsSubmitted] = useState(false);
     const [submittedData, setSubmittedData] = useState<{
+        folio: string;
         nombre: string;
         email: string;
         telefono?: string;
         servicioNombre: string;
         descripcion: string;
+        emailSent: boolean;
+        ackSent: boolean;
+        emailReason?: string | null;
     } | null>(null);
 
-    useEffect(() => {
-        if (params.servicio) {
-            setServicioSeleccionado(params.servicio);
+    const resolveWhatsAppDigits = () => {
+        const raw = (publicSettings.whatsapp_number || publicSettings.contact_phone || '+573052430400').trim();
+        return raw.replace(/[^\d]/g, '') || '573052430400';
+    };
+
+    const openWhatsAppWithText = (messageText: string, source: string) => {
+        trackContactClick(`whatsapp_${source}`);
+        trackSocialMediaClick('whatsapp', source);
+        const digits = resolveWhatsAppDigits();
+        const url = `https://wa.me/${digits}?text=${encodeURIComponent(messageText)}`;
+        if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.open === 'function') {
+            window.open(url, '_blank', 'noopener,noreferrer');
+            return;
         }
-    }, [params.servicio]);
+        Linking.openURL(url).catch((err) => console.warn('Error al abrir WhatsApp:', err));
+    };
 
     const validateForm = () => {
         const newErrors: typeof errors = {};
@@ -96,10 +127,11 @@ export default function ContactoScreen() {
         return Object.keys(newErrors).length === 0;
     };
 
-    const handleSubmit = () => {
+    const handleSubmit = async () => {
         if (!validateForm()) return;
 
         setIsSubmitting(true);
+        setSubmitError(null);
 
         const currentService =
             servicioSeleccionado === 'proteccion-datos'
@@ -107,19 +139,51 @@ export default function ContactoScreen() {
                 : SERVICES.find((s) => s.id === servicioSeleccionado)?.title ||
                   servicioSeleccionado;
 
-        // Simulamos el procesamiento local del formulario validado
-        trackContactFormSubmit(servicioSeleccionado || 'general');
-        setTimeout(() => {
+        try {
+            const { data, error } = await supabase.functions.invoke('send-contact-inquiry-email', {
+                body: {
+                    nombre: nombre.trim(),
+                    email: email.trim(),
+                    telefono: telefono.trim() || undefined,
+                    servicioId: servicioSeleccionado,
+                    servicioNombre: currentService,
+                    descripcion: descripcion.trim(),
+                    privacyAccepted: true,
+                    website: '',
+                },
+            });
+
+            if (error || !data?.success) {
+                setSubmitError(
+                    data?.error ||
+                        error?.message ||
+                        'No pudimos registrar tu solicitud en este momento. Puedes escribirnos directamente por WhatsApp Concierge.'
+                );
+                setIsSubmitting(false);
+                return;
+            }
+
+            trackContactFormSubmit(servicioSeleccionado || 'general');
             setSubmittedData({
+                folio: String(data.folio || 'CON-ATELIER'),
                 nombre: nombre.trim(),
                 email: email.trim(),
                 telefono: telefono.trim() || undefined,
                 servicioNombre: currentService,
                 descripcion: descripcion.trim(),
+                emailSent: Boolean(data.emailSent),
+                ackSent: Boolean(data.ackSent),
+                emailReason: data.emailReason ?? null,
             });
             setIsSubmitting(false);
             setIsSubmitted(true);
-        }, 600);
+        } catch (err: any) {
+            setSubmitError(
+                err?.message ||
+                    'Ocurrió un inconveniente de conexión al enviar tu solicitud. Intenta de nuevo o usa nuestro WhatsApp Concierge.'
+            );
+            setIsSubmitting(false);
+        }
     };
 
     const handleReset = () => {
@@ -129,13 +193,19 @@ export default function ContactoScreen() {
         setDescripcion('');
         setPrivacyAccepted(false);
         setErrors({});
+        setSubmitError(null);
         setIsSubmitted(false);
         setSubmittedData(null);
     };
 
+    const instagramHandle = normalizeInstagramHandle(publicSettings.instagram_handle);
+    const instagramUrl = buildInstagramUrl(publicSettings.instagram_handle);
+    const atelierEmail = (publicSettings.contact_email || 'info@bykatherinecarroll.com').trim();
+    const atelierPhone = (publicSettings.whatsapp_number || publicSettings.contact_phone || '+57 305 243 0400').trim();
+
     const openInstagram = () => {
         trackSocialMediaClick('instagram', 'contacto_page');
-        Linking.openURL('https://www.instagram.com/carrollkatherine/').catch((err) =>
+        Linking.openURL(instagramUrl).catch((err) =>
             console.warn('Error al abrir Instagram:', err)
         );
     };
@@ -181,22 +251,25 @@ export default function ContactoScreen() {
                     {/* Columna Izquierda: Formulario o Confirmación */}
                     <View style={[styles.formContainer, isDesktop && styles.formContainerDesktop]}>
                         {isSubmitted && submittedData ? (
-                            /* Vista de confirmación con explicación transparente de integración */
+                            /* Vista de confirmación real con folio y WhatsApp Concierge */
                             <View style={styles.confirmationBox}>
                                 <View style={styles.confirmationHeader}>
                                     <View style={styles.confirmCheckBadge}>
                                         <Text style={styles.confirmCheckIcon}>✓</Text>
                                     </View>
                                     <Text style={styles.confirmTitle}>
-                                        Consulta preparada con éxito
+                                        Solicitud registrada con éxito
                                     </Text>
                                     <Text style={styles.confirmSubtitle}>
-                                        Gracias por escribirnos, {submittedData.nombre}.
+                                        Gracias por escribirnos, {submittedData.nombre}. Tu
+                                        referencia es {submittedData.folio}.
                                     </Text>
                                 </View>
 
                                 <View style={styles.confirmDetailsCard}>
-                                    <Text style={styles.confirmDetailsHeading}>RESUMEN DE TU SOLICITUD</Text>
+                                    <Text style={styles.confirmDetailsHeading}>
+                                        RESUMEN DE TU SOLICITUD · {submittedData.folio}
+                                    </Text>
                                     <View style={styles.confirmDetailRow}>
                                         <Text style={styles.confirmDetailLabel}>Servicio:</Text>
                                         <Text style={styles.confirmDetailValue}>
@@ -223,25 +296,47 @@ export default function ContactoScreen() {
                                     </View>
                                 </View>
 
-                                {/* Mensaje transparente sobre integración del servicio de correo */}
                                 <View style={styles.technicalNoteBox}>
-                                    <Text style={styles.technicalNoteTitle}>ESTADO DE INTEGRACIÓN TÉCNICA</Text>
+                                    <Text style={styles.technicalNoteTitle}>
+                                        {submittedData.emailSent
+                                            ? 'ENVÍO CONFIRMADO AL ATELIER'
+                                            : 'SOLICITUD GUARDADA EN EL ATELIER'}
+                                    </Text>
                                     <Text style={styles.technicalNoteText}>
-                                        El formulario se encuentra completamente validado y estructurado en
-                                        la aplicación. Para que los mensajes se despachen automáticamente al
-                                        buzón de la diseñadora, está pendiente conectar el servicio de envío
-                                        transaccional (como Resend, SendGrid o Supabase Edge Functions) o el canal
-                                        directo de mensajería comercial verificado.
+                                        {submittedData.emailSent
+                                            ? `Notificamos tu consulta directamente a ${atelierEmail}${
+                                                  submittedData.ackSent
+                                                      ? ` y enviamos un comprobante a ${submittedData.email}.`
+                                                      : '.'
+                                              } Si prefieres atención inmediata, puedes continuar por nuestro Concierge de WhatsApp.`
+                                            : `Tu solicitud quedó registrada bajo el folio ${submittedData.folio}. Para agilizar tu cita de inmediato, también puedes escribirnos por WhatsApp Concierge con el resumen ya preparado.`}
                                     </Text>
                                 </View>
 
                                 <View style={styles.confirmActionsRow}>
                                     <TouchableOpacity
                                         style={styles.resetButton}
+                                        onPress={() =>
+                                            openWhatsAppWithText(
+                                                `Hola Atelier By Katherine Carroll ✨ Acabo de registrar mi consulta (${submittedData.folio}) sobre "${submittedData.servicioNombre}". Nombre: ${submittedData.nombre}.`,
+                                                'contacto_confirmation'
+                                            )
+                                        }
+                                        activeOpacity={0.85}
+                                    >
+                                        <Text style={styles.resetButtonText}>
+                                            CONTINUAR POR WHATSAPP →
+                                        </Text>
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                        style={styles.backHomeButton}
                                         onPress={handleReset}
                                         activeOpacity={0.85}
                                     >
-                                        <Text style={styles.resetButtonText}>ENVIAR OTRA CONSULTA</Text>
+                                        <Text style={styles.backHomeButtonText}>
+                                            ENVIAR OTRA CONSULTA
+                                        </Text>
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
@@ -438,6 +533,12 @@ export default function ContactoScreen() {
                                     )}
                                 </View>
 
+                                {submitError ? (
+                                    <View style={styles.submitErrorBox}>
+                                        <Text style={styles.submitErrorText}>⚠ {submitError}</Text>
+                                    </View>
+                                ) : null}
+
                                 {/* Botón Enviar Consulta */}
                                 <TouchableOpacity
                                     style={styles.submitButton}
@@ -481,8 +582,26 @@ export default function ContactoScreen() {
 
                             <View style={styles.infoRow}>
                                 <Text style={styles.infoLabel}>CANALES DIRECTOS</Text>
-                                <Text style={styles.infoValue}>info@bykatherinecarroll.com</Text>
-                                <Text style={styles.infoValue}>+57 305 243 0400</Text>
+                                <Text style={styles.infoValue}>{atelierEmail}</Text>
+                                <Text style={styles.infoValue}>{atelierPhone}</Text>
+                            </View>
+
+                            <View style={styles.infoRow}>
+                                <Text style={styles.infoLabel}>ATENCIÓN INMEDIATA</Text>
+                                <TouchableOpacity
+                                    style={styles.whatsappSidebarBtn}
+                                    onPress={() =>
+                                        openWhatsAppWithText(
+                                            'Hola Atelier By Katherine Carroll ✨ Me gustaría recibir asesoría y coordinar una cita.',
+                                            'contacto_sidebar'
+                                        )
+                                    }
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={styles.whatsappSidebarBtnText}>
+                                        ✦ CONCIERGE POR WHATSAPP ↗
+                                    </Text>
+                                </TouchableOpacity>
                             </View>
 
                             <View style={styles.infoRow}>
@@ -492,7 +611,9 @@ export default function ContactoScreen() {
                                     onPress={openInstagram}
                                     activeOpacity={0.8}
                                 >
-                                    <Text style={styles.instagramCtaText}>@carrollkatherine en Instagram</Text>
+                                    <Text style={styles.instagramCtaText}>
+                                        {instagramHandle} en Instagram
+                                    </Text>
                                     <Text style={styles.instagramCtaArrow}>↗</Text>
                                 </TouchableOpacity>
                             </View>
@@ -731,6 +852,35 @@ const styles = StyleSheet.create({
         color: '#171411',
         fontSize: 14,
         fontWeight: '700',
+    },
+    submitErrorBox: {
+        backgroundColor: '#FFF3F2',
+        borderWidth: 1,
+        borderColor: '#E5A9A4',
+        borderRadius: 6,
+        padding: 12,
+        marginBottom: 14,
+    },
+    submitErrorText: {
+        color: '#9F2B24',
+        fontSize: 12.5,
+        fontWeight: '600',
+        fontFamily: typography.sans,
+    },
+    whatsappSidebarBtn: {
+        backgroundColor: colors.champagneGold,
+        borderRadius: 4,
+        paddingVertical: 10,
+        paddingHorizontal: 14,
+        alignSelf: 'flex-start',
+        marginTop: 4,
+    },
+    whatsappSidebarBtnText: {
+        color: '#171411',
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 1.2,
+        fontFamily: typography.sans,
     },
     confirmationBox: {
         backgroundColor: '#171411',

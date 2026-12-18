@@ -67,6 +67,63 @@ export interface LandingTranslations {
         pillar3Text: string;
         pillar3Link: string;
     };
+    authorAtelier: {
+        overline: string;
+        headline: string;
+        paragraph1: string;
+        paragraph2: string;
+        portraitBadge: string;
+        portraitName: string;
+        portraitRole: string;
+        workspaceBadge: string;
+        workspaceTitle: string;
+        workspaceAiNote: string;
+        fact1Value: string;
+        fact1Label: string;
+        fact2Value: string;
+        fact2Label: string;
+        fact3Value: string;
+        fact3Label: string;
+        primaryCta: string;
+        secondaryCta: string;
+        runwayProfileLink: string;
+    };
+    bespokeJourney: {
+        overline: string;
+        title: string;
+        subtitle: string;
+        act1Num: string;
+        act1Badge: string;
+        act1Title: string;
+        act1Desc: string;
+        act1Tag1: string;
+        act1Tag2: string;
+        act2Num: string;
+        act2Badge: string;
+        act2Title: string;
+        act2Desc: string;
+        act2Tag1: string;
+        act2Tag2: string;
+        act3Num: string;
+        act3Badge: string;
+        act3Title: string;
+        act3Desc: string;
+        act3Tag1: string;
+        act3Tag2: string;
+        act4Num: string;
+        act4Badge: string;
+        act4Title: string;
+        act4Desc: string;
+        act4Tag1: string;
+        act4Tag2: string;
+        modalityPresencialTitle: string;
+        modalityPresencialDesc: string;
+        modalityVirtualTitle: string;
+        modalityVirtualDesc: string;
+        exclusivityNote: string;
+        primaryCta: string;
+        secondaryCta: string;
+    };
     featuredServices: {
         overline: string;
         title: string;
@@ -202,6 +259,63 @@ export const LANDING_TRANSLATIONS: Record<SupportedLandingLanguage, LandingTrans
             pillar3Text: 'Atención al detalle, selección rigurosa de materiales y propuestas para distintas ocasiones con un proceso creativo guiado de principio a fin.',
             pillar3Link: 'Descubrir Exclusividad →',
         },
+        authorAtelier: {
+            overline: 'LA AUTORA & EL ATELIER · BARRANQUILLA, COLOMBIA',
+            headline: 'Katherine Carroll · Más de 15 años en Alta Costura',
+            paragraph1: 'Diseñadora de modas colombiana con más de 15 años de experiencia en alta costura. Desde su atelier en Villa Carolina, Barranquilla, concibe piezas a medida que equilibran siluetas sofisticadas, fibras naturales y detalles elaborados a mano.',
+            paragraph2: 'Su colección Fall/Winter 2027 «Barranquilla: Alma del Caribe», seleccionada para el showcase especial Made in Colombia de Runway 7 (New York Fashion Week), celebra la herencia caribeña a través del resortwear de lujo y la confección de autor.',
+            portraitBadge: '15+ AÑOS EN ALTA COSTURA',
+            portraitName: 'Katherine Carroll',
+            portraitRole: 'Diseñadora Colombiana · Ready to Wear & Alta Costura',
+            workspaceBadge: 'EL ESPACIO CREATIVO · BARRANQUILLA',
+            workspaceTitle: 'Oficio artesanal, patronaje propio y curaduría textil',
+            workspaceAiNote: '✦ Escena editorial ilustrativa del taller asistida con IA',
+            fact1Value: '+15 Años',
+            fact1Label: 'Experiencia en alta costura y confección a medida',
+            fact2Value: 'Runway 7 NYFW',
+            fact2Label: '10 feb 2027 · 7:00 PM ET · Made in Colombia',
+            fact3Value: 'Alma del Caribe',
+            fact3Label: 'Fibras naturales, siluetas sofisticadas y detalle a mano',
+            primaryCta: 'EXPLORAR EN THE JOURNAL →',
+            secondaryCta: 'SOLICITAR CITA PREVIA',
+            runwayProfileLink: 'Ver ficha oficial en Runway 7 ↗',
+        },
+        bespokeJourney: {
+            overline: 'EL VIAJE BESPOKE · PROCESO DE ALTA COSTURA',
+            title: 'Tu pieza en cuatro actos',
+            subtitle: 'No trabajamos con moldes masivos. Cada proyecto avanza bajo un cronograma acordado según el diseño, sus textiles y la fecha de tu ocasión.',
+            act1Num: 'ACTO I',
+            act1Badge: 'CONSULTA PRIVADA',
+            act1Title: 'Conversación & Visión',
+            act1Desc: 'Escuchamos tu idea, el contexto del evento y tus preferencias de estilo para trazar el punto de partida ideal.',
+            act1Tag1: 'Presencial o Virtual',
+            act1Tag2: 'Asesoría Directa',
+            act2Num: 'ACTO II',
+            act2Badge: 'DISEÑO & CURADURÍA',
+            act2Title: 'Propuesta & Textiles',
+            act2Desc: 'Definimos silueta, paleta de colores, bocetos y selección de sedas, linos, encajes o aplicaciones ornamentales.',
+            act2Tag1: 'Moodboard & Paleta',
+            act2Tag2: 'Curaduría Textil',
+            act3Num: 'ACTO III',
+            act3Badge: 'PATRONAJE & CALCE',
+            act3Title: 'Corte, Armado & Pruebas',
+            act3Desc: 'Tomamos tus medidas, construimos patronaje propio y realizamos sesiones de prueba (fitting) para afinar cada caída.',
+            act3Tag1: 'Patronaje a Medida',
+            act3Tag2: 'Pruebas en Probador',
+            act4Num: 'ACTO IV',
+            act4Badge: 'ACABADOS & ENTREGA',
+            act4Title: 'Detalles & Entrega Final',
+            act4Desc: 'Ejecutamos costuras finas, bordados o pedrería y coordinamos la entrega oficial de tu prenda lista para estrenar.',
+            act4Tag1: 'Acabados a Mano',
+            act4Tag2: 'Entrega Ceremonial',
+            modalityPresencialTitle: 'Atelier Privado · Villa Carolina, Barranquilla',
+            modalityPresencialDesc: 'Atención previa cita en nuestro salón principal para selección de telas, toma de medidas y sesiones de fitting.',
+            modalityVirtualTitle: 'Asesoría Virtual & Coordinación a Distancia',
+            modalityVirtualDesc: 'Primer encuentro por videoconsulta para clientas en otras ciudades o el exterior que desean iniciar su diseño a medida.',
+            exclusivityNote: 'Cupos cuidados por temporada para dedicar el tiempo artesanal que cada prenda merece.',
+            primaryCta: 'AGENDAR CONSULTA INICIAL →',
+            secondaryCta: 'VER PROCESO DE EXCLUSIVIDAD',
+        },
         featuredServices: {
             overline: 'PROPUESTAS DESTACADAS',
             title: 'Conoce nuestras líneas de trabajo',
@@ -334,6 +448,63 @@ export const LANDING_TRANSLATIONS: Record<SupportedLandingLanguage, LandingTrans
             pillar3Title: 'Exclusivity',
             pillar3Text: 'Unwavering attention to detail, rigorous material curation, and guided couture journeys from initial sketch to final fitting.',
             pillar3Link: 'Discover Exclusivity →',
+        },
+        authorAtelier: {
+            overline: 'THE DESIGNER & ATELIER · BARRANQUILLA, COLOMBIA',
+            headline: 'Katherine Carroll · Over 15 Years in Couture',
+            paragraph1: 'Colombian fashion designer with over 15 years of experience in couture. From her atelier in Villa Carolina, Barranquilla, she creates bespoke pieces uniting sophisticated silhouettes, natural fabrics, and handcrafted details.',
+            paragraph2: 'Her Fall/Winter 2027 collection "Barranquilla: Alma del Caribe," featured in Runway 7’s Made in Colombia showcase during New York Fashion Week, celebrates Caribbean heritage through luxury resortwear and signature tailoring.',
+            portraitBadge: '15+ YEARS IN COUTURE',
+            portraitName: 'Katherine Carroll',
+            portraitRole: 'Colombian Fashion Designer · Ready to Wear & Couture',
+            workspaceBadge: 'THE CREATIVE ATELIER · BARRANQUILLA',
+            workspaceTitle: 'Artisanal craftsmanship, bespoke patternmaking & textile curation',
+            workspaceAiNote: '✦ Illustrative editorial atelier scene assisted by AI',
+            fact1Value: '15+ Years',
+            fact1Label: 'Verified experience in haute couture & bespoke craft',
+            fact2Value: 'Runway 7 NYFW',
+            fact2Label: 'Feb 10, 2027 · 7:00 PM ET · Made in Colombia',
+            fact3Value: 'Alma del Caribe',
+            fact3Label: 'Natural fabrics, sophisticated silhouettes & handwork',
+            primaryCta: 'EXPLORE IN THE JOURNAL →',
+            secondaryCta: 'REQUEST PRIVATE APPOINTMENT',
+            runwayProfileLink: 'View official Runway 7 profile ↗',
+        },
+        bespokeJourney: {
+            overline: 'THE BESPOKE JOURNEY · HAUTE COUTURE PROCESS',
+            title: 'Your bespoke piece in four acts',
+            subtitle: 'We never rely on mass-produced molds. Every commission follows a tailored schedule aligned with design complexity, textiles, and your event date.',
+            act1Num: 'ACT I',
+            act1Badge: 'PRIVATE CONSULTATION',
+            act1Title: 'Dialogue & Vision',
+            act1Desc: 'We listen to your inspiration, occasion context, and personal silhouette preferences to establish your creative direction.',
+            act1Tag1: 'In-Atelier or Virtual',
+            act1Tag2: 'Personal Guidance',
+            act2Num: 'ACT II',
+            act2Badge: 'DESIGN & CURATION',
+            act2Title: 'Concept & Textiles',
+            act2Desc: 'We define silhouette architecture, color palette, sketches, and curated natural fabrics, lace, or hand embellishments.',
+            act2Tag1: 'Moodboard & Palette',
+            act2Tag2: 'Textile Selection',
+            act3Num: 'ACT III',
+            act3Badge: 'PATTERNING & FIT',
+            act3Title: 'Cutting, Craft & Fittings',
+            act3Desc: 'We record precise measurements, draft custom patterns, and guide dedicated fitting sessions until every drape feels effortless.',
+            act3Tag1: 'Bespoke Patternmaking',
+            act3Tag2: 'Dedicated Fittings',
+            act4Num: 'ACT IV',
+            act4Badge: 'FINISHING & HANDOVER',
+            act4Title: 'Handwork & Final Delivery',
+            act4Desc: 'We complete couture hand-finishing and beadwork before coordinating the official handover of your finished garment.',
+            act4Tag1: 'Hand-Finished Craft',
+            act4Tag2: 'Official Handover',
+            modalityPresencialTitle: 'Private Atelier · Villa Carolina, Barranquilla',
+            modalityPresencialDesc: 'By-appointment sessions in our primary fitting salon for fabric curation, measurement capture, and fittings.',
+            modalityVirtualTitle: 'Virtual Consultation & Remote Coordination',
+            modalityVirtualDesc: 'Initial video consultation for clients traveling or abroad wishing to begin a custom couture commission.',
+            exclusivityNote: 'Seasonal capacity is carefully paced to protect the artisanal attention every garment requires.',
+            primaryCta: 'BOOK INITIAL CONSULTATION →',
+            secondaryCta: 'EXPLORE EXCLUSIVITY PROCESS',
         },
         featuredServices: {
             overline: 'FEATURED COUTURE COLLECTIONS',
