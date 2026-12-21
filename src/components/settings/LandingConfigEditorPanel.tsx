@@ -19,6 +19,8 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { router } from 'expo-router';
+import { useAuth } from '../../context/AuthContext';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import {
@@ -30,9 +32,18 @@ import {
     fetchPublicLandingConfig,
     saveLandingShowcaseConfig,
 } from '../../services/landingConfigService';
+import { fetchPublicBrandArchive } from '../../services/publicBrandArchiveService';
 import { LandingShowcaseConfig } from '../../types/landingConfig';
 
-type EditorSubTab = 'author' | 'journey' | 'craft' | 'portal' | 'voices' | 'faq' | 'concierge';
+type EditorSubTab =
+    | 'author'
+    | 'journey'
+    | 'craft'
+    | 'portal'
+    | 'voices'
+    | 'faq'
+    | 'concierge'
+    | 'archive';
 
 const SUB_TABS: readonly { key: EditorSubTab; label: string }[] = [
     { key: 'author', label: 'A · Autora & Atelier' },
@@ -42,6 +53,7 @@ const SUB_TABS: readonly { key: EditorSubTab; label: string }[] = [
     { key: 'voices', label: 'D1 · Voces del Atelier' },
     { key: 'faq', label: 'D2 · FAQ VIP' },
     { key: 'concierge', label: 'E · Concierge WhatsApp' },
+    { key: 'archive', label: 'F · Archivo Histórico' },
 ];
 
 export interface LandingConfigEditorPanelProps {
@@ -49,12 +61,18 @@ export interface LandingConfigEditorPanelProps {
 }
 
 export function LandingConfigEditorPanel({ onNotify }: LandingConfigEditorPanelProps) {
+    const { role } = useAuth();
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [schemaPending, setSchemaPending] = useState(false);
     const [subTab, setSubTab] = useState<EditorSubTab>('author');
     const [editLang, setEditLang] = useState<'es' | 'en'>('es');
     const [draft, setDraft] = useState<LandingShowcaseConfig>(() => cloneDefaultLandingConfig());
+    const [archiveSummary, setArchiveSummary] = useState<{
+        modeACount: number;
+        modeBCount: number;
+        periodsCount: number;
+    } | null>(null);
     const [localFeedback, setLocalFeedback] = useState<{ text: string; isError: boolean } | null>(
         null,
     );
@@ -62,10 +80,19 @@ export function LandingConfigEditorPanel({ onNotify }: LandingConfigEditorPanelP
     useEffect(() => {
         let active = true;
         (async () => {
-            const res = await fetchPublicLandingConfig();
+            const [res, modeARes, modeBRes] = await Promise.all([
+                fetchPublicLandingConfig(),
+                fetchPublicBrandArchive({ mode: 'mode_a', limit: 1 }),
+                fetchPublicBrandArchive({ mode: 'mode_b', limit: 1 }),
+            ]);
             if (!active) return;
             setDraft(res.config);
             setSchemaPending(res.schemaPendingMigration);
+            setArchiveSummary({
+                modeACount: modeARes.total_count,
+                modeBCount: modeBRes.total_count,
+                periodsCount: modeARes.periods.length,
+            });
             setLoading(false);
         })();
         return () => {
@@ -326,6 +353,21 @@ export function LandingConfigEditorPanel({ onNotify }: LandingConfigEditorPanelP
                             setDraft((prev) => ({
                                 ...prev,
                                 sections: { ...prev.sections, showConciergeFab: v },
+                            }))
+                        }
+                        trackColor={{ false: '#D8CFC2', true: colors.champagneGold }}
+                    />
+                </View>
+                <View style={styles.toggleRow}>
+                    <Text style={styles.toggleLabel}>
+                        Propuesta F · Archivo Histórico & Legado (/legado)
+                    </Text>
+                    <Switch
+                        value={draft.sections.showBrandArchive}
+                        onValueChange={(v) =>
+                            setDraft((prev) => ({
+                                ...prev,
+                                sections: { ...prev.sections, showBrandArchive: v },
                             }))
                         }
                         trackColor={{ false: '#D8CFC2', true: colors.champagneGold }}
@@ -1212,6 +1254,393 @@ export function LandingConfigEditorPanel({ onNotify }: LandingConfigEditorPanelP
                         }
                         multiline
                         style={[styles.input, styles.textArea]}
+                    />
+                </View>
+            ) : null}
+
+            {/* Sub-tab F · Archivo Histórico & Legado */}
+            {subTab === 'archive' ? (
+                <View style={styles.editorBlock}>
+                    <View style={styles.itemBox}>
+                        <Text style={styles.sectionMiniTitle}>
+                            ESTADO EN VIVO DEL ARCHIVO PÚBLICO
+                        </Text>
+                        <Text style={styles.subtitle}>
+                            {archiveSummary
+                                ? `Modo A elegibles: ${archiveSummary.modeACount} pieza(s) · Modo B (todas las validadas): ${archiveSummary.modeBCount} pieza(s) · Etapas activas: ${archiveSummary.periodsCount}`
+                                : 'Consultando piezas elegibles en Supabase...'}
+                        </Text>
+                        <View style={[styles.presetChipsRow, { marginTop: 6 }]}>
+                            {role === 'designer' ? (
+                                <TouchableOpacity
+                                    style={styles.presetChipActive}
+                                    onPress={() => router.push('/(designer)/brand-archive' as any)}
+                                >
+                                    <Text style={[styles.presetChipText, styles.presetChipTextActive, { paddingHorizontal: 10, paddingVertical: 6 }]}>
+                                        ✦ Curar piezas en Archivo Histórico →
+                                    </Text>
+                                </TouchableOpacity>
+                            ) : null}
+                            <TouchableOpacity
+                                style={[styles.presetChip, { paddingHorizontal: 10, paddingVertical: 6 }]}
+                                onPress={() =>
+                                    router.push({
+                                        pathname: '/legado' as any,
+                                        params: {
+                                            returnTo:
+                                                role === 'admin'
+                                                    ? '/(admin)/settings'
+                                                    : '/(designer)/settings',
+                                            returnLabel: '← Volver a Configuración',
+                                        },
+                                    })
+                                }
+                            >
+                                <Text style={styles.presetChipText}>Abrir vista pública /legado ↗</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.presetChip, { paddingHorizontal: 10, paddingVertical: 6 }]}
+                                onPress={() => router.push('/inicio' as any)}
+                            >
+                                <Text style={styles.presetChipText}>Abrir Landing Pública /inicio ↗</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
+                    <View style={styles.itemBox}>
+                        <Text style={styles.sectionMiniTitle}>
+                            REGLA DE PUBLICACIÓN (SEGURIDAD ZERO-DRAFTS)
+                        </Text>
+                        <View style={styles.presetChipsRow}>
+                            {(
+                                [
+                                    ['mode_a', 'Modo A · Validado + Listo Portafolio / Confirmado'],
+                                    ['mode_b', 'Modo B · Todo lo que esté Validado'],
+                                ] as const
+                            ).map(([modeKey, modeLabel]) => (
+                                <TouchableOpacity
+                                    key={modeKey}
+                                    style={[
+                                        styles.presetChip,
+                                        draft.brandArchive.filter_mode === modeKey &&
+                                            styles.presetChipActive,
+                                    ]}
+                                    onPress={() =>
+                                        setDraft((prev) => ({
+                                            ...prev,
+                                            brandArchive: {
+                                                ...prev.brandArchive,
+                                                filter_mode: modeKey,
+                                            },
+                                        }))
+                                    }
+                                >
+                                    <Text
+                                        style={[
+                                            styles.presetChipText,
+                                            draft.brandArchive.filter_mode === modeKey &&
+                                                styles.presetChipTextActive,
+                                        ]}
+                                    >
+                                        {modeLabel}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+
+                        <Text style={[styles.fieldLabel, { marginTop: 8 }]}>
+                            Cantidad máxima de piezas en la portada (Landing Page)
+                        </Text>
+                        <View style={styles.presetChipsRow}>
+                            {[4, 6, 8, 9, 12].map((limitVal) => (
+                                <TouchableOpacity
+                                    key={limitVal}
+                                    style={[
+                                        styles.presetChip,
+                                        draft.brandArchive.landing_limit === limitVal &&
+                                            styles.presetChipActive,
+                                    ]}
+                                    onPress={() =>
+                                        setDraft((prev) => ({
+                                            ...prev,
+                                            brandArchive: {
+                                                ...prev.brandArchive,
+                                                landing_limit: limitVal,
+                                            },
+                                        }))
+                                    }
+                                >
+                                    <Text
+                                        style={[
+                                            styles.presetChipText,
+                                            draft.brandArchive.landing_limit === limitVal &&
+                                                styles.presetChipTextActive,
+                                        ]}
+                                    >
+                                        {limitVal} piezas
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+
+                        <Text style={[styles.fieldLabel, { marginTop: 8 }]}>
+                            Piezas por página en /legado
+                        </Text>
+                        <View style={styles.presetChipsRow}>
+                            {[12, 24, 36].map((pageSizeVal) => (
+                                <TouchableOpacity
+                                    key={pageSizeVal}
+                                    style={[
+                                        styles.presetChip,
+                                        draft.brandArchive.legado_page_size === pageSizeVal &&
+                                            styles.presetChipActive,
+                                    ]}
+                                    onPress={() =>
+                                        setDraft((prev) => ({
+                                            ...prev,
+                                            brandArchive: {
+                                                ...prev.brandArchive,
+                                                legado_page_size: pageSizeVal,
+                                            },
+                                        }))
+                                    }
+                                >
+                                    <Text
+                                        style={[
+                                            styles.presetChipText,
+                                            draft.brandArchive.legado_page_size === pageSizeVal &&
+                                                styles.presetChipTextActive,
+                                        ]}
+                                    >
+                                        {pageSizeVal} por página
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+
+                        <Text style={[styles.fieldLabel, { marginTop: 8 }]}>Orden cronológico</Text>
+                        <View style={styles.presetChipsRow}>
+                            {(
+                                [
+                                    ['desc', 'Más recientes primero'],
+                                    ['asc', 'Más antiguos primero'],
+                                ] as const
+                            ).map(([dir, dirLabel]) => (
+                                <TouchableOpacity
+                                    key={dir}
+                                    style={[
+                                        styles.presetChip,
+                                        draft.brandArchive.sort_dir === dir &&
+                                            styles.presetChipActive,
+                                    ]}
+                                    onPress={() =>
+                                        setDraft((prev) => ({
+                                            ...prev,
+                                            brandArchive: {
+                                                ...prev.brandArchive,
+                                                sort_dir: dir,
+                                            },
+                                        }))
+                                    }
+                                >
+                                    <Text
+                                        style={[
+                                            styles.presetChipText,
+                                            draft.brandArchive.sort_dir === dir &&
+                                                styles.presetChipTextActive,
+                                        ]}
+                                    >
+                                        {dirLabel}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+
+                        <View style={{ marginTop: 10, gap: 6 }}>
+                            {(
+                                [
+                                    ['include_videos', 'Incluir Reels y videos del archivo'],
+                                    ['show_period_filters', 'Mostrar cintillo y filtros por Etapas'],
+                                    ['show_search_bar', 'Mostrar buscador y barra de filtros en /legado'],
+                                    ['show_year', 'Mostrar año / época'],
+                                    ['show_collection', 'Mostrar colección'],
+                                    ['show_category', 'Mostrar categoría'],
+                                    ['show_palette', 'Mostrar paleta cromática'],
+                                    ['show_description', 'Mostrar descripción editorial'],
+                                    ['show_inquiry_cta', 'Mostrar botón de consulta en Modal Museo'],
+                                ] as const
+                            ).map(([flagKey, flagLabel]) => (
+                                <View key={flagKey} style={styles.toggleRow}>
+                                    <Text style={styles.toggleLabel}>{flagLabel}</Text>
+                                    <Switch
+                                        value={draft.brandArchive[flagKey]}
+                                        onValueChange={(v) =>
+                                            setDraft((prev) => ({
+                                                ...prev,
+                                                brandArchive: {
+                                                    ...prev.brandArchive,
+                                                    [flagKey]: v,
+                                                },
+                                            }))
+                                        }
+                                        trackColor={{ false: '#D8CFC2', true: colors.champagneGold }}
+                                    />
+                                </View>
+                            ))}
+                        </View>
+                    </View>
+
+                    <Text style={styles.fieldLabel}>
+                        Overline ({editLang.toUpperCase()})
+                    </Text>
+                    <TextInput
+                        value={
+                            editLang === 'es'
+                                ? draft.brandArchive.overline_es
+                                : draft.brandArchive.overline_en
+                        }
+                        onChangeText={(text) =>
+                            setDraft((prev) => ({
+                                ...prev,
+                                brandArchive: {
+                                    ...prev.brandArchive,
+                                    [editLang === 'es' ? 'overline_es' : 'overline_en']: text,
+                                },
+                            }))
+                        }
+                        style={styles.input}
+                    />
+
+                    <Text style={styles.fieldLabel}>
+                        Título principal ({editLang.toUpperCase()})
+                    </Text>
+                    <TextInput
+                        value={
+                            editLang === 'es'
+                                ? draft.brandArchive.title_es
+                                : draft.brandArchive.title_en
+                        }
+                        onChangeText={(text) =>
+                            setDraft((prev) => ({
+                                ...prev,
+                                brandArchive: {
+                                    ...prev.brandArchive,
+                                    [editLang === 'es' ? 'title_es' : 'title_en']: text,
+                                },
+                            }))
+                        }
+                        style={styles.input}
+                    />
+
+                    <Text style={styles.fieldLabel}>
+                        Subtítulo ({editLang.toUpperCase()})
+                    </Text>
+                    <TextInput
+                        value={
+                            editLang === 'es'
+                                ? draft.brandArchive.subtitle_es
+                                : draft.brandArchive.subtitle_en
+                        }
+                        onChangeText={(text) =>
+                            setDraft((prev) => ({
+                                ...prev,
+                                brandArchive: {
+                                    ...prev.brandArchive,
+                                    [editLang === 'es' ? 'subtitle_es' : 'subtitle_en']: text,
+                                },
+                            }))
+                        }
+                        multiline
+                        style={[styles.input, styles.textArea]}
+                    />
+
+                    <Text style={styles.fieldLabel}>
+                        Texto CTA Explorar Archivo ({editLang.toUpperCase()})
+                    </Text>
+                    <TextInput
+                        value={
+                            editLang === 'es'
+                                ? draft.brandArchive.cta_explore_es
+                                : draft.brandArchive.cta_explore_en
+                        }
+                        onChangeText={(text) =>
+                            setDraft((prev) => ({
+                                ...prev,
+                                brandArchive: {
+                                    ...prev.brandArchive,
+                                    [editLang === 'es' ? 'cta_explore_es' : 'cta_explore_en']: text,
+                                },
+                            }))
+                        }
+                        style={styles.input}
+                    />
+
+                    <Text style={styles.fieldLabel}>
+                        Texto botón consulta en Modal Museo ({editLang.toUpperCase()})
+                    </Text>
+                    <TextInput
+                        value={
+                            editLang === 'es'
+                                ? draft.brandArchive.modal_inquiry_cta_es
+                                : draft.brandArchive.modal_inquiry_cta_en
+                        }
+                        onChangeText={(text) =>
+                            setDraft((prev) => ({
+                                ...prev,
+                                brandArchive: {
+                                    ...prev.brandArchive,
+                                    [editLang === 'es'
+                                        ? 'modal_inquiry_cta_es'
+                                        : 'modal_inquiry_cta_en']: text,
+                                },
+                            }))
+                        }
+                        style={styles.input}
+                    />
+
+                    <Text style={styles.fieldLabel}>
+                        Mensaje si no hay piezas validadas ({editLang.toUpperCase()})
+                    </Text>
+                    <TextInput
+                        value={
+                            editLang === 'es'
+                                ? draft.brandArchive.empty_note_es
+                                : draft.brandArchive.empty_note_en
+                        }
+                        onChangeText={(text) =>
+                            setDraft((prev) => ({
+                                ...prev,
+                                brandArchive: {
+                                    ...prev.brandArchive,
+                                    [editLang === 'es' ? 'empty_note_es' : 'empty_note_en']: text,
+                                },
+                            }))
+                        }
+                        multiline
+                        style={[styles.input, styles.textArea]}
+                    />
+
+                    <Text style={styles.fieldLabel}>
+                        Título SEO de la página /legado ({editLang.toUpperCase()})
+                    </Text>
+                    <TextInput
+                        value={
+                            editLang === 'es'
+                                ? draft.brandArchive.legado_seo_title_es
+                                : draft.brandArchive.legado_seo_title_en
+                        }
+                        onChangeText={(text) =>
+                            setDraft((prev) => ({
+                                ...prev,
+                                brandArchive: {
+                                    ...prev.brandArchive,
+                                    [editLang === 'es'
+                                        ? 'legado_seo_title_es'
+                                        : 'legado_seo_title_en']: text,
+                                },
+                            }))
+                        }
+                        style={styles.input}
                     />
                 </View>
             ) : null}

@@ -695,13 +695,21 @@ export function ClientsModule({
                     if (onNavigateToPattern) {
                         onNavigateToPattern(params);
                     } else {
+                        const resolvedWorkflow = params.creationId
+                            ? 'creation_pattern'
+                            : 'direct_pattern';
                         router.push({
                             pathname: isAdmin ? '/(admin)/patterns' : '/(designer)/patterns',
                             params: {
+                                workflow: resolvedWorkflow,
                                 client_id: params.clientId,
                                 session_id: params.sessionId || undefined,
                                 creation_id: params.creationId || undefined,
                                 garment_type: params.garmentType || undefined,
+                                execution_id: params.executionId || undefined,
+                                tab: 'cad',
+                                returnTo: isAdmin ? '/(admin)/clients' : '/(designer)/clients',
+                                returnLabel: '← Volver a Clientas M01',
                             },
                         });
                     }
@@ -714,7 +722,11 @@ export function ClientsModule({
                               } else {
                                   router.push({
                                       pathname: '/(designer)/creations',
-                                      params: { creation_id: creationId },
+                                      params: {
+                                          creation_id: creationId,
+                                          returnTo: '/(designer)/clients',
+                                          returnLabel: 'Volver a Clientas M01',
+                                      },
                                   });
                               }
                           }

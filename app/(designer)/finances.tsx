@@ -15,7 +15,11 @@ export default function DesignerFinancesRoute() {
             onOpenCreation={(creationId: string) => {
                 router.push({
                     pathname: '/(designer)/creations',
-                    params: { creation_id: creationId },
+                    params: {
+                        creation_id: creationId,
+                        returnTo: '/(designer)/finances',
+                        returnLabel: 'Volver a Finanzas M07',
+                    },
                 });
             }}
         />

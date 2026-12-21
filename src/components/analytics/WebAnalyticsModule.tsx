@@ -22,6 +22,7 @@ import {
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import type {
+    AnalyticsLandingPageRow,
     AnalyticsPeriodPreset,
     AnalyticsTopPageRow,
     WebAnalyticsReportResponse,
@@ -206,6 +207,26 @@ export function WebAnalyticsModule({
         });
         return rows;
     }, [report?.topPages, sortKey, sortDesc]);
+
+    const consolidatedLandingPages: AnalyticsLandingPageRow[] = useMemo(() => {
+        const map = new Map<string, AnalyticsLandingPageRow>();
+        for (const lp of report?.behavior?.landingPages || []) {
+            const pathKey = (lp.path || '/').trim() || '/';
+            const existing = map.get(pathKey);
+            if (existing) {
+                existing.sessions += lp.sessions || 0;
+                existing.visitors += lp.visitors || 0;
+            } else {
+                map.set(pathKey, {
+                    path: pathKey,
+                    title: lp.title || pathKey,
+                    sessions: lp.sessions || 0,
+                    visitors: lp.visitors || 0,
+                });
+            }
+        }
+        return Array.from(map.values()).sort((a, b) => b.sessions - a.sessions);
+    }, [report?.behavior?.landingPages]);
 
     const handleExportCsv = () => {
         if (!report || report.status !== 'ok') return;
@@ -610,8 +631,8 @@ export function WebAnalyticsModule({
                         {sortedTopPages.length === 0 ? (
                             <Text style={styles.emptyTableText}>No hay páginas públicas registradas.</Text>
                         ) : (
-                            sortedTopPages.map((p) => (
-                                <View key={p.path} style={styles.tableRow}>
+                            sortedTopPages.map((p, idx) => (
+                                <View key={`${p.path}-${idx}`} style={styles.tableRow}>
                                     <View style={{ flex: 2.3, paddingRight: 8 }}>
                                         <Text style={styles.tablePageTitle} numberOfLines={1}>
                                             {p.title}
@@ -696,11 +717,11 @@ export function WebAnalyticsModule({
 
                                 <View style={styles.behaviorSubBlock}>
                                     <Text style={styles.subBlockTitle}>Páginas de entrada</Text>
-                                    {(report?.behavior?.landingPages || []).length === 0 ? (
+                                    {consolidatedLandingPages.length === 0 ? (
                                         <Text style={styles.emptyTableText}>Sin páginas de entrada.</Text>
                                     ) : (
-                                        (report?.behavior?.landingPages || []).map((lp) => (
-                                            <View key={lp.path} style={styles.simpleListRow}>
+                                        consolidatedLandingPages.map((lp, idx) => (
+                                            <View key={`${lp.path}-${idx}`} style={styles.simpleListRow}>
                                                 <Text style={styles.simpleListLabel} numberOfLines={1}>
                                                     {lp.path}
                                                 </Text>

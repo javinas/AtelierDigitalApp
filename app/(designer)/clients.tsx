@@ -29,6 +29,7 @@ export default function DesignerClientsScreen() {
 
     return (
         <ClientsModule
+            key={`${params.client_id || 'dir'}-${params.tab || 'dir'}-${params.returnTo || ''}`}
             onBack={() => router.replace('/(designer)')}
             titleBack="← Volver al Atelier Diseñadora"
             initialDossierClientId={params.client_id || null}

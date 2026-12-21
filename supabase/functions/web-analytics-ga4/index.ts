@@ -636,14 +636,27 @@ serve(async (req: Request): Promise<Response> => {
             count: eventCounts.get(eventName) ?? 0,
         }));
 
-        const landingPages = (reports[6]?.rows || [])
-            .map((row: any) => ({
-                path: normalizePath(dimValue(row, 0)),
-                title: normalizePath(dimValue(row, 0)),
-                sessions: metricNumber(row, 0),
-                visitors: metricNumber(row, 1),
-            }))
-            .filter((p: any) => isPublicCommercialPath(p.path))
+        const landingPagesMap = new Map<string, { path: string; title: string; sessions: number; visitors: number }>();
+        for (const row of reports[6]?.rows || []) {
+            const path = normalizePath(dimValue(row, 0));
+            if (!isPublicCommercialPath(path)) continue;
+            const sessions = metricNumber(row, 0);
+            const visitors = metricNumber(row, 1);
+            const prev = landingPagesMap.get(path);
+            if (prev) {
+                prev.sessions += sessions;
+                prev.visitors += visitors;
+            } else {
+                landingPagesMap.set(path, {
+                    path,
+                    title: path,
+                    sessions,
+                    visitors,
+                });
+            }
+        }
+        const landingPages = Array.from(landingPagesMap.values())
+            .sort((a, b) => b.sessions - a.sessions)
             .slice(0, 8);
 
         // 4.5 Dispositivos

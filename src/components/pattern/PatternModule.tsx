@@ -28,6 +28,8 @@ interface PatternModuleProps {
     initialSessionId?: string | null;
     initialCreationId?: string | null;
     initialGarmentType?: GarmentType | null;
+    initialExecutionId?: string | null;
+    initialTab?: 'garment' | 'cad' | 'fitting' | 'specifications' | 'history' | null;
     initialWorkflow?: 'hub' | 'measurements' | 'direct_pattern' | 'creation_pattern' | 'free_pattern' | null;
 }
 
@@ -38,6 +40,8 @@ export function PatternModule({
     initialSessionId,
     initialCreationId,
     initialGarmentType,
+    initialExecutionId,
+    initialTab,
     initialWorkflow,
 }: PatternModuleProps) {
     const state = usePatternStudioState({
@@ -45,6 +49,8 @@ export function PatternModule({
         initialSessionId,
         initialCreationId,
         initialGarmentType,
+        initialExecutionId,
+        initialTab,
         initialWorkflow,
     });
 
@@ -353,6 +359,27 @@ export function PatternModule({
                             setStagedAdjustments([]);
                             setActiveWorkflow('free_pattern');
                             setActiveStudioTab('garment');
+                        }}
+                        onOpenRecentExecution={(target) => {
+                            const workflow = target.creationId
+                                ? 'creation_pattern'
+                                : target.clientId
+                                ? 'direct_pattern'
+                                : 'free_pattern';
+                            router.push({
+                                pathname: '/(designer)/patterns',
+                                params: {
+                                    workflow,
+                                    execution_id: target.executionId,
+                                    client_id: target.clientId || '',
+                                    session_id: target.sessionId || '',
+                                    creation_id: target.creationId || '',
+                                    garment_type: target.garmentType || '',
+                                    tab: 'cad',
+                                    returnTo: '/(designer)/patterns?workflow=hub',
+                                    returnLabel: '← Volver a Módulo 02',
+                                },
+                            });
                         }}
                     />
                 )}

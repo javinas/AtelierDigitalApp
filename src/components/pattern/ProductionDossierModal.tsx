@@ -1090,14 +1090,18 @@ const styles = StyleSheet.create({
     },
     tabsRow: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         backgroundColor: '#EDE5D6',
         borderBottomWidth: 1,
         borderBottomColor: '#D8CBB6',
     },
     tabBtn: {
-        flex: 1,
+        flexGrow: 1,
+        flexBasis: 110,
         paddingVertical: 12,
+        paddingHorizontal: 8,
         alignItems: 'center',
+        justifyContent: 'center',
         borderBottomWidth: 3,
         borderBottomColor: 'transparent',
         ...Platform.select({

@@ -26,6 +26,7 @@ import {
 } from '../../services/patternService';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
+import { resolveCanonicalGarmentTitle } from '../../utils/clientPatternLineageHelper';
 import {
     AdjustmentDirection,
     AdjustmentType,
@@ -227,11 +228,15 @@ export function PatternAdjustmentsModal({
                 <View style={styles.container}>
                     {/* Header */}
                     <View style={styles.header}>
-                        <View>
-                            <Text style={styles.superTitle}>MÓDULO 02 · FITTING & AJUSTES</Text>
+                        <View style={styles.headerTextCol}>
+                            <Text style={styles.superTitle}>✦ MÓDULO 02 · FITTING & AJUSTES</Text>
                             <Text style={styles.title}>Prueba de Vestuario del Patrón</Text>
                             <Text style={styles.subtitle}>
-                                Patrón Base: {execution?.version_label || 'v1.0'} ({execution?.garment_type}) · Inmutabilidad Protegida
+                                Patrón Base: {execution?.version_label || 'v1.0'} (
+                                {execution?.garment_type
+                                    ? resolveCanonicalGarmentTitle(execution.garment_type)
+                                    : 'Prenda'}
+                                ) · Inmutabilidad Protegida
                             </Text>
                         </View>
                         <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -629,57 +634,70 @@ export function PatternAdjustmentsModal({
 const styles = StyleSheet.create({
     overlay: {
         flex: 1,
-        backgroundColor: 'rgba(23, 20, 17, 0.70)',
+        backgroundColor: 'rgba(17, 14, 11, 0.74)',
         justifyContent: 'center',
         alignItems: 'center',
-        padding: 16,
+        padding: 14,
     },
     container: {
-        backgroundColor: colors.surface,
-        borderRadius: 8,
+        backgroundColor: '#FBF8F3',
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: colors.border,
+        borderColor: 'rgba(200, 168, 112, 0.45)',
         width: '100%',
-        maxWidth: 680,
+        maxWidth: 720,
         maxHeight: '92%',
         overflow: 'hidden',
     },
     header: {
-        padding: 20,
-        backgroundColor: colors.surfaceSubtle,
+        padding: 18,
+        backgroundColor: '#171411',
         borderBottomWidth: 1,
-        borderBottomColor: colors.border,
+        borderBottomColor: 'rgba(200, 168, 112, 0.35)',
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'flex-start',
+        gap: 10,
+    },
+    headerTextCol: {
+        flex: 1,
+        paddingRight: 8,
     },
     superTitle: {
         fontSize: 10,
-        letterSpacing: 2,
-        fontWeight: '700',
-        color: colors.accent,
-        marginBottom: 2,
+        letterSpacing: 1.8,
+        fontWeight: '800',
+        color: '#C8A870',
+        marginBottom: 3,
     },
     title: {
-        fontSize: 18,
-        fontWeight: '600',
-        color: colors.textPrimary,
+        fontSize: 19,
+        fontWeight: '700',
+        color: '#FBF8F3',
         fontFamily: typography.serif,
     },
     subtitle: {
         fontSize: 12,
-        color: colors.textSecondary,
+        color: '#C9BCAE',
         marginTop: 3,
     },
     closeBtn: {
-        padding: 6,
+        width: 34,
+        height: 34,
+        borderRadius: 17,
+        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.3)',
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     closeBtnText: {
-        fontSize: 18,
-        color: colors.textSecondary,
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#F5EFE6',
     },
     scrollContent: {
-        padding: 20,
+        padding: 18,
     },
     sectionLabel: {
         fontSize: 11,
@@ -691,7 +709,8 @@ const styles = StyleSheet.create({
     },
     resultToggleRow: {
         flexDirection: 'row',
-        gap: 12,
+        flexWrap: 'wrap',
+        gap: 10,
         marginBottom: 16,
     },
     resultBtn: {
@@ -948,8 +967,8 @@ const styles = StyleSheet.create({
         backgroundColor: colors.surfaceSubtle,
     },
     contextTabActive: {
-        backgroundColor: colors.accent,
-        borderColor: colors.accent,
+        backgroundColor: '#171411',
+        borderColor: '#C8A870',
     },
     contextTabText: {
         fontSize: 11,
@@ -958,7 +977,7 @@ const styles = StyleSheet.create({
         color: colors.textSecondary,
     },
     contextTabTextActive: {
-        color: '#FFFFFF',
+        color: '#EAD6B2',
     },
     technicalContextCard: {
         padding: 16,
@@ -993,10 +1012,12 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     kvItem: {
-        width: '48%',
+        flexGrow: 1,
+        flexBasis: 140,
+        minWidth: 130,
         padding: 8,
         backgroundColor: colors.surface,
-        borderRadius: 4,
+        borderRadius: 6,
         borderWidth: 1,
         borderColor: colors.border,
     },

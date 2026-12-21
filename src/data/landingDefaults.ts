@@ -70,6 +70,7 @@ export const DEFAULT_LANDING_CONFIG: LandingShowcaseConfig = {
         showAtelierVoices: true,
         showFaqSection: true,
         showConciergeFab: true,
+        showBrandArchive: true,
     },
     authorAtelier: {
         syncIdentityFromAtelierSettings: true,
@@ -530,6 +531,39 @@ export const DEFAULT_LANDING_CONFIG: LandingShowcaseConfig = {
         whatsapp_prefill_en:
             'Hello Atelier By Katherine Carroll ✨ I visited your website and would like to inquire about a bespoke consultation.',
     },
+    brandArchive: {
+        filter_mode: 'mode_a',
+        landing_limit: 6,
+        legado_page_size: 12,
+        sort_dir: 'desc',
+        include_videos: true,
+        show_period_filters: true,
+        show_search_bar: true,
+        show_year: true,
+        show_collection: true,
+        show_category: true,
+        show_palette: true,
+        show_description: true,
+        show_inquiry_cta: true,
+        overline_es: 'ARCHIVO HISTÓRICO & LEGADO · PIEZAS VALIDADAS',
+        overline_en: 'BRAND ARCHIVE & HERITAGE · VALIDATED PIECES',
+        title_es: 'La Memoria de la Casa',
+        title_en: 'The Heritage of the House',
+        subtitle_es:
+            'Una selección curada de siluetas, pasarelas y creaciones a medida que narran la evolución de By Katherine Carroll.',
+        subtitle_en:
+            'A curated selection of silhouettes, runway moments, and bespoke creations chronicling the evolution of By Katherine Carroll.',
+        cta_explore_es: 'EXPLORAR ARCHIVO COMPLETO →',
+        cta_explore_en: 'EXPLORE FULL ARCHIVE →',
+        modal_inquiry_cta_es: 'Consultar pieza inspirada en este diseño →',
+        modal_inquiry_cta_en: 'Inquire about a piece inspired by this design →',
+        empty_note_es:
+            'Próximamente exhibiremos piezas validadas del archivo histórico de la casa.',
+        empty_note_en:
+            'Validated heritage pieces from the house archive will be showcased here shortly.',
+        legado_seo_title_es: 'Legado & Archivo Histórico | By Katherine Carroll',
+        legado_seo_title_en: 'Brand Archive & Heritage | By Katherine Carroll',
+    },
 };
 
 export function cloneDefaultLandingConfig(): LandingShowcaseConfig {
@@ -607,6 +641,10 @@ export function mergeLandingConfigWithDefaults(
         concierge: {
             ...base.concierge,
             ...(raw.concierge || {}),
+        },
+        brandArchive: {
+            ...base.brandArchive,
+            ...(raw.brandArchive || {}),
         },
     };
 }

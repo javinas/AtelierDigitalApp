@@ -179,8 +179,8 @@ export function AICopilotModal({
                 <View style={styles.container}>
                     {/* Header */}
                     <View style={styles.header}>
-                        <View>
-                            <Text style={styles.superTitle}>ASISTENCIA DE ALTA COSTURA</Text>
+                        <View style={styles.headerTextCol}>
+                            <Text style={styles.superTitle}>✦ ASISTENCIA DE ALTA COSTURA</Text>
                             <Text style={styles.title}>Copiloto Consultivo de Patronaje</Text>
                             <Text style={styles.subtitle}>{copilotStatus.providerName}</Text>
                         </View>
@@ -437,54 +437,67 @@ export function AICopilotModal({
 const styles = StyleSheet.create({
     overlay: {
         flex: 1,
-        backgroundColor: 'rgba(23, 20, 17, 0.65)',
+        backgroundColor: 'rgba(17, 14, 11, 0.72)',
         justifyContent: 'center',
         alignItems: 'center',
-        padding: 16,
+        padding: 14,
     },
     container: {
-        backgroundColor: colors.surface,
-        borderRadius: 8,
+        backgroundColor: '#FBF8F3',
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: colors.border,
+        borderColor: 'rgba(200, 168, 112, 0.45)',
         width: '100%',
-        maxWidth: 640,
-        maxHeight: '90%',
+        maxWidth: 680,
+        maxHeight: '92%',
         overflow: 'hidden',
     },
     header: {
-        padding: 20,
-        backgroundColor: colors.surfaceSubtle,
+        padding: 18,
+        backgroundColor: '#171411',
         borderBottomWidth: 1,
-        borderBottomColor: colors.border,
+        borderBottomColor: 'rgba(200, 168, 112, 0.35)',
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'flex-start',
+        gap: 10,
+    },
+    headerTextCol: {
+        flex: 1,
+        paddingRight: 8,
     },
     superTitle: {
         fontSize: 10,
-        letterSpacing: 2,
-        fontWeight: '700',
-        color: colors.accent,
-        marginBottom: 2,
+        letterSpacing: 1.8,
+        fontWeight: '800',
+        color: '#C8A870',
+        marginBottom: 3,
     },
     title: {
-        fontSize: 17,
-        fontWeight: '600',
-        color: colors.textPrimary,
+        fontSize: 18,
+        fontWeight: '700',
+        color: '#FBF8F3',
         fontFamily: typography.serif,
     },
     subtitle: {
         fontSize: 12,
-        color: colors.textSecondary,
+        color: '#C9BCAE',
         marginTop: 3,
     },
     closeBtn: {
-        padding: 6,
+        width: 34,
+        height: 34,
+        borderRadius: 17,
+        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.3)',
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     closeBtnText: {
-        fontSize: 18,
-        color: colors.textSecondary,
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#F5EFE6',
     },
     content: {
         padding: 20,

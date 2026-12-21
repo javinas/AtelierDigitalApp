@@ -44,6 +44,7 @@ import {
     createMultiAdjustedChildExecution,
     fetchClientPatternExecutions,
     fetchPatternAdjustments,
+    fetchPatternExecutionById,
     fetchPatternTemplates,
     PatternComparisonResult,
     STANDARD_EASE_PROFILES,
@@ -114,6 +115,8 @@ export interface UsePatternStudioStateParams {
     initialSessionId?: string | null;
     initialCreationId?: string | null;
     initialGarmentType?: GarmentType | null;
+    initialExecutionId?: string | null;
+    initialTab?: 'garment' | 'cad' | 'fitting' | 'specifications' | 'history' | null;
     initialWorkflow?: 'hub' | 'measurements' | 'direct_pattern' | 'creation_pattern' | 'free_pattern' | null;
 }
 
@@ -122,6 +125,8 @@ export function usePatternStudioState({
     initialSessionId,
     initialCreationId,
     initialGarmentType,
+    initialExecutionId,
+    initialTab,
     initialWorkflow,
 }: UsePatternStudioStateParams) {
     const { role, user, profile } = useAuth();
@@ -247,7 +252,9 @@ export function usePatternStudioState({
     const [isFreeMannequinCollapsed, setIsFreeMannequinCollapsed] = useState<boolean>(false);
     const isFreeWorkflowTwoCol = activeWorkflow === 'free_pattern' && windowWidth >= 1320 && !isFreeMannequinCollapsed;
     const [isClientDrawerOpen, setIsClientDrawerOpen] = useState<boolean>(false);
-    const [activeStudioTab, setActiveStudioTabRaw] = useState<'garment' | 'cad' | 'fitting' | 'specifications' | 'history'>('garment');
+    const [activeStudioTab, setActiveStudioTabRaw] = useState<'garment' | 'cad' | 'fitting' | 'specifications' | 'history'>(
+        initialTab || 'garment'
+    );
 
     const setActiveStudioTab = (tab: 'garment' | 'cad' | 'fitting' | 'specifications' | 'history') => {
         setActiveStudioTabRaw(tab);
@@ -255,6 +262,15 @@ export function usePatternStudioState({
             setActiveCreationStage(studioTabToStage(tab));
         }
     };
+
+    useEffect(() => {
+        if (initialTab) {
+            setActiveStudioTabRaw(initialTab);
+            if ((initialWorkflow || activeWorkflowRef.current) === 'creation_pattern') {
+                setActiveCreationStage(studioTabToStage(initialTab));
+            }
+        }
+    }, [initialTab, initialWorkflow]);
     const [showChecklistDetails, setShowChecklistDetails] = useState<boolean>(false);
     const [showMeasurementsBreakdown, setShowMeasurementsBreakdown] = useState<boolean>(false);
     const [isMannequinCollapsed, setIsMannequinCollapsed] = useState<boolean>(false);
@@ -994,14 +1010,20 @@ export function usePatternStudioState({
             const validExecs = execs || [];
             setExecutionHistory((prev) => mergeExecutionHistory(prev, validExecs, clientId));
             if (activeWorkflow === 'direct_pattern') {
-                if (validExecs.length > 0) {
-                    const latest = validExecs[0];
-                    setCurrentExecution(latest);
-                    setGeometryResult(latest.geometry_result);
-                    setValidationResult(latest.validation_results);
-                    setPatternStatus(latest.status);
-                    setSelectedEaseProfile(latest.ease_profile_snapshot);
-                    setDesignParams(latest.design_parameters);
+                const matchedExec = initialExecutionId
+                    ? validExecs.find((e: PatternExecution) => e.id === initialExecutionId)
+                    : undefined;
+                const targetExec = matchedExec || (validExecs.length > 0 ? validExecs[0] : null);
+                if (targetExec) {
+                    setCurrentExecution(targetExec);
+                    setGeometryResult(targetExec.geometry_result);
+                    setValidationResult(targetExec.validation_results);
+                    setPatternStatus(targetExec.status);
+                    setSelectedEaseProfile(targetExec.ease_profile_snapshot);
+                    setDesignParams(targetExec.design_parameters);
+                    if (initialExecutionId && targetExec.garment_type) {
+                        setGarmentType(targetExec.garment_type);
+                    }
                 } else {
                     setCurrentExecution(null);
                     setGeometryResult(null);
@@ -1012,13 +1034,52 @@ export function usePatternStudioState({
     }, [selectedClient]);
 
     useEffect(() => {
+        if (!initialExecutionId) return;
+        let cancelled = false;
+        (async () => {
+            const targetExec = await fetchPatternExecutionById(initialExecutionId);
+            if (cancelled || !targetExec) return;
+            setCurrentExecution(targetExec);
+            setGeometryResult(targetExec.geometry_result);
+            setValidationResult(targetExec.validation_results);
+            setPatternStatus(targetExec.status);
+            if (targetExec.ease_profile_snapshot) {
+                setSelectedEaseProfile(targetExec.ease_profile_snapshot);
+            }
+            if (targetExec.design_parameters) {
+                setDesignParams(targetExec.design_parameters);
+            }
+            if (targetExec.garment_type) {
+                setGarmentType(targetExec.garment_type);
+            }
+            if (!targetExec.client_id && !targetExec.creation_id) {
+                setExecutionHistory([targetExec]);
+                if (targetExec.measurement_snapshot && typeof targetExec.measurement_snapshot === 'object') {
+                    setFreeMeasurements((prev) => ({
+                        ...prev,
+                        ...targetExec.measurement_snapshot,
+                    }));
+                    setSelectedReferenceProfileCode('custom');
+                }
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [initialExecutionId]);
+
+    useEffect(() => {
         if (activeWorkflow === 'free_pattern') {
             setSelectedClient(null);
             setSelectedCreation(null);
             setSelectedSession(null);
             setClientCreations([]);
             setSessions([]);
-            if (currentExecution && (currentExecution.client_id || currentExecution.creation_id)) {
+            if (
+                currentExecution &&
+                (currentExecution.client_id || currentExecution.creation_id) &&
+                currentExecution.id !== initialExecutionId
+            ) {
                 setCurrentExecution(null);
                 setGeometryResult(null);
                 setValidationResult(null);
@@ -1028,7 +1089,7 @@ export function usePatternStudioState({
                 setStagedAdjustments([]);
             }
         }
-    }, [activeWorkflow]);
+    }, [activeWorkflow, initialExecutionId]);
 
     useEffect(() => {
         if (activeWorkflow !== 'creation_pattern') return;
@@ -1048,7 +1109,10 @@ export function usePatternStudioState({
             setGarmentType(null as any);
         }
 
-        const resolved = resolveActiveExecution(selectedCreation, executionHistory);
+        const resolved =
+            (initialExecutionId
+                ? executionHistory.find((e) => e.id === initialExecutionId)
+                : undefined) || resolveActiveExecution(selectedCreation, executionHistory);
         if (resolved) {
             setCurrentExecution(resolved);
             setGeometryResult(resolved.geometry_result);

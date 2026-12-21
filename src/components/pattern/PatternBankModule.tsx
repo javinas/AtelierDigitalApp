@@ -1,41 +1,100 @@
 // ==============================================================================
-// ATELIER DIGITAL — COMPONENTE: BANCO GLOBAL DE PATRONES (ALTA COSTURA)
+// ATELIER DIGITAL — MÓDULO 02: BANCO GLOBAL DE PATRONES CAD
 // Archivo: src/components/pattern/PatternBankModule.tsx
 // ==============================================================================
-// MÓDULO 02 · REDISEÑO INTEGRAL DEL BANCO GLOBAL DE PATRONES CAD
-// Catálogo centralizado y biblioteca visual / editorial de alta costura.
-// Jerarquía canónica obligatoria:
-// CREACIÓN → PATRÓN CAD LÓGICO → VERSIÓN / REVISIÓN → EJECUCIÓN TÉCNICA
-// Diferenciación rigurosa: Patrones CAD Lógicos vs Ejecuciones Técnicas Históricas
+// Biblioteca visual de alta costura, linajes paramétricos y ejecuciones 1:1.
+// Características:
+//   · Estética editorial Obsidian (#171411) + Champagne Gold (#C8A870) + Ivory (#F8F2E9)
+//   · Deep-links exactos a Clienta (M01), Creación (M03) y Mesa CAD (M02) con retorno
+//   · Conversión precisa mm → cm + etiquetas humanas desde MEASUREMENT_MAP
+//   · Vista dual (Tarjetas Visuales 1/2 col · Archivo Compacto) + Modal 4 pestañas
+//   · Filtros 100% responsivos con flexWrap (sin recorte horizontal en móvil/tableta)
 // ==============================================================================
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
-    ImageBackground,
-    Modal,
+    Image,
+    Platform,
     ScrollView,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
 import { router } from 'expo-router';
-import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
-import { GarmentType, PatternAdjustment, PatternExecution, PatternStatus } from '../../types/pattern/pattern';
-import { fetchAllPatternExecutions, fetchPatternAdjustments } from '../../services/patternService';
-import { GARMENT_PACKAGES } from '../../engine/pattern/catalog/garmentPackages';
-import { MASTER_MEASUREMENT_CATALOG } from '../../engine/pattern/catalog/masterCatalog';
-import { CREATION_EDITORIAL_IMAGES, DEFAULT_CREATION_IMAGE } from '../creations/CreationsModule';
+import { isTestOrDemoClientRecord } from '../../data/clientDirectoryCatalog';
 import {
+    fetchAllPatternExecutions,
+    fetchPatternAdjustments,
+} from '../../services/patternService';
+import { fetchCreations } from '../../services/creationService';
+import {
+    GarmentType,
+    PatternAdjustment,
+    PatternExecution,
+    PatternStatus,
+} from '../../types/pattern/pattern';
+import { Creation } from '../../types/creation';
+import {
+    calculateGlobalPatternStats,
     GlobalPatternCadGroup,
     groupGlobalPatternsByLineage,
-    calculateGlobalPatternStats,
+    resolveCanonicalGarmentTitle,
 } from '../../utils/clientPatternLineageHelper';
+import {
+    formatSnapshotMeasurementCm,
+    PatternBankInspectorModal,
+    resolveMeasurementDisplayName,
+} from './PatternBankInspectorModal';
 
+// ------------------------------------------------------------------------------
+// CATÁLOGO COMPLETO DE IMÁGENES EDITORIALES (21 TIPOS DE PRENDA)
+// ------------------------------------------------------------------------------
+const PATTERN_GARMENT_IMAGES: Record<GarmentType, any> = {
+    bodice: require('../../../assets/garments/bodice.jpg'),
+    sleeve: require('../../../assets/garments/sleeve.jpg'),
+    skirt: require('../../../assets/garments/skirt.jpg'),
+    pants: require('../../../assets/garments/pants.jpg'),
+    dress: require('../../../assets/garments/dress.jpg'),
+    blouse: require('../../../assets/garments/blouse.jpg'),
+    shirt: require('../../../assets/garments/shirt.jpg'),
+    corset: require('../../../assets/garments/corset.jpg'),
+    jacket: require('../../../assets/garments/jacket.jpg'),
+    coat: require('../../../assets/garments/coat.jpg'),
+    shirt_dress: require('../../../assets/garments/shirt_dress.jpg'),
+    tailored_vest: require('../../../assets/garments/tailored_vest.jpg'),
+    short: require('../../../assets/garments/short.jpg'),
+    cargo_pants: require('../../../assets/garments/cargo_pants.jpg'),
+    trench_coat: require('../../../assets/garments/trench_coat.jpg'),
+    atelier_robe: require('../../../assets/garments/atelier_robe.jpg'),
+    evening_gown: require('../../../assets/garments/evening_gown.jpg'),
+    bridal_gown: require('../../../assets/garments/bridal_gown.jpg'),
+    draped_asymmetric_dress: require('../../../assets/garments/draped_asymmetric_dress.jpg'),
+    bomber_jacket: require('../../../assets/garments/bomber_jacket.jpg'),
+    denim_couture_jacket: require('../../../assets/garments/denim_couture_jacket.jpg'),
+};
+
+export function getPatternPhoto(
+    garmentType: GarmentType,
+    creationPhotoUrl?: string | null
+): any {
+    if (creationPhotoUrl && creationPhotoUrl.trim().length > 0) {
+        return { uri: creationPhotoUrl };
+    }
+    return PATTERN_GARMENT_IMAGES[garmentType] || PATTERN_GARMENT_IMAGES.dress;
+}
+
+const ALL_GARMENT_TYPES: GarmentType[] = Object.keys(
+    PATTERN_GARMENT_IMAGES
+) as GarmentType[];
+
+// ------------------------------------------------------------------------------
+// PROPS Y TIPOS INTERNOS
+// ------------------------------------------------------------------------------
 interface PatternBankModuleProps {
     onBack: () => void;
     titleBack?: string;
@@ -50,18 +109,140 @@ interface PatternBankModuleProps {
     onOpenCreation?: (creationId: string) => void;
 }
 
-type OriginFilter = 'all' | 'creation' | 'direct' | 'derived' | 'free';
-type StatusFilter = 'all' | 'approved' | 'fitting' | 'draft';
-type DateOrder = 'desc' | 'asc';
+type OriginFilter = 'all' | 'creation' | 'direct' | 'free' | 'derived';
+type StatusFilter = 'all' | 'approved_by_designer' | 'pending_fitting' | 'draft';
+type SortOrder = 'newest' | 'oldest';
+type ViewMode = 'cards' | 'compact';
 
-export function getPatternPhoto(garmentType: GarmentType, creationPhotoUrl?: string | null): any {
-    if (creationPhotoUrl && typeof creationPhotoUrl === 'string') {
-        return { uri: creationPhotoUrl };
-    }
-    const key = (garmentType || 'jacket').toLowerCase();
-    return CREATION_EDITORIAL_IMAGES[key] || CREATION_EDITORIAL_IMAGES.jacket || DEFAULT_CREATION_IMAGE;
+function formatShortDate(isoDate?: string | null): string {
+    if (!isoDate) return '—';
+    const d = new Date(isoDate);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('es-CO', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+    });
 }
 
+function getStatusPillMeta(status: PatternStatus): {
+    label: string;
+    shortLabel: string;
+    bg: string;
+    text: string;
+    border: string;
+    dot: string;
+} {
+    switch (status) {
+        case 'approved_by_designer':
+            return {
+                label: 'APROBADO · VIGENTE',
+                shortLabel: 'APROBADO',
+                bg: 'rgba(34, 84, 48, 0.92)',
+                text: '#E6F7EA',
+                border: 'rgba(134, 219, 157, 0.55)',
+                dot: '#6EE794',
+            };
+        case 'pending_fitting':
+            return {
+                label: 'EN FITTING',
+                shortLabel: 'EN FITTING',
+                bg: 'rgba(148, 106, 38, 0.94)',
+                text: '#FFF5E1',
+                border: 'rgba(235, 198, 130, 0.65)',
+                dot: '#F5C469',
+            };
+        case 'needs_revision':
+            return {
+                label: 'EN REVISIÓN',
+                shortLabel: 'REVISIÓN',
+                bg: 'rgba(165, 34, 44, 0.92)',
+                text: '#FFE6E8',
+                border: 'rgba(255, 155, 165, 0.6)',
+                dot: '#FF8A96',
+            };
+        case 'generated':
+            return {
+                label: 'GENERADO',
+                shortLabel: 'GENERADO',
+                bg: 'rgba(36, 70, 102, 0.92)',
+                text: '#E3F0FB',
+                border: 'rgba(138, 189, 232, 0.55)',
+                dot: '#8AC5F5',
+            };
+        default:
+            return {
+                label: 'BORRADOR',
+                shortLabel: 'BORRADOR',
+                bg: 'rgba(40, 34, 28, 0.92)',
+                text: '#F2E7D8',
+                border: 'rgba(200, 168, 112, 0.45)',
+                dot: '#C8A870',
+            };
+    }
+}
+
+function getCompactStatusBadge(status: PatternStatus): {
+    label: string;
+    bg: string;
+    text: string;
+    border: string;
+} {
+    switch (status) {
+        case 'approved_by_designer':
+            return {
+                label: 'Aprobado',
+                bg: '#EEF7F0',
+                text: '#215B32',
+                border: '#B9DEC2',
+            };
+        case 'pending_fitting':
+            return {
+                label: 'En Fitting',
+                bg: '#FDF6E9',
+                text: '#8D611E',
+                border: '#E5CFA2',
+            };
+        case 'needs_revision':
+            return {
+                label: 'Revisión',
+                bg: '#FDF0F1',
+                text: '#A81E2B',
+                border: '#EFC2C6',
+            };
+        case 'generated':
+            return {
+                label: 'Generado',
+                bg: '#EEF4FA',
+                text: '#244E78',
+                border: '#C1D8EC',
+            };
+        default:
+            return {
+                label: 'Borrador',
+                bg: '#F4F1EB',
+                text: '#5A4D3E',
+                border: '#DDD3C4',
+            };
+    }
+}
+
+function isTestPatternGroup(group: GlobalPatternCadGroup): boolean {
+    if (
+        isTestOrDemoClientRecord({
+            full_name: group.clientName,
+            email: group.clientEmail,
+        })
+    ) {
+        return true;
+    }
+    const haystack = `${group.creationName || ''} ${group.activeExecution.notes || ''}`.toLowerCase();
+    return /\bprueba\b|\bdemo\b|\btest\b/.test(haystack);
+}
+
+// ------------------------------------------------------------------------------
+// COMPONENTE PRINCIPAL
+// ------------------------------------------------------------------------------
 export function PatternBankModule({
     onBack,
     titleBack = '← Volver al Atelier Diseñadora',
@@ -69,2549 +250,2898 @@ export function PatternBankModule({
     onOpenClientDossier,
     onOpenCreation,
 }: PatternBankModuleProps) {
-    const [executions, setExecutions] = useState<PatternExecution[]>([]);
-    const [loading, setLoading] = useState<boolean>(true);
-    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const { width } = useWindowDimensions();
+    const isDesktop = width >= 1080;
+    const isTablet = width >= 680 && width < 1080;
+    const isMobile = width < 680;
+    const isTwoColGrid = width >= 880;
 
-    // Expansión interactiva del linaje en cada tarjeta
-    const [expandedPatternIds, setExpandedPatternIds] = useState<Set<string>>(new Set());
+    // Datos reales desde Supabase
+    const [rawExecutions, setRawExecutions] = useState<PatternExecution[]>([]);
+    const [creations, setCreations] = useState<Creation[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-    // Filtros & Orden
-    const [searchQuery, setSearchQuery] = useState<string>('');
+    // Controles de visualización y filtros
+    const [searchQuery, setSearchQuery] = useState('');
     const [originFilter, setOriginFilter] = useState<OriginFilter>('all');
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-    const [selectedGarment, setSelectedGarment] = useState<GarmentType | 'all'>('all');
-    const [selectedClientId, setSelectedClientId] = useState<string | 'all'>('all');
-    const [dateOrder, setDateOrder] = useState<DateOrder>('desc');
+    const [garmentFilter, setGarmentFilter] = useState<string>('all');
+    const [clientFilter, setClientFilter] = useState<string>('all');
+    const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
+    const [viewMode, setViewMode] = useState<ViewMode>('cards');
+    const [hideTestPatterns, setHideTestPatterns] = useState(false);
+    const [showOntologyGuide, setShowOntologyGuide] = useState(false);
+    const [showAllFeatured, setShowAllFeatured] = useState(false);
+    const [showFiltersPanel, setShowFiltersPanel] = useState<boolean>(width >= 900);
+    const [showAllCatalogGarments, setShowAllCatalogGarments] = useState(false);
 
-    // Modal de Ficha Técnica / Linaje Detallado
-    const [inspectExecution, setInspectExecution] = useState<PatternExecution | null>(null);
-    const [inspectAdjustments, setInspectAdjustments] = useState<PatternAdjustment[]>([]);
-    const [loadingAdjustments, setLoadingAdjustments] = useState<boolean>(false);
+    // Acordeón inline de linaje en tarjetas
+    const [expandedLineageIds, setExpandedLineageIds] = useState<Record<string, boolean>>({});
 
-    useEffect(() => {
-        loadPatternBank();
+    // Modal inspector de 4 pestañas
+    const [inspectingExecution, setInspectingExecution] =
+        useState<PatternExecution | null>(null);
+    const [inspectingAdjustments, setInspectingAdjustments] = useState<PatternAdjustment[]>([]);
+    const [loadingAdjustments, setLoadingAdjustments] = useState(false);
+
+    // --------------------------------------------------------------------------
+    // CARGA DE DATOS
+    // --------------------------------------------------------------------------
+    const fetchBankPayload = useCallback(async () => {
+        const [execResult, creationsResult] = await Promise.all([
+            fetchAllPatternExecutions(),
+            fetchCreations(),
+        ]);
+        return { execResult, creationsResult };
     }, []);
 
-    const loadPatternBank = async () => {
+    const loadData = useCallback(async () => {
         setLoading(true);
-        setErrorMessage(null);
+        setErrorMsg(null);
         try {
-            const res = await fetchAllPatternExecutions();
-            if (res.error) {
-                setErrorMessage(res.error);
-            } else {
-                setExecutions(res.data);
+            const { execResult, creationsResult } = await fetchBankPayload();
+            if (execResult.error) {
+                setErrorMsg(execResult.error);
             }
+            setRawExecutions(execResult.data || []);
+            setCreations(creationsResult.data || []);
         } catch (err: any) {
-            setErrorMessage(err?.message || 'Error inesperado al cargar banco de patrones.');
+            setErrorMsg(
+                err?.message || 'Error al cargar el Banco Global de Patrones CAD.'
+            );
         } finally {
             setLoading(false);
         }
-    };
+    }, [fetchBankPayload]);
 
-    const toggleLineageExpand = (patternId: string) => {
-        setExpandedPatternIds((prev) => {
-            const next = new Set(prev);
-            if (next.has(patternId)) {
-                next.delete(patternId);
-            } else {
-                next.add(patternId);
-            }
-            return next;
-        });
-    };
+    useEffect(() => {
+        let isMounted = true;
+        fetchBankPayload()
+            .then(({ execResult, creationsResult }) => {
+                if (!isMounted) return;
+                setErrorMsg(execResult.error || null);
+                setRawExecutions(execResult.data || []);
+                setCreations(creationsResult.data || []);
+                setLoading(false);
+            })
+            .catch((err: any) => {
+                if (!isMounted) return;
+                setErrorMsg(
+                    err?.message || 'Error al cargar el Banco Global de Patrones CAD.'
+                );
+                setLoading(false);
+            });
+        return () => {
+            isMounted = false;
+        };
+    }, [fetchBankPayload]);
 
-    const handleInspect = async (exec: PatternExecution) => {
-        setInspectExecution(exec);
-        setLoadingAdjustments(true);
-        try {
-            const adj = await fetchPatternAdjustments(exec.id);
-            setInspectAdjustments(adj);
-        } catch {
-            setInspectAdjustments([]);
-        } finally {
-            setLoadingAdjustments(false);
-        }
-    };
+    // --------------------------------------------------------------------------
+    // AGRUPACIÓN ONTOLÓGICA Y ESTADÍSTICAS
+    // --------------------------------------------------------------------------
+    const allGroupedPatterns = useMemo<GlobalPatternCadGroup[]>(() => {
+        return groupGlobalPatternsByLineage(rawExecutions, creations);
+    }, [rawExecutions, creations]);
 
-    // =========================================================================
-    // AGRUPACIÓN CANÓNICA: PATRONES CAD LÓGICOS (JERARQUÍA MÓDULO 02)
-    // =========================================================================
-    const logicalPatterns = useMemo(() => {
-        return groupGlobalPatternsByLineage(executions);
-    }, [executions]);
+    const testPatternsCount = useMemo(() => {
+        return allGroupedPatterns.filter((g) => isTestPatternGroup(g)).length;
+    }, [allGroupedPatterns]);
 
-    // Métricas Semánticamente Rigurosas (Secciones 1, 11, 21, 22)
-    const stats = useMemo(() => {
-        return calculateGlobalPatternStats(logicalPatterns, executions.length);
-    }, [logicalPatterns, executions.length]);
+    const visibleBasePatterns = useMemo(() => {
+        if (!hideTestPatterns) return allGroupedPatterns;
+        return allGroupedPatterns.filter((g) => !isTestPatternGroup(g));
+    }, [allGroupedPatterns, hideTestPatterns]);
 
-    // Patrones Destacados para la sección Hero Editorial (Sección 10)
-    const featuredPatterns = useMemo(() => {
-        return logicalPatterns.slice(0, 4);
-    }, [logicalPatterns]);
+    const baseStats = useMemo(() => {
+        const execCount = hideTestPatterns
+            ? visibleBasePatterns.reduce((acc, g) => acc + g.totalExecutions, 0)
+            : rawExecutions.length;
+        return calculateGlobalPatternStats(visibleBasePatterns, execCount);
+    }, [visibleBasePatterns, rawExecutions.length, hideTestPatterns]);
 
-    // Clientas disponibles para filtro
-    const availableClients = useMemo(() => {
+    const distinctClients = useMemo(() => {
         const map = new Map<string, string>();
-        logicalPatterns.forEach((p) => {
-            if (p.clientId && p.clientName) {
-                map.set(p.clientId, p.clientName);
+        visibleBasePatterns.forEach((g) => {
+            if (g.clientId && g.clientName) {
+                map.set(g.clientId, g.clientName);
             }
         });
-        return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-    }, [logicalPatterns]);
+        return Array.from(map.entries())
+            .map(([id, name]) => ({ id, name }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }, [visibleBasePatterns]);
 
-    // Filtrado y ordenamiento reactivo (Sección 7 y 8)
+    const presentGarmentTypes = useMemo(() => {
+        const set = new Set<GarmentType>();
+        visibleBasePatterns.forEach((g) => set.add(g.garmentType));
+        if (garmentFilter !== 'all') {
+            set.add(garmentFilter as GarmentType);
+        }
+        return Array.from(set);
+    }, [visibleBasePatterns, garmentFilter]);
+
+    const garmentChipsToDisplay = useMemo(() => {
+        if (showAllCatalogGarments || presentGarmentTypes.length === 0) {
+            return ALL_GARMENT_TYPES;
+        }
+        return presentGarmentTypes;
+    }, [showAllCatalogGarments, presentGarmentTypes]);
+
+    const derivedCount = useMemo(() => {
+        return visibleBasePatterns.filter((g) => g.isDerived).length;
+    }, [visibleBasePatterns]);
+
+    const activeFiltersCount = useMemo(() => {
+        let count = 0;
+        if (originFilter !== 'all') count += 1;
+        if (statusFilter !== 'all') count += 1;
+        if (clientFilter !== 'all') count += 1;
+        if (garmentFilter !== 'all') count += 1;
+        if (searchQuery.trim().length > 0) count += 1;
+        return count;
+    }, [originFilter, statusFilter, clientFilter, garmentFilter, searchQuery]);
+
+    // --------------------------------------------------------------------------
+    // APLICACIÓN DE FILTROS Y ORDENAMIENTO
+    // --------------------------------------------------------------------------
     const filteredPatterns = useMemo(() => {
-        const list = logicalPatterns.filter((p) => {
-            // Filtro origen
-            if (originFilter === 'creation' && !p.isCreation) return false;
-            if (originFilter === 'direct' && !p.isDirect) return false;
-            if (originFilter === 'free' && !p.isFree) return false;
-            if (originFilter === 'derived' && !p.isDerived) return false;
+        const q = searchQuery.trim().toLowerCase();
 
-            // Filtro estado
-            if (statusFilter === 'approved' && !p.isApproved) return false;
-            if (statusFilter === 'fitting' && p.status !== 'pending_fitting') return false;
-            if (statusFilter === 'draft' && p.status !== 'draft' && p.status !== 'generated') return false;
+        const list = visibleBasePatterns.filter((g) => {
+            if (originFilter === 'creation' && !g.isCreation) return false;
+            if (originFilter === 'direct' && !g.isDirect) return false;
+            if (originFilter === 'free' && !g.isFree) return false;
+            if (originFilter === 'derived' && !g.isDerived) return false;
 
-            // Filtro prenda
-            if (selectedGarment !== 'all' && p.garmentType !== selectedGarment) return false;
+            if (statusFilter === 'approved_by_designer' && g.status !== 'approved_by_designer') {
+                return false;
+            }
+            if (
+                statusFilter === 'pending_fitting' &&
+                g.status !== 'pending_fitting' &&
+                g.status !== 'needs_revision'
+            ) {
+                return false;
+            }
+            if (
+                statusFilter === 'draft' &&
+                g.status !== 'draft' &&
+                g.status !== 'generated'
+            ) {
+                return false;
+            }
 
-            // Filtro clienta
-            if (selectedClientId !== 'all' && p.clientId !== selectedClientId) return false;
+            if (garmentFilter !== 'all' && g.garmentType !== garmentFilter) return false;
+            if (clientFilter !== 'all' && g.clientId !== clientFilter) return false;
 
-            // Búsqueda textual reactiva (Sección 9)
-            if (searchQuery.trim()) {
-                const q = searchQuery.toLowerCase().trim();
-                const title = p.patternTitle.toLowerCase();
-                const garment = (GARMENT_PACKAGES[p.garmentType]?.name || p.garmentType).toLowerCase();
-                const client = (p.clientName || '').toLowerCase();
-                const creation = (p.creationName || '').toLowerCase();
-                const version = (p.activeExecution.version_label || '').toLowerCase();
-                const ref = (p.activeExecution.id || '').toLowerCase();
-                const matches =
-                    title.includes(q) ||
-                    garment.includes(q) ||
-                    client.includes(q) ||
-                    creation.includes(q) ||
-                    version.includes(q) ||
-                    ref.includes(q);
-                if (!matches) return false;
+            if (q.length > 0) {
+                const haystack = [
+                    g.patternTitle,
+                    g.garmentType,
+                    g.clientName || '',
+                    g.creationName || '',
+                    g.activeExecution.version_label || '',
+                    g.activeExecution.notes || '',
+                    g.badgeText || '',
+                ]
+                    .join(' ')
+                    .toLowerCase();
+                if (!haystack.includes(q)) return false;
             }
 
             return true;
         });
 
-        // Ordenamiento por fecha de actualización
-        return list.sort((a, b) => {
-            const timeA = new Date(a.updatedAt).getTime();
-            const timeB = new Date(b.updatedAt).getTime();
-            return dateOrder === 'desc' ? timeB - timeA : timeA - timeB;
+        return [...list].sort((a, b) => {
+            const ta = new Date(a.updatedAt).getTime();
+            const tb = new Date(b.updatedAt).getTime();
+            return sortOrder === 'newest' ? tb - ta : ta - tb;
         });
-    }, [logicalPatterns, originFilter, statusFilter, selectedGarment, selectedClientId, searchQuery, dateOrder]);
+    }, [
+        visibleBasePatterns,
+        originFilter,
+        statusFilter,
+        garmentFilter,
+        clientFilter,
+        searchQuery,
+        sortOrder,
+    ]);
 
-    const formatDate = (dateStr?: string | null): string => {
-        if (!dateStr) return '—';
+    const featuredPatterns = useMemo(() => {
+        if (showAllFeatured) return visibleBasePatterns;
+        return visibleBasePatterns.slice(0, isMobile && width < 430 ? 3 : 4);
+    }, [visibleBasePatterns, showAllFeatured, isMobile, width]);
+
+    // --------------------------------------------------------------------------
+    // ACCIONES DE NAVEGACIÓN Y DEEP-LINKS CONTEXTUALES
+    // --------------------------------------------------------------------------
+    const handleClearFilters = () => {
+        setSearchQuery('');
+        setOriginFilter('all');
+        setStatusFilter('all');
+        setGarmentFilter('all');
+        setClientFilter('all');
+    };
+
+    const handleInspectExecution = async (execution: PatternExecution) => {
+        setInspectingExecution(execution);
+        setLoadingAdjustments(true);
         try {
-            const d = new Date(dateStr);
-            return d.toLocaleDateString('es-CO', {
-                year: 'numeric',
-                month: 'short',
-                day: 'numeric',
-            });
+            const adjs = await fetchPatternAdjustments(execution.id);
+            setInspectingAdjustments(adjs);
         } catch {
-            return String(dateStr);
+            setInspectingAdjustments([]);
+        } finally {
+            setLoadingAdjustments(false);
         }
     };
 
-    const getStatusBadge = (status: PatternStatus) => {
-        switch (status) {
-            case 'approved_by_designer':
-                return { label: 'APROBADO · VIGENTE', bg: '#EDF5EE', color: '#2B5E35', border: '#C2DFCA' };
-            case 'pending_fitting':
-                return { label: 'EN FITTING', bg: '#FFF8E7', color: '#996B1F', border: '#FCE7B2' };
-            case 'generated':
-                return { label: 'GENERADO', bg: '#EFF4F9', color: '#2F5270', border: '#C8D9E8' };
-            case 'needs_revision':
-                return { label: 'EN REVISIÓN', bg: '#FFF1F0', color: '#CF1322', border: '#FFA39E' };
-            case 'draft':
-            default:
-                return { label: 'BORRADOR', bg: '#F2EBE0', color: colors.textSecondary, border: colors.sand };
+    const handleJumpToClient = (clientId?: string | null) => {
+        if (!clientId) return;
+        setInspectingExecution(null);
+        if (onOpenClientDossier) {
+            onOpenClientDossier(clientId);
+            return;
         }
+        router.push({
+            pathname: '/(designer)/clients',
+            params: {
+                client_id: clientId,
+                returnTo: '/(designer)/pattern-bank',
+                returnLabel: '← Volver a Banco CAD M02',
+            },
+        });
     };
 
-    // Cadena de linaje para la ejecución en inspección
-    const inspectedLineageChain = useMemo(() => {
-        if (!inspectExecution) return [];
-        let root = inspectExecution;
-        const visited = new Set<string>([root.id]);
-        while (root.parent_execution_id) {
-            const parent = executions.find((e) => e.id === root.parent_execution_id);
-            if (parent && !visited.has(parent.id)) {
-                visited.add(parent.id);
-                root = parent;
-            } else {
-                break;
-            }
+    const handleJumpToCreation = (creationId?: string | null) => {
+        if (!creationId) return;
+        setInspectingExecution(null);
+        if (onOpenCreation) {
+            onOpenCreation(creationId);
+            return;
         }
-        const chain: PatternExecution[] = [root];
-        const queue = [root.id];
-        while (queue.length > 0) {
-            const currId = queue.shift()!;
-            const children = executions.filter((e) => e.parent_execution_id === currId);
-            for (const child of children) {
-                if (!chain.some((x) => x.id === child.id)) {
-                    chain.push(child);
-                    queue.push(child.id);
-                }
-            }
-        }
-        return chain;
-    }, [inspectExecution, executions]);
+        router.push({
+            pathname: '/(designer)/creations',
+            params: {
+                creation_id: creationId,
+                returnTo: '/(designer)/pattern-bank',
+                returnLabel: '← Volver a Banco CAD M02',
+            },
+        });
+    };
 
+    const handleJumpToCad = (exec?: PatternExecution | null) => {
+        setInspectingExecution(null);
+        if (!exec) {
+            if (onOpenCad) {
+                onOpenCad({});
+                return;
+            }
+            router.push({
+                pathname: '/(designer)/patterns',
+                params: {
+                    returnTo: '/(designer)/pattern-bank',
+                    returnLabel: '← Volver a Banco CAD M02',
+                },
+            });
+            return;
+        }
+
+        if (onOpenCad) {
+            onOpenCad({
+                clientId: exec.client_id ?? null,
+                sessionId: exec.session_id ?? null,
+                creationId: exec.creation_id ?? null,
+                garmentType: exec.garment_type,
+                executionId: exec.id,
+            });
+            return;
+        }
+
+        const workflow = exec.creation_id
+            ? 'creation_pattern'
+            : exec.client_id
+                ? 'direct_pattern'
+                : 'free_pattern';
+
+        router.push({
+            pathname: '/(designer)/patterns',
+            params: {
+                workflow,
+                client_id: exec.client_id ?? '',
+                session_id: exec.session_id ?? '',
+                creation_id: exec.creation_id ?? '',
+                garment_type: exec.garment_type,
+                execution_id: exec.id,
+                tab: 'cad',
+                returnTo: '/(designer)/pattern-bank',
+                returnLabel: '← Volver a Banco CAD M02',
+            },
+        });
+    };
+
+    const toggleLineageAccordion = (groupId: string) => {
+        setExpandedLineageIds((prev) => ({
+            ...prev,
+            [groupId]: !prev[groupId],
+        }));
+    };
+
+    // Calcular dimensiones de tarjetas según viewport
+    const kpiTileWidthPercent = isDesktop ? '15.6%' : isTablet ? '31.8%' : '48.2%';
+    const featuredCardWidthPercent = isDesktop
+        ? '23.8%'
+        : width >= 430
+            ? '48.0%'
+            : '100%';
+    const featuredLimit = isMobile && width < 430 ? 3 : 4;
+
+    // --------------------------------------------------------------------------
+    // RENDER: ESTADO DE CARGA
+    // --------------------------------------------------------------------------
+    if (loading && rawExecutions.length === 0) {
+        return (
+            <View style={styles.loadingScreen}>
+                <ActivityIndicator size="large" color="#A78350" />
+                <Text style={styles.loadingTitle}>
+                    Sincronizando Archivo Maestro CAD...
+                </Text>
+                <Text style={styles.loadingSub}>
+                    Reconstruyendo linajes, versiones y snapshots paramétricos 1:1.
+                </Text>
+            </View>
+        );
+    }
+
+    // --------------------------------------------------------------------------
+    // RENDER PRINCIPAL
+    // --------------------------------------------------------------------------
     return (
-        <ScrollView
-            style={styles.container}
-            contentContainerStyle={styles.content}
-            showsVerticalScrollIndicator={false}
-        >
-            <StatusBar style="dark" />
+        <View style={styles.root}>
+            <ScrollView
+                style={styles.scroll}
+                contentContainerStyle={[
+                    styles.scrollContent,
+                    isMobile && styles.scrollContentMobile,
+                ]}
+                showsVerticalScrollIndicator={false}
+            >
+                {/* ==============================================================
+                    1. CABECERA EDITORIAL OBSIDIAN (#171411) + CHAMPAGNE GOLD
+                   ============================================================== */}
+                <View style={[styles.heroCard, isMobile && styles.heroCardMobile]}>
+                    {/* Barra de navegación y utilidades */}
+                    <View style={styles.heroTopRow}>
+                        <TouchableOpacity
+                            style={styles.backBtn}
+                            onPress={onBack}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={styles.backBtnText}>{titleBack}</Text>
+                        </TouchableOpacity>
 
-            {/* Fila superior de navegación */}
-            <View style={styles.topNavRow}>
-                <TouchableOpacity onPress={onBack} style={styles.backButton} activeOpacity={0.8}>
-                    <Text style={styles.backButtonText}>{titleBack}</Text>
-                </TouchableOpacity>
+                        <View
+                            style={[
+                                styles.heroTopActions,
+                                width < 960 && styles.heroTopActionsStacked,
+                            ]}
+                        >
+                            {/* Selector de Vista: Tarjetas vs Archivo Compacto */}
+                            <View style={styles.viewSwitchPill}>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.viewSwitchOption,
+                                        viewMode === 'cards' && styles.viewSwitchOptionActive,
+                                    ]}
+                                    onPress={() => setViewMode('cards')}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.viewSwitchText,
+                                            viewMode === 'cards' && styles.viewSwitchTextActive,
+                                        ]}
+                                    >
+                                        ◫ Tarjetas
+                                    </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.viewSwitchOption,
+                                        viewMode === 'compact' && styles.viewSwitchOptionActive,
+                                    ]}
+                                    onPress={() => setViewMode('compact')}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.viewSwitchText,
+                                            viewMode === 'compact' && styles.viewSwitchTextActive,
+                                        ]}
+                                    >
+                                        ≣ Archivo
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
 
-                <TouchableOpacity
-                    onPress={() => {
-                        if (onOpenCad) {
-                            onOpenCad({ clientId: '' });
-                        } else {
-                            router.push('/(designer)/patterns');
-                        }
-                    }}
-                    style={styles.newPatternButton}
-                    activeOpacity={0.85}
-                >
-                    <Text style={styles.newPatternButtonText}>+ Nuevo Patronaje en Mesa CAD</Text>
-                </TouchableOpacity>
-            </View>
+                            {/* Toggle Ocultar Pruebas (solo si existen registros de prueba) */}
+                            {testPatternsCount > 0 && (
+                                <TouchableOpacity
+                                    style={[
+                                        styles.heroGhostBtn,
+                                        hideTestPatterns && styles.heroGhostBtnActive,
+                                    ]}
+                                    onPress={() => setHideTestPatterns((prev) => !prev)}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.heroGhostBtnText,
+                                            hideTestPatterns && styles.heroGhostBtnTextActive,
+                                        ]}
+                                    >
+                                        {hideTestPatterns
+                                            ? `✦ Solo Reales (${testPatternsCount} pruebas ocultas)`
+                                            : `🧪 Ocultar pruebas (${testPatternsCount})`}
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
 
-            {/* Encabezado Editorial de Alta Costura (Sección 10) */}
-            <View style={styles.header}>
-                <Text style={styles.brand}>ATELIER DIGITAL</Text>
-                <View style={styles.divider} />
-                <Text style={styles.eyebrow}>BY KATHERINE CARROLL · MÓDULO 02</Text>
-                <Text style={styles.title}>Banco Global de Patrones CAD</Text>
-                <Text style={styles.editorialQuote}>
-                    "El archivo técnico y creativo del Atelier."
-                </Text>
-                <Text style={styles.subtitle}>
-                    Explora patrones, versiones y linajes de patronaje en un solo lugar.
-                    Biblioteca centralizada de piezas de alta costura, encargos vinculados a Creaciones y exploración libre de taller.
-                </Text>
-            </View>
+                            {/* Toggle Arquitectura Ontológica */}
+                            <TouchableOpacity
+                                style={[
+                                    styles.heroGhostBtn,
+                                    showOntologyGuide && styles.heroGhostBtnActive,
+                                ]}
+                                onPress={() => setShowOntologyGuide((prev) => !prev)}
+                            >
+                                <Text
+                                    style={[
+                                        styles.heroGhostBtnText,
+                                        showOntologyGuide && styles.heroGhostBtnTextActive,
+                                    ]}
+                                >
+                                    {showOntologyGuide
+                                        ? '▲ Ocultar Arquitectura'
+                                        : '✦ Arquitectura CAD'}
+                                </Text>
+                            </TouchableOpacity>
 
-            {/* SECCIÓN HERO: PATRONES DESTACADOS DEL ARCHIVO (Sección 10) */}
-            {featuredPatterns.length > 0 && (
-                <View style={styles.featuredSection}>
-                    <View style={styles.featuredSectionHeader}>
-                        <Text style={styles.featuredSectionTitle}>✦ PATRONES DESTACADOS DEL ARCHIVO</Text>
-                        <Text style={styles.featuredSectionCount}>
-                            {stats.logicalPatternsCount} {stats.logicalPatternsCount === 1 ? 'diseño de alta costura' : 'diseños de alta costura'}
+                            {/* CTA Nuevo Patronaje */}
+                            <TouchableOpacity
+                                style={styles.newCadBtn}
+                                onPress={() => handleJumpToCad(null)}
+                                activeOpacity={0.88}
+                            >
+                                <Text style={styles.newCadBtnText}>
+                                    {isMobile
+                                        ? '+ Nuevo Patrón CAD'
+                                        : '+ Nuevo Patronaje en Mesa CAD'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
+                    {/* Identidad Editorial del Módulo */}
+                    <View style={styles.heroBody}>
+                        <View style={styles.heroEyebrowRow}>
+                            <Text style={styles.heroEyebrow}>
+                                ATELIER DIGITAL · BY KATHERINE CARROLL · MÓDULO 02
+                            </Text>
+                            <View style={styles.heroLivePill}>
+                                <View style={styles.heroLiveDot} />
+                                <Text style={styles.heroLiveText}>
+                                    MOTOR PARAMÉTRICO 1:1
+                                </Text>
+                            </View>
+                        </View>
+
+                        <Text style={[styles.heroTitle, isMobile && styles.heroTitleMobile]}>
+                            Banco Global de Patrones CAD
+                        </Text>
+                        <Text style={styles.heroSubtitle}>
+                            Archivo técnico y creativo del Atelier. Explora trazados de alta
+                            costura, compara linajes de fitting en centímetros reales y abre
+                            cada patrón directo en su Mesa CAD.
                         </Text>
                     </View>
-                    <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={styles.featuredCardsRow}
-                    >
-                        {featuredPatterns.map((feat) => {
-                            const featPhoto = getPatternPhoto(feat.garmentType, feat.creationPhotoUrl);
-                            const featBadge = getStatusBadge(feat.status);
-                            return (
-                                <TouchableOpacity
-                                    key={feat.id}
-                                    style={styles.featuredCard}
-                                    activeOpacity={0.88}
-                                    onPress={() => handleInspect(feat.activeExecution)}
-                                >
-                                    <ImageBackground
-                                        source={featPhoto}
-                                        style={styles.featuredCardBg}
-                                        imageStyle={styles.featuredCardImg}
-                                        resizeMode="cover"
+                </View>
+
+                {/* Banner de Error si aplica */}
+                {errorMsg && (
+                    <View style={styles.errorBanner}>
+                        <Text style={styles.errorBannerText}>
+                            ⚠ {errorMsg}
+                        </Text>
+                        <TouchableOpacity
+                            style={styles.errorRetryBtn}
+                            onPress={loadData}
+                        >
+                            <Text style={styles.errorRetryText}>Reintentar</Text>
+                        </TouchableOpacity>
+                    </View>
+                )}
+
+                {/* ==============================================================
+                    2. ARQUITECTURA ONTOLÓGICA (COLAPSABLE)
+                   ============================================================== */}
+                {showOntologyGuide && (
+                    <View style={styles.ontologyCard}>
+                        <View style={styles.ontologyHeaderRow}>
+                            <View style={styles.ontologyBadge}>
+                                <Text style={styles.ontologyBadgeText}>
+                                    JERARQUÍA CANÓNICA CERTIFICADA
+                                </Text>
+                            </View>
+                            <Text style={styles.ontologyTitle}>
+                                Cómo organiza el Atelier cada Patrón CAD
+                            </Text>
+                        </View>
+
+                        <View
+                            style={[
+                                styles.ontologyGrid,
+                                isMobile && styles.ontologyGridMobile,
+                            ]}
+                        >
+                            <View style={styles.ontologyCol}>
+                                <Text style={styles.ontologyStep}>
+                                    1. CREACIÓN & PATRÓN LÓGICO
+                                </Text>
+                                <Text style={styles.ontologyHeading}>
+                                    Unidad Conceptual de Diseño
+                                </Text>
+                                <Text style={styles.ontologyCopy}>
+                                    Representa una prenda vinculada a una Creación, a una
+                                    Clienta (Patronaje Directo) o al Banco Libre. Mantiene una
+                                    sola versión vigente activa.
+                                </Text>
+                            </View>
+
+                            <View style={styles.ontologyCol}>
+                                <Text style={styles.ontologyStep}>
+                                    2. VERSIÓN / REVISIÓN
+                                </Text>
+                                <Text style={styles.ontologyHeading}>
+                                    Evolución Inmutable del Fitting
+                                </Text>
+                                <Text style={styles.ontologyCopy}>
+                                    Cada prueba de calce engendra una nueva versión (v1.0 →
+                                    v1.1) sin alterar el snapshot anatómico original,
+                                    permitiendo comparar deltas exactos en cm.
+                                </Text>
+                            </View>
+
+                            <View style={styles.ontologyCol}>
+                                <Text style={styles.ontologyStep}>
+                                    3. EJECUCIONES TÉCNICAS
+                                </Text>
+                                <Text style={styles.ontologyHeading}>
+                                    Trazados Geométricos 1:1
+                                </Text>
+                                <Text style={styles.ontologyCopy}>
+                                    Corridas matemáticas registradas por el motor CAD con su
+                                    despiece completo en milímetros, piquetes y tolerancias.
+                                </Text>
+                            </View>
+                        </View>
+                    </View>
+                )}
+
+                {/* ==============================================================
+                    3. VITRINA DESTACADA DEL ARCHIVO (GRID RESPONSIVE SIN RECORTES)
+                   ============================================================== */}
+                {featuredPatterns.length > 0 && (
+                    <View style={styles.sectionBlock}>
+                        <View style={styles.sectionHeaderRow}>
+                            <Text style={styles.sectionEyebrow}>
+                                ✦ PATRONES DESTACADOS DEL ARCHIVO
+                            </Text>
+                            <View style={styles.sectionHeaderRight}>
+                                <Text style={styles.sectionCountText}>
+                                    {visibleBasePatterns.length}{' '}
+                                    {visibleBasePatterns.length === 1
+                                        ? 'diseño de alta costura'
+                                        : 'diseños de alta costura'}
+                                </Text>
+                                {visibleBasePatterns.length > featuredLimit && (
+                                    <TouchableOpacity
+                                        style={styles.featuredMoreBtn}
+                                        onPress={() => setShowAllFeatured((prev) => !prev)}
                                     >
-                                        <View style={styles.featuredCardOverlay}>
-                                            <View style={styles.featuredCardTopPill}>
-                                                <Text style={styles.featuredCardTopPillText}>
-                                                    {feat.activeExecution.version_label || 'v1.0'} · {featBadge.label}
-                                                </Text>
-                                            </View>
-                                            <View style={styles.featuredCardBottomContent}>
-                                                <Text style={styles.featuredCardPrenda} numberOfLines={1}>
-                                                    {feat.patternTitle}
-                                                </Text>
-                                                <Text style={styles.featuredCardClient} numberOfLines={1}>
-                                                    {feat.clientName || 'Banco Experimental'}
-                                                </Text>
-                                                <Text style={styles.featuredCardPieces}>
-                                                    📐 {feat.piecesCount} piezas CAD · {feat.totalExecutions} ejecuciones
+                                        <Text style={styles.featuredMoreBtnText}>
+                                            {showAllFeatured
+                                                ? 'Mostrar 4'
+                                                : `Ver todos (${visibleBasePatterns.length})`}
+                                        </Text>
+                                    </TouchableOpacity>
+                                )}
+                            </View>
+                        </View>
+
+                        <View style={styles.featuredGrid}>
+                            {featuredPatterns.map((group) => {
+                                const statusMeta = getStatusPillMeta(group.status);
+                                const execLabel =
+                                    group.totalExecutions === 1
+                                        ? '1 ejecución'
+                                        : `${group.totalExecutions} ejecuciones`;
+                                const versionCountLabel =
+                                    group.totalVersions === 1
+                                        ? '1 versión'
+                                        : `${group.totalVersions} versiones`;
+                                return (
+                                    <TouchableOpacity
+                                        key={`feat_${group.id}`}
+                                        style={[
+                                            styles.featuredCard,
+                                            { width: featuredCardWidthPercent },
+                                            isMobile && styles.featuredCardMobile,
+                                        ]}
+                                        activeOpacity={0.9}
+                                        onPress={() =>
+                                            handleInspectExecution(group.activeExecution)
+                                        }
+                                    >
+                                        <Image
+                                            source={getPatternPhoto(
+                                                group.garmentType,
+                                                group.creationPhotoUrl
+                                            )}
+                                            style={styles.featuredImg}
+                                            resizeMode="cover"
+                                        />
+                                        <View style={styles.featuredOverlay} />
+
+                                        {/* Top Badges */}
+                                        <View style={styles.featuredTopBadges}>
+                                            <View
+                                                style={[
+                                                    styles.featuredStatusBadge,
+                                                    {
+                                                        backgroundColor: 'rgba(23,20,17,0.88)',
+                                                        borderColor: statusMeta.border,
+                                                    },
+                                                ]}
+                                            >
+                                                <View
+                                                    style={[
+                                                        styles.dotSmall,
+                                                        { backgroundColor: statusMeta.dot },
+                                                    ]}
+                                                />
+                                                <Text
+                                                    style={styles.featuredBadgeText}
+                                                    numberOfLines={1}
+                                                >
+                                                    {group.activeExecution.version_label} ·{' '}
+                                                    {isMobile
+                                                        ? statusMeta.shortLabel
+                                                        : statusMeta.label}
                                                 </Text>
                                             </View>
                                         </View>
-                                    </ImageBackground>
-                                </TouchableOpacity>
-                            );
-                        })}
-                    </ScrollView>
-                </View>
-            )}
 
-            {/* DISTINCIÓN CONCEPTUAL: PLANTILLAS VS PATRÓN LÓGICO VS EJECUCIONES */}
-            <View style={styles.conceptCard}>
-                <View style={styles.conceptHeaderRow}>
-                    <View style={styles.conceptBadge}>
-                        <Text style={styles.conceptBadgeText}>JERARQUÍA CANÓNICA CERTIFICADA</Text>
-                    </View>
-                    <Text style={styles.conceptHeaderTitle}>Arquitectura Ontológica de Patronaje CAD</Text>
-                </View>
-                <View style={styles.conceptCols}>
-                    <View style={styles.conceptCol}>
-                        <Text style={styles.conceptColTag}>1. CREACIÓN & PATRÓN LÓGICO</Text>
-                        <Text style={styles.conceptColTitle}>Unidad Conceptual de Diseño</Text>
-                        <Text style={styles.conceptColDesc}>
-                            La prenda formal de alta costura encomendada para la clienta. Cada diseño posee exactamente una versión vigente activa para producción.
-                        </Text>
-                    </View>
-
-                    <View style={styles.conceptDivider} />
-
-                    <View style={styles.conceptCol}>
-                        <Text style={[styles.conceptColTag, { color: colors.champagneGold }]}>
-                            2. VERSIÓN / REVISIÓN
-                        </Text>
-                        <Text style={styles.conceptColTitle}>Evolución del Fitting</Text>
-                        <Text style={styles.conceptColDesc}>
-                            v1.0 (trazado base), v1.1 (revisión derivada del fitting). Cada ajuste engendra una nueva revisión sin mutar snapshots históricos.
-                        </Text>
-                    </View>
-
-                    <View style={styles.conceptDivider} />
-
-                    <View style={styles.conceptCol}>
-                        <Text style={[styles.conceptColTag, { color: '#5A6B5C' }]}>
-                            3. EJECUCIONES TÉCNICAS
-                        </Text>
-                        <Text style={styles.conceptColTitle}>Corridas Inmutables CAD</Text>
-                        <Text style={styles.conceptColDesc}>
-                            Historial completo de trazados matemáticos en BD (e.g. 16 corridas históricas). Garantizan trazabilidad absoluta sin ser patrones independientes.
-                        </Text>
-                    </View>
-                </View>
-            </View>
-
-            {/* Error banner */}
-            {errorMessage && (
-                <View style={styles.errorBanner}>
-                    <Text style={styles.errorText}>⚠ {errorMessage}</Text>
-                    <TouchableOpacity onPress={() => setErrorMessage(null)}>
-                        <Text style={styles.dismissText}>✕</Text>
-                    </TouchableOpacity>
-                </View>
-            )}
-
-            {/* Tarjetas de Métricas Globales Rediseñadas (Secciones 1, 11, 21, 22) */}
-            <View style={styles.metricsGrid}>
-                <View style={styles.metricCard}>
-                    <Text style={styles.metricNumber}>{stats.logicalPatternsCount}</Text>
-                    <Text style={styles.metricLabel}>PATRONES CAD</Text>
-                    <Text style={styles.metricSub}>{stats.logicalPatternsCount} Patrones CAD · Diseños lógicos únicos</Text>
-                </View>
-                <View style={styles.metricCard}>
-                    <Text style={[styles.metricNumber, { color: colors.textSecondary }]}>
-                        {stats.totalExecutionsCount}
-                    </Text>
-                    <Text style={styles.metricLabel}>EJECUCIONES TÉCNICAS</Text>
-                    <Text style={styles.metricSub}>{stats.totalExecutionsCount} Ejecuciones técnicas · Corridas históricas motor CAD</Text>
-                </View>
-                <View style={styles.metricCard}>
-                    <Text style={[styles.metricNumber, { color: '#2B5E35' }]}>{stats.approvedCount}</Text>
-                    <Text style={styles.metricLabel}>APROBADO / VIGENTE</Text>
-                    <Text style={styles.metricSub}>{stats.approvedCount} Aprobado / Vigente</Text>
-                </View>
-                <View style={styles.metricCard}>
-                    <Text style={[styles.metricNumber, { color: '#996B1F' }]}>{stats.fittingCount}</Text>
-                    <Text style={styles.metricLabel}>EN FITTING</Text>
-                    <Text style={styles.metricSub}>{stats.fittingCount} En Fitting</Text>
-                </View>
-                <View style={styles.metricCard}>
-                    <Text style={[styles.metricNumber, { color: colors.champagneGold }]}>
-                        {stats.withCreationCount}
-                    </Text>
-                    <Text style={styles.metricLabel}>CON CREACIÓN</Text>
-                    <Text style={styles.metricSub}>{stats.withCreationCount} Con Creación</Text>
-                </View>
-                <View style={styles.metricCard}>
-                    <Text style={[styles.metricNumber, { color: '#6A1B9A' }]}>{stats.freeCount}</Text>
-                    <Text style={styles.metricLabel}>PATRÓN LIBRE</Text>
-                    <Text style={styles.metricSub}>{stats.freeCount} Patrón Libre</Text>
-                </View>
-            </View>
-
-            {/* Barra de Filtros, Orden & Búsqueda (Secciones 8 y 9) */}
-            <View style={styles.controlsCard}>
-                {/* Fila Superior: Búsqueda y Ordenamiento */}
-                <View style={styles.controlsTopBar}>
-                    <View style={styles.searchBox}>
-                        <Text style={styles.searchIcon}>🔍</Text>
-                        <TextInput
-                            style={styles.searchInput}
-                            placeholder="Buscar patrón, prenda, clienta o creación..."
-                            placeholderTextColor={colors.textMuted}
-                            value={searchQuery}
-                            onChangeText={setSearchQuery}
-                            autoCapitalize="none"
-                        />
-                        {searchQuery.length > 0 && (
-                            <TouchableOpacity onPress={() => setSearchQuery('')}>
-                                <Text style={styles.clearSearchText}>✕</Text>
-                            </TouchableOpacity>
-                        )}
-                    </View>
-
-                    {/* Ordenamiento por Fecha */}
-                    <View style={styles.orderInlineGroup}>
-                        <Text style={styles.filterSectionTitle}>ORDENAR POR ÚLTIMA REVISIÓN:</Text>
-                        <View style={styles.orderPillsRow}>
-                            <TouchableOpacity
-                                onPress={() => setDateOrder('desc')}
-                                style={[styles.orderPill, dateOrder === 'desc' && styles.orderPillActive]}
-                                activeOpacity={0.8}
-                            >
-                                <Text style={[styles.orderPillText, dateOrder === 'desc' && styles.orderPillTextActive]}>
-                                    ⬇ Más recientes primero
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                onPress={() => setDateOrder('asc')}
-                                style={[styles.orderPill, dateOrder === 'asc' && styles.orderPillActive]}
-                                activeOpacity={0.8}
-                            >
-                                <Text style={[styles.orderPillText, dateOrder === 'asc' && styles.orderPillTextActive]}>
-                                    ⬆ Más antiguos primero
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-
-                    {(searchQuery || originFilter !== 'all' || statusFilter !== 'all' || selectedGarment !== 'all' || selectedClientId !== 'all') && (
-                        <TouchableOpacity
-                            onPress={() => {
-                                setSearchQuery('');
-                                setOriginFilter('all');
-                                setStatusFilter('all');
-                                setSelectedGarment('all');
-                                setSelectedClientId('all');
-                                setDateOrder('desc');
-                            }}
-                            style={styles.resetFiltersButton}
-                            activeOpacity={0.8}
-                        >
-                            <Text style={styles.resetFiltersButtonText}>↺ Restablecer</Text>
-                        </TouchableOpacity>
-                    )}
-                </View>
-
-                {/* Filtros por Origen */}
-                <View style={styles.filterSection}>
-                    <Text style={styles.filterSectionTitle}>ORIGEN DEL PATRÓN:</Text>
-                    <View style={styles.filterPillsRow}>
-                        {(
-                            [
-                                { id: 'all', label: 'Todos los Patrones', count: stats.logicalPatternsCount },
-                                { id: 'creation', label: '💎 Con Creación', count: stats.withCreationCount },
-                                { id: 'direct', label: '✂️ Patronaje Directo', count: stats.directCount },
-                                { id: 'free', label: '🧪 Patrón Libre', count: stats.freeCount },
-                                { id: 'derived', label: '🧬 Derivado de Fitting', count: stats.derivedCount },
-                            ] as const
-                        ).map((f) => {
-                            const isSelected = originFilter === f.id;
-                            return (
-                                <TouchableOpacity
-                                    key={f.id}
-                                    onPress={() => setOriginFilter(f.id)}
-                                    style={[styles.filterPill, isSelected && styles.filterPillActive]}
-                                    activeOpacity={0.8}
-                                >
-                                    <Text
-                                        style={[
-                                            styles.filterPillText,
-                                            isSelected && styles.filterPillTextActive,
-                                        ]}
-                                    >
-                                        {f.label} ({f.count})
-                                    </Text>
-                                </TouchableOpacity>
-                            );
-                        })}
-                    </View>
-                </View>
-
-                {/* Filtro por Estado */}
-                <View style={styles.filterSection}>
-                    <Text style={styles.filterSectionTitle}>ESTADO VIGENTE:</Text>
-                    <View style={styles.filterPillsRow}>
-                        {(
-                            [
-                                { id: 'all', label: 'Todos los Estados' },
-                                { id: 'approved', label: '✓ Aprobados / Vigentes' },
-                                { id: 'fitting', label: '⏳ En Fitting' },
-                                { id: 'draft', label: '✎ Borrador / Preparación' },
-                            ] as const
-                        ).map((s) => {
-                            const isSelected = statusFilter === s.id;
-                            return (
-                                <TouchableOpacity
-                                    key={s.id}
-                                    onPress={() => setStatusFilter(s.id)}
-                                    style={[styles.filterPill, isSelected && styles.filterPillActive]}
-                                    activeOpacity={0.8}
-                                >
-                                    <Text
-                                        style={[
-                                            styles.filterPillText,
-                                            isSelected && styles.filterPillTextActive,
-                                        ]}
-                                    >
-                                        {s.label}
-                                    </Text>
-                                </TouchableOpacity>
-                            );
-                        })}
-                    </View>
-                </View>
-
-                {/* Segmentación Secundaria: Clienta y Prenda en Shelf Compacto */}
-                <View style={styles.compactAttributesShelf}>
-                    {/* Filtro por Clienta */}
-                    {availableClients.length > 0 && (
-                        <View style={styles.filterSectionFlex}>
-                            <Text style={styles.filterSectionTitle}>CLIENTA:</Text>
-                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.garmentScrollRow}>
-                                <TouchableOpacity
-                                    onPress={() => setSelectedClientId('all')}
-                                    style={[styles.garmentPill, selectedClientId === 'all' && styles.garmentPillActive]}
-                                    activeOpacity={0.8}
-                                >
-                                    <Text style={[styles.garmentPillText, selectedClientId === 'all' && styles.garmentPillTextActive]}>
-                                        Todas las Clientas
-                                    </Text>
-                                </TouchableOpacity>
-                                {availableClients.map((cl) => {
-                                    const isSelected = selectedClientId === cl.id;
-                                    return (
-                                        <TouchableOpacity
-                                            key={cl.id}
-                                            onPress={() => setSelectedClientId(cl.id)}
-                                            style={[styles.garmentPill, isSelected && styles.garmentPillActive]}
-                                            activeOpacity={0.8}
-                                        >
-                                            <Text style={[styles.garmentPillText, isSelected && styles.garmentPillTextActive]}>
-                                                👤 {cl.name}
+                                        {/* Bottom Info */}
+                                        <View style={styles.featuredBottom}>
+                                            <Text
+                                                style={styles.featuredOriginTag}
+                                                numberOfLines={1}
+                                            >
+                                                {group.badgeText}
                                             </Text>
-                                        </TouchableOpacity>
-                                    );
-                                })}
-                            </ScrollView>
-                        </View>
-                    )}
-
-                    {/* Filtro por Prenda */}
-                    <View style={styles.filterSectionFlex}>
-                        <Text style={styles.filterSectionTitle}>TIPO DE PRENDA:</Text>
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.garmentScrollRow}>
-                            <TouchableOpacity
-                                onPress={() => setSelectedGarment('all')}
-                                style={[styles.garmentPill, selectedGarment === 'all' && styles.garmentPillActive]}
-                                activeOpacity={0.8}
-                            >
-                                <Text style={[styles.garmentPillText, selectedGarment === 'all' && styles.garmentPillTextActive]}>
-                                    Todas las Prendas
-                                </Text>
-                            </TouchableOpacity>
-                            {Object.entries(GARMENT_PACKAGES).map(([key, pkg]) => {
-                                const isSelected = selectedGarment === key;
-                                return (
-                                    <TouchableOpacity
-                                        key={key}
-                                        onPress={() => setSelectedGarment(key as GarmentType)}
-                                        style={[styles.garmentPill, isSelected && styles.garmentPillActive]}
-                                        activeOpacity={0.8}
-                                    >
-                                        <Text style={[styles.garmentPillText, isSelected && styles.garmentPillTextActive]}>
-                                            {pkg.name}
-                                        </Text>
+                                            <Text
+                                                style={[
+                                                    styles.featuredTitle,
+                                                    isMobile && styles.featuredTitleMobile,
+                                                ]}
+                                                numberOfLines={2}
+                                            >
+                                                {group.patternTitle}
+                                            </Text>
+                                            <Text
+                                                style={styles.featuredClient}
+                                                numberOfLines={1}
+                                            >
+                                                {group.clientName || 'Banco Experimental del Atelier'}
+                                            </Text>
+                                            <Text
+                                                style={styles.featuredMeta}
+                                                numberOfLines={1}
+                                            >
+                                                📐 {group.piecesCount} piezas · {versionCountLabel} ·{' '}
+                                                {execLabel}
+                                            </Text>
+                                        </View>
                                     </TouchableOpacity>
                                 );
                             })}
-                        </ScrollView>
+                        </View>
                     </View>
-                </View>
-            </View>
+                )}
 
-            {/* Listado de Patrones CAD Lógicos (Secciones 4, 5, 6, 7, 20, 27) */}
-            {loading ? (
-                <View style={styles.loadingBox}>
-                    <ActivityIndicator size="large" color={colors.champagneGold} />
-                    <Text style={styles.loadingText}>Consultando banco global de patrones...</Text>
-                </View>
-            ) : filteredPatterns.length === 0 ? (
-                <View style={styles.emptyCard}>
-                    <Text style={styles.emptyIcon}>✦</Text>
-                    <Text style={styles.emptyTitle}>
-                        {searchQuery || originFilter !== 'all' || statusFilter !== 'all' || selectedGarment !== 'all'
-                            ? 'No se encontraron patrones con los filtros seleccionados'
-                            : 'Aún no hay patrones registrados en el archivo'}
-                    </Text>
-                    <Text style={styles.emptySubtitle}>
-                        {searchQuery || originFilter !== 'all' || statusFilter !== 'all' || selectedGarment !== 'all'
-                            ? 'Intenta restablecer los filtros para visualizar todo el banco de patrones.'
-                            : 'Genera tu primer patrón en la Mesa CAD paramétrica para registrar su linaje y medidas.'}
-                    </Text>
+                {/* ==============================================================
+                    4. 6 TARJETAS KPI INTERACTIVAS (CLICK -> FILTRA)
+                   ============================================================== */}
+                <View style={styles.kpiGrid}>
+                    {/* KPI 1: Patrones CAD */}
                     <TouchableOpacity
-                        onPress={() => {
-                            setSearchQuery('');
-                            setOriginFilter('all');
-                            setStatusFilter('all');
-                            setSelectedGarment('all');
-                            setSelectedClientId('all');
-                            setDateOrder('desc');
-                        }}
-                        style={styles.emptyActionButton}
+                        style={[
+                            styles.kpiCard,
+                            { width: kpiTileWidthPercent },
+                            originFilter === 'all' &&
+                            statusFilter === 'all' &&
+                            styles.kpiCardActive,
+                        ]}
+                        onPress={handleClearFilters}
                         activeOpacity={0.85}
                     >
-                        <Text style={styles.emptyActionButtonText}>Restablecer Filtros</Text>
+                        <Text style={styles.kpiValue}>{baseStats.logicalPatternsCount}</Text>
+                        <Text style={styles.kpiLabel}>PATRONES CAD</Text>
+                        <Text style={styles.kpiCaption} numberOfLines={2}>
+                            Diseños lógicos únicos
+                        </Text>
+                    </TouchableOpacity>
+
+                    {/* KPI 2: Ejecuciones Técnicas */}
+                    <TouchableOpacity
+                        style={[styles.kpiCard, { width: kpiTileWidthPercent }]}
+                        onPress={() => {
+                            setOriginFilter('all');
+                            setStatusFilter('all');
+                        }}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.kpiValue}>{baseStats.totalExecutionsCount}</Text>
+                        <Text style={styles.kpiLabel}>EJECUCIONES</Text>
+                        <Text style={styles.kpiCaption} numberOfLines={2}>
+                            Corridas motor 1:1
+                        </Text>
+                    </TouchableOpacity>
+
+                    {/* KPI 3: Aprobados */}
+                    <TouchableOpacity
+                        style={[
+                            styles.kpiCard,
+                            { width: kpiTileWidthPercent },
+                            statusFilter === 'approved_by_designer' && styles.kpiCardActive,
+                        ]}
+                        onPress={() =>
+                            setStatusFilter((prev) =>
+                                prev === 'approved_by_designer'
+                                    ? 'all'
+                                    : 'approved_by_designer'
+                            )
+                        }
+                        activeOpacity={0.85}
+                    >
+                        <Text style={[styles.kpiValue, { color: '#215B32' }]}>
+                            {baseStats.approvedCount}
+                        </Text>
+                        <Text style={styles.kpiLabel}>APROBADOS</Text>
+                        <Text style={styles.kpiCaption} numberOfLines={2}>
+                            Validados vigentes
+                        </Text>
+                    </TouchableOpacity>
+
+                    {/* KPI 4: En Fitting */}
+                    <TouchableOpacity
+                        style={[
+                            styles.kpiCard,
+                            { width: kpiTileWidthPercent },
+                            statusFilter === 'pending_fitting' && styles.kpiCardActive,
+                        ]}
+                        onPress={() =>
+                            setStatusFilter((prev) =>
+                                prev === 'pending_fitting' ? 'all' : 'pending_fitting'
+                            )
+                        }
+                        activeOpacity={0.85}
+                    >
+                        <Text style={[styles.kpiValue, { color: '#9D6D22' }]}>
+                            {baseStats.fittingCount}
+                        </Text>
+                        <Text style={styles.kpiLabel}>EN FITTING</Text>
+                        <Text style={styles.kpiCaption} numberOfLines={2}>
+                            En prueba de calce
+                        </Text>
+                    </TouchableOpacity>
+
+                    {/* KPI 5: Con Creación */}
+                    <TouchableOpacity
+                        style={[
+                            styles.kpiCard,
+                            { width: kpiTileWidthPercent },
+                            originFilter === 'creation' && styles.kpiCardActive,
+                        ]}
+                        onPress={() =>
+                            setOriginFilter((prev) =>
+                                prev === 'creation' ? 'all' : 'creation'
+                            )
+                        }
+                        activeOpacity={0.85}
+                    >
+                        <Text style={[styles.kpiValue, { color: '#1F4B73' }]}>
+                            {baseStats.withCreationCount}
+                        </Text>
+                        <Text style={styles.kpiLabel}>CON CREACIÓN</Text>
+                        <Text style={styles.kpiCaption} numberOfLines={2}>
+                            Encargos vinculados
+                        </Text>
+                    </TouchableOpacity>
+
+                    {/* KPI 6: Patrón Libre */}
+                    <TouchableOpacity
+                        style={[
+                            styles.kpiCard,
+                            { width: kpiTileWidthPercent },
+                            originFilter === 'free' && styles.kpiCardActive,
+                        ]}
+                        onPress={() =>
+                            setOriginFilter((prev) => (prev === 'free' ? 'all' : 'free'))
+                        }
+                        activeOpacity={0.85}
+                    >
+                        <Text style={[styles.kpiValue, { color: '#693B7D' }]}>
+                            {baseStats.freeCount}
+                        </Text>
+                        <Text style={styles.kpiLabel}>PATRÓN LIBRE</Text>
+                        <Text style={styles.kpiCaption} numberOfLines={2}>
+                            Laboratorio sin clienta
+                        </Text>
                     </TouchableOpacity>
                 </View>
-            ) : (
-                <View style={styles.patternsGrid}>
-                    {filteredPatterns.map((pattern) => {
-                        const statusBadge = getStatusBadge(pattern.status);
-                        const photoSource = getPatternPhoto(pattern.garmentType, pattern.creationPhotoUrl);
-                        const isExpanded = expandedPatternIds.has(pattern.id);
-                        const activeExec = pattern.activeExecution;
 
-                        return (
-                            <View key={pattern.id} style={styles.patternCard}>
-                                {/* Cabecera Visual: Fotografía Editorial Real de Alta Costura */}
-                                <View style={styles.cardVisualHeader}>
-                                    <ImageBackground
-                                        source={photoSource}
-                                        style={styles.cardImageBackground}
-                                        imageStyle={styles.cardImage}
-                                        resizeMode="cover"
-                                    >
-                                        <View style={styles.cardImageOverlay}>
-                                            {/* Badges superiores sobre la fotografía */}
-                                            <View style={styles.cardImageTopRow}>
-                                                <View
+                {/* ==============================================================
+                    5. CONSOLA MODERNA DE BÚSQUEDA Y FILTROS (FLEXWRAP RESPONSIVE)
+                   ============================================================== */}
+                <View style={styles.filterConsoleCard}>
+                    <View
+                        style={[
+                            styles.searchAndSortRow,
+                            isMobile && styles.searchAndSortRowMobile,
+                        ]}
+                    >
+                        <View style={[styles.searchBox, isMobile && styles.searchBoxMobile]}>
+                            <Text style={styles.searchIcon}>🔍</Text>
+                            <TextInput
+                                style={styles.searchInput}
+                                value={searchQuery}
+                                onChangeText={setSearchQuery}
+                                placeholder="Buscar patrón, prenda, clienta o creación..."
+                                placeholderTextColor="#8B7E6F"
+                            />
+                            {searchQuery.length > 0 && (
+                                <TouchableOpacity
+                                    style={styles.clearSearchBtn}
+                                    onPress={() => setSearchQuery('')}
+                                >
+                                    <Text style={styles.clearSearchText}>✕</Text>
+                                </TouchableOpacity>
+                            )}
+                        </View>
+
+                        <View style={styles.sortAndToggleRow}>
+                            <TouchableOpacity
+                                style={[
+                                    styles.sortPill,
+                                    sortOrder === 'newest' && styles.sortPillActive,
+                                ]}
+                                onPress={() => setSortOrder('newest')}
+                            >
+                                <Text
+                                    style={[
+                                        styles.sortPillText,
+                                        sortOrder === 'newest' && styles.sortPillTextActive,
+                                    ]}
+                                >
+                                    ↓ Recientes
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={[
+                                    styles.sortPill,
+                                    sortOrder === 'oldest' && styles.sortPillActive,
+                                ]}
+                                onPress={() => setSortOrder('oldest')}
+                            >
+                                <Text
+                                    style={[
+                                        styles.sortPillText,
+                                        sortOrder === 'oldest' && styles.sortPillTextActive,
+                                    ]}
+                                >
+                                    ↑ Antiguos
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={[
+                                    styles.filterDrawerBtn,
+                                    (showFiltersPanel || activeFiltersCount > 0) &&
+                                    styles.filterDrawerBtnActive,
+                                ]}
+                                onPress={() => setShowFiltersPanel((prev) => !prev)}
+                            >
+                                <Text
+                                    style={[
+                                        styles.filterDrawerBtnText,
+                                        (showFiltersPanel || activeFiltersCount > 0) &&
+                                        styles.filterDrawerBtnTextActive,
+                                    ]}
+                                >
+                                    ⚙ Filtros
+                                    {activeFiltersCount > 0
+                                        ? ` (${activeFiltersCount})`
+                                        : ''}
+                                    {showFiltersPanel ? ' ▲' : ' ▼'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
+                    {/* Chips de Filtros en flexWrap (nunca se recortan horizontalmente) */}
+                    {showFiltersPanel && (
+                        <View style={styles.filtersExpandedArea}>
+                            {/* Origen */}
+                            <View style={styles.filterGroup}>
+                                <Text style={styles.filterGroupLabel}>
+                                    ORIGEN DEL PATRÓN
+                                </Text>
+                                <View style={styles.chipsWrap}>
+                                    {[
+                                        {
+                                            key: 'all' as OriginFilter,
+                                            label: `Todos (${visibleBasePatterns.length})`,
+                                        },
+                                        {
+                                            key: 'creation' as OriginFilter,
+                                            label: `💎 Con Creación (${baseStats.withCreationCount})`,
+                                        },
+                                        {
+                                            key: 'direct' as OriginFilter,
+                                            label: `✂ Patronaje Directo (${baseStats.directCount})`,
+                                        },
+                                        {
+                                            key: 'free' as OriginFilter,
+                                            label: `🧪 Patrón Libre (${baseStats.freeCount})`,
+                                        },
+                                        {
+                                            key: 'derived' as OriginFilter,
+                                            label: `📐 Derivado de Fitting (${derivedCount})`,
+                                        },
+                                    ].map((opt) => {
+                                        const active = originFilter === opt.key;
+                                        return (
+                                            <TouchableOpacity
+                                                key={opt.key}
+                                                style={[
+                                                    styles.chipBtn,
+                                                    active && styles.chipBtnDarkActive,
+                                                ]}
+                                                onPress={() => setOriginFilter(opt.key)}
+                                            >
+                                                <Text
                                                     style={[
-                                                        styles.originCombinedBadge,
-                                                        {
-                                                            backgroundColor: pattern.badgeBg,
-                                                            borderColor: pattern.badgeColor,
-                                                        },
+                                                        styles.chipText,
+                                                        active && styles.chipTextActive,
                                                     ]}
                                                 >
-                                                    <Text
-                                                        style={[
-                                                            styles.originCombinedText,
-                                                            { color: pattern.badgeColor },
-                                                        ]}
-                                                    >
-                                                        {pattern.badgeText}
-                                                    </Text>
-                                                </View>
-
-                                                <View
-                                                    style={[
-                                                        styles.statusPillOnImage,
-                                                        {
-                                                            backgroundColor: statusBadge.bg,
-                                                            borderColor: statusBadge.border,
-                                                        },
-                                                    ]}
-                                                >
-                                                    <Text
-                                                        style={[
-                                                            styles.statusPillOnImageText,
-                                                            { color: statusBadge.color },
-                                                        ]}
-                                                    >
-                                                        {statusBadge.label}
-                                                    </Text>
-                                                </View>
-                                            </View>
-
-                                            {/* Badge inferior con conteo de piezas CAD sobre la imagen */}
-                                            <View style={styles.cardImageBottomRow}>
-                                                <View style={styles.piecesBadgeOnImage}>
-                                                    <Text style={styles.piecesBadgeOnImageText}>
-                                                        📐 {pattern.piecesCount} {pattern.piecesCount === 1 ? 'PIEZA CAD' : 'PIEZAS CAD'}
-                                                    </Text>
-                                                </View>
-                                                <View style={styles.cadScaleBadge}>
-                                                    <Text style={styles.cadScaleBadgeText}>ESCALA 1:1 · ALTA COSTURA</Text>
-                                                </View>
-                                            </View>
-                                        </View>
-                                    </ImageBackground>
-                                </View>
-
-                                {/* Cuerpo de la Tarjeta Editorial (Sección 5 & 20) */}
-                                <View style={styles.cardBody}>
-                                    {/* Título de la prenda en tipografía serif editorial */}
-                                    <Text style={styles.cardPatternTitle}>{pattern.patternTitle}</Text>
-
-                                    {/* Contexto: Clienta y Creación */}
-                                    <View style={styles.contextMetaBox}>
-                                        {/* Clienta */}
-                                        <View style={styles.metaRow}>
-                                            <Text style={styles.metaLabel}>CLIENTA:</Text>
-                                            {pattern.clientId ? (
-                                                <TouchableOpacity
-                                                    onPress={() => {
-                                                        if (pattern.clientId) {
-                                                            if (onOpenClientDossier) {
-                                                                onOpenClientDossier(pattern.clientId);
-                                                            } else {
-                                                                router.push({
-                                                                    pathname: '/(designer)/clients',
-                                                                    params: { client_id: pattern.clientId },
-                                                                });
-                                                            }
-                                                        }
-                                                    }}
-                                                    style={styles.clientLinkRow}
-                                                    activeOpacity={0.7}
-                                                >
-                                                    <View style={styles.clientAvatarMini}>
-                                                        <Text style={styles.clientAvatarMiniText}>
-                                                            {pattern.clientName?.charAt(0) || 'C'}
-                                                        </Text>
-                                                    </View>
-                                                    <Text style={styles.clientNameLink}>
-                                                        {pattern.clientName} →
-                                                    </Text>
-                                                </TouchableOpacity>
-                                            ) : (
-                                                <Text style={styles.metaValueMuted}>
-                                                    Sin clienta (Banco Experimental del Atelier)
+                                                    {opt.label}
                                                 </Text>
-                                            )}
-                                        </View>
-
-                                        {/* Creación */}
-                                        <View style={styles.metaRow}>
-                                            <Text style={styles.metaLabel}>CREACIÓN:</Text>
-                                            {pattern.creationId ? (
-                                                <TouchableOpacity
-                                                    onPress={() => {
-                                                        if (pattern.creationId) {
-                                                            if (onOpenCreation) {
-                                                                onOpenCreation(pattern.creationId);
-                                                            } else {
-                                                                router.push('/(designer)/creations');
-                                                            }
-                                                        }
-                                                    }}
-                                                    style={styles.creationLinkRow}
-                                                    activeOpacity={0.7}
-                                                >
-                                                    <Text style={styles.creationNameLink} numberOfLines={1}>
-                                                        💎 {pattern.creationName} →
-                                                    </Text>
-                                                </TouchableOpacity>
-                                            ) : (
-                                                <Text style={styles.metaValueMuted}>
-                                                    {pattern.isFree ? 'Sin creación (Patrón Libre Flujo D)' : 'Patronaje Directo (Sin Creación)'}
-                                                </Text>
-                                            )}
-                                        </View>
-                                    </View>
-
-                                    {/* Versión Vigente Destacada */}
-                                    <View style={styles.versionHighlightBox}>
-                                        <View style={styles.versionHighlightLeft}>
-                                            <Text style={styles.versionHighlightTag}>VERSIÓN VIGENTE</Text>
-                                            <Text style={styles.versionHighlightLabel}>
-                                                {activeExec.version_label || 'v1.0'} · {statusBadge.label}
-                                            </Text>
-                                        </View>
-                                        <View style={styles.versionHighlightRight}>
-                                            <Text style={styles.versionDateLabel}>Última revisión</Text>
-                                            <Text style={styles.versionDateValue}>{formatDate(pattern.updatedAt)}</Text>
-                                        </View>
-                                    </View>
-
-                                    {/* Trazabilidad Técnica: Segunda Capa (Sección 6 & 21) */}
-                                    <View style={styles.technicalTraceabilityBox}>
-                                        <View style={styles.traceItem}>
-                                            <Text style={styles.traceNumber}>{pattern.totalExecutions}</Text>
-                                            <Text style={styles.traceLabel}>ejecuciones técnicas</Text>
-                                            <Text style={styles.traceHint}>historial completo</Text>
-                                        </View>
-                                        <View style={styles.traceDivider} />
-                                        <View style={styles.traceItem}>
-                                            <Text style={styles.traceNumber}>{pattern.totalVersions}</Text>
-                                            <Text style={styles.traceLabel}>
-                                                {pattern.totalVersions === 1 ? 'versión' : 'versiones'}
-                                            </Text>
-                                            <Text style={styles.traceHint}>revisiones registradas</Text>
-                                        </View>
-                                        <View style={styles.traceDivider} />
-                                        <View style={styles.traceItem}>
-                                            <Text style={styles.traceNumber}>{pattern.piecesCount}</Text>
-                                            <Text style={styles.traceLabel}>piezas CAD</Text>
-                                            <Text style={styles.traceHint}>geometría 1:1</Text>
-                                        </View>
-                                    </View>
-
-                                    {/* Acordeón de Historial de Versiones (Sección 7) */}
-                                    <View style={styles.historySection}>
-                                        <TouchableOpacity
-                                            onPress={() => toggleLineageExpand(pattern.id)}
-                                            style={styles.historyToggleHeader}
-                                            activeOpacity={0.7}
-                                        >
-                                            <Text style={styles.historyToggleText}>
-                                                {isExpanded
-                                                    ? '▼ Ocultar Historial del Patrón'
-                                                    : `▶ Ver Linaje e Historial (${pattern.totalVersions} versiones · ${pattern.totalExecutions} ejecuciones)`}
-                                            </Text>
-                                        </TouchableOpacity>
-
-                                        {isExpanded && (
-                                            <View style={styles.historyTimelineBody}>
-                                                <Text style={styles.historyTimelineTitle}>HISTORIAL DEL PATRÓN</Text>
-                                                
-                                                {/* Flujo visual del linaje: v1.0 → v1.1 */}
-                                                <View style={styles.lineageFlowHeader}>
-                                                    <Text style={styles.lineageFlowLabel}>CADENA DE LINAJE TÉCNICO:</Text>
-                                                    <View style={styles.lineageFlowRow}>
-                                                        {pattern.versionNodes.slice().reverse().map((vNode, vIdx, arr) => (
-                                                            <React.Fragment key={vIdx}>
-                                                                <View style={[styles.lineageFlowPill, vNode.isCurrent && styles.lineageFlowPillCurrent]}>
-                                                                    <Text style={[styles.lineageFlowPillText, vNode.isCurrent && styles.lineageFlowPillTextCurrent]}>
-                                                                        {vNode.versionLabel} {vNode.isCurrent ? '● Vigente' : ''}
-                                                                    </Text>
-                                                                </View>
-                                                                {vIdx < arr.length - 1 && (
-                                                                    <Text style={styles.lineageFlowArrow}>→</Text>
-                                                                )}
-                                                            </React.Fragment>
-                                                        ))}
-                                                    </View>
-                                                </View>
-
-                                                {pattern.versionNodes.map((node, nIdx) => (
-                                                    <View key={nIdx} style={styles.timelineNodeRow}>
-                                                        <View style={styles.timelineIconCol}>
-                                                            <Text style={[styles.timelineDot, node.isCurrent && styles.timelineDotCurrent]}>
-                                                                {node.isCurrent ? '●' : '○'}
-                                                            </Text>
-                                                            {nIdx < pattern.versionNodes.length - 1 && (
-                                                                <View style={styles.timelineLine} />
-                                                            )}
-                                                        </View>
-                                                        <View style={styles.timelineContentCol}>
-                                                            <View style={styles.timelineNodeHeader}>
-                                                                <Text style={styles.timelineNodeVersion}>{node.versionLabel}</Text>
-                                                                <View
-                                                                    style={[
-                                                                        styles.timelineNodeBadge,
-                                                                        { backgroundColor: node.isApproved ? '#EDF5EE' : '#FFF8E7' },
-                                                                    ]}
-                                                                >
-                                                                    <Text
-                                                                        style={[
-                                                                            styles.timelineNodeBadgeText,
-                                                                            { color: node.isApproved ? '#2B5E35' : '#996B1F' },
-                                                                        ]}
-                                                                    >
-                                                                        {node.isApproved ? 'APROBADA · VIGENTE' : node.status.toUpperCase()}
-                                                                    </Text>
-                                                                </View>
-                                                                {node.isCurrent && (
-                                                                    <View style={styles.currentIndicatorBadge}>
-                                                                        <Text style={styles.currentIndicatorText}>● VIGENTE</Text>
-                                                                    </View>
-                                                                )}
-                                                                <Text style={styles.timelineNodeDate}>{formatDate(node.date)}</Text>
-                                                            </View>
-                                                            <Text style={styles.timelineNodeDesc}>{node.description}</Text>
-                                                            
-                                                            {/* Datos detallados de fitting y ejecución asociada */}
-                                                            <View style={styles.timelineMetaDetails}>
-                                                                <Text style={styles.timelineFittingText}>
-                                                                    ✂️ Fitting: {node.isApproved
-                                                                        ? 'Revisión derivada de fitting aprobada y vigente'
-                                                                        : node.versionLabel.startsWith('v1.0')
-                                                                        ? 'Trazado base inicial (pre-fitting)'
-                                                                        : 'Ajuste anatómico en proceso'}
-                                                                </Text>
-                                                                <Text style={styles.timelineExecIdText}>
-                                                                    ⚙️ Ejecución asociada: {node.execution.id.slice(0, 18)}... {node.preliminaryCount > 1 ? `(${node.preliminaryCount} corridas previas)` : ''}
-                                                                </Text>
-                                                            </View>
-                                                        </View>
-                                                    </View>
-                                                ))}
-
-                                                {pattern.totalExecutions > pattern.totalVersions && (
-                                                    <View style={styles.timelineSummaryFooter}>
-                                                        <Text style={styles.timelineSummaryFooterText}>
-                                                            🛡️ {pattern.totalExecutions} ejecuciones técnicas históricas inmutables registradas en la base de datos de patronaje.
-                                                        </Text>
-                                                    </View>
-                                                )}
-                                            </View>
-                                        )}
-                                    </View>
-
-                                    {/* Snapshot de Medidas Anatómicas Principales */}
-                                    {activeExec.measurement_snapshot && (
-                                        <View style={styles.snapshotSnippet}>
-                                            <Text style={styles.snapshotSnippetTitle}>MEDIDAS BASE DEL PATRÓN VIGENTE:</Text>
-                                            <View style={styles.snapshotPillsRow}>
-                                                {Object.entries(activeExec.measurement_snapshot)
-                                                    .slice(0, 4)
-                                                    .map(([mKey, mVal]) => (
-                                                        <View key={mKey} style={styles.snapshotPill}>
-                                                            <Text style={styles.snapshotPillKey}>
-                                                                {(MASTER_MEASUREMENT_CATALOG as Record<string, any>)[mKey]?.name || mKey}:
-                                                            </Text>
-                                                            <Text style={styles.snapshotPillVal}>{mVal} cm</Text>
-                                                        </View>
-                                                    ))}
-                                            </View>
-                                        </View>
-                                    )}
-
-                                    {/* Barra de Acciones Principales (Sección 14) */}
-                                    <View style={styles.cardActionsRow}>
-                                        <TouchableOpacity
-                                            onPress={() => handleInspect(activeExec)}
-                                            style={styles.inspectBtn}
-                                            activeOpacity={0.8}
-                                        >
-                                            <Text style={styles.inspectBtnText}>🔍 Ficha Técnica & Linaje</Text>
-                                        </TouchableOpacity>
-
-                                        <TouchableOpacity
-                                            onPress={() => {
-                                                if (onOpenCad) {
-                                                    onOpenCad({
-                                                        clientId: pattern.clientId || null,
-                                                        sessionId: activeExec.session_id || null,
-                                                        creationId: pattern.creationId || null,
-                                                        garmentType: pattern.garmentType,
-                                                        executionId: activeExec.id,
-                                                    });
-                                                } else {
-                                                    router.push({
-                                                        pathname: '/(designer)/patterns',
-                                                        params: {
-                                                            client_id: pattern.clientId || undefined,
-                                                            session_id: activeExec.session_id || undefined,
-                                                            creation_id: pattern.creationId || undefined,
-                                                            garment_type: pattern.garmentType,
-                                                        },
-                                                    });
-                                                }
-                                            }}
-                                            style={styles.openCadBtn}
-                                            activeOpacity={0.85}
-                                            accessibilityLabel="Abrir patrón"
-                                        >
-                                            <Text style={styles.openCadBtnText}>Abrir patrón →</Text>
-                                        </TouchableOpacity>
-                                    </View>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
                                 </View>
                             </View>
-                        );
-                    })}
-                </View>
-            )}
 
-            {/* MODAL: FICHA TÉCNICA, MEDIDAS Y LINAJE DE PATRÓN */}
-            <Modal
-                visible={Boolean(inspectExecution)}
-                animationType="fade"
-                transparent={true}
-                onRequestClose={() => setInspectExecution(null)}
-            >
-                <View style={styles.modalOverlay}>
-                    <View style={styles.modalContainer}>
-                        {inspectExecution && (
-                            <>
-                                {/* Header Modal */}
-                                <View style={styles.modalHeader}>
-                                    <View>
-                                        <Text style={styles.modalPreHeader}>
-                                            FICHA TÉCNICA DE PATRONAJE CAD · {inspectExecution.version_label || 'v1.0'}
-                                        </Text>
-                                        <Text style={styles.modalTitle}>
-                                            {GARMENT_PACKAGES[inspectExecution.garment_type]?.name || inspectExecution.garment_type}
-                                        </Text>
-                                        <Text style={styles.modalClientSubtitle}>
-                                            Clienta: {inspectExecution.client?.full_name || 'Sin clienta (Banco Experimental)'}
-                                        </Text>
+                            {/* Estado */}
+                            <View style={styles.filterGroup}>
+                                <Text style={styles.filterGroupLabel}>ESTADO VIGENTE</Text>
+                                <View style={styles.chipsWrap}>
+                                    {[
+                                        { key: 'all' as StatusFilter, label: 'Todos los Estados' },
+                                        {
+                                            key: 'approved_by_designer' as StatusFilter,
+                                            label: '✓ Aprobados / Vigentes',
+                                        },
+                                        {
+                                            key: 'pending_fitting' as StatusFilter,
+                                            label: '⏳ En Fitting / Revisión',
+                                        },
+                                        {
+                                            key: 'draft' as StatusFilter,
+                                            label: '✎ Borrador / Generado',
+                                        },
+                                    ].map((opt) => {
+                                        const active = statusFilter === opt.key;
+                                        return (
+                                            <TouchableOpacity
+                                                key={opt.key}
+                                                style={[
+                                                    styles.chipBtn,
+                                                    active && styles.chipBtnDarkActive,
+                                                ]}
+                                                onPress={() => setStatusFilter(opt.key)}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.chipText,
+                                                        active && styles.chipTextActive,
+                                                    ]}
+                                                >
+                                                    {opt.label}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </View>
+                            </View>
+
+                            {/* Clientas */}
+                            {distinctClients.length > 0 && (
+                                <View style={styles.filterGroup}>
+                                    <Text style={styles.filterGroupLabel}>CLIENTA</Text>
+                                    <View style={styles.chipsWrap}>
+                                        <TouchableOpacity
+                                            style={[
+                                                styles.chipBtn,
+                                                clientFilter === 'all' && styles.chipBtnGoldActive,
+                                            ]}
+                                            onPress={() => setClientFilter('all')}
+                                        >
+                                            <Text
+                                                style={[
+                                                    styles.chipText,
+                                                    clientFilter === 'all' &&
+                                                    styles.chipTextActive,
+                                                ]}
+                                            >
+                                                Todas las Clientas
+                                            </Text>
+                                        </TouchableOpacity>
+
+                                        {distinctClients.map((c) => {
+                                            const active = clientFilter === c.id;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={c.id}
+                                                    style={[
+                                                        styles.chipBtn,
+                                                        active && styles.chipBtnGoldActive,
+                                                    ]}
+                                                    onPress={() => setClientFilter(c.id)}
+                                                >
+                                                    <Text
+                                                        style={[
+                                                            styles.chipText,
+                                                            active && styles.chipTextActive,
+                                                        ]}
+                                                    >
+                                                        👤 {c.name}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
                                     </View>
+                                </View>
+                            )}
+
+                            {/* Tipo de Prenda (solo las existentes + toggle para las 21) */}
+                            <View style={styles.filterGroup}>
+                                <View style={styles.filterLabelWithAction}>
+                                    <Text style={styles.filterGroupLabel}>TIPO DE PRENDA</Text>
                                     <TouchableOpacity
-                                        onPress={() => setInspectExecution(null)}
-                                        style={styles.modalCloseButton}
+                                        onPress={() =>
+                                            setShowAllCatalogGarments((prev) => !prev)
+                                        }
                                     >
-                                        <Text style={styles.modalCloseText}>✕</Text>
+                                        <Text style={styles.filterInlineLink}>
+                                            {showAllCatalogGarments
+                                                ? 'Mostrar solo activas en archivo'
+                                                : `Ver catálogo completo (${ALL_GARMENT_TYPES.length})`}
+                                        </Text>
                                     </TouchableOpacity>
                                 </View>
 
-                                <ScrollView style={styles.modalScrollBody} showsVerticalScrollIndicator={false}>
-                                    {/* AVISO DE INMUTABILIDAD ESTRICTA */}
-                                    <View style={styles.inmutabilityBox}>
-                                        <Text style={styles.inmutabilityTitle}>🛡️ EJECUCIÓN HISTÓRICA INMUTABLE</Text>
-                                        <Text style={styles.inmutabilityDesc}>
-                                            Esta versión CAD está blindada contra edición directa para garantizar la trazabilidad de confección. Toda modificación ulterior requiere una nueva prueba de fitting que creará una versión derivada.
-                                        </Text>
-                                    </View>
-
-                                    {/* Origen y Relaciones Clave */}
-                                    <View style={styles.modalSectionCard}>
-                                        <Text style={styles.modalSectionTitle}>CONTEXTO Y RELACIONES DEL PATRÓN</Text>
-                                        <View style={styles.relationRow}>
-                                            <Text style={styles.relationLabel}>Clienta:</Text>
-                                            <Text style={styles.relationValue}>
-                                                {inspectExecution.client?.full_name || 'Sin clienta (Patrón Libre / Referencia)'}
-                                            </Text>
-                                        </View>
-                                        <View style={styles.relationRow}>
-                                            <Text style={styles.relationLabel}>Sesión de Medidas:</Text>
-                                            <Text style={styles.relationValue}>
-                                                {inspectExecution.session?.session_date
-                                                    ? `v${inspectExecution.session.version_number || 1} · ${formatDate(inspectExecution.session.session_date)}`
-                                                    : inspectExecution.session_id
-                                                    ? `ID ${inspectExecution.session_id}`
-                                                    : 'Sin sesión (Medidas de Referencia)'}
-                                            </Text>
-                                        </View>
-                                        <View style={styles.relationRow}>
-                                            <Text style={styles.relationLabel}>Creación Asociada:</Text>
-                                            <Text style={styles.relationValue}>
-                                                {inspectExecution.creation
-                                                    ? `${inspectExecution.creation.name} (${inspectExecution.creation.status})`
-                                                    : 'Sin Creación (Patronaje Directo o Libre)'}
-                                            </Text>
-                                        </View>
-                                        <View style={styles.relationRow}>
-                                            <Text style={styles.relationLabel}>Patrón Padre (Inmutable):</Text>
-                                            <Text style={styles.relationValue}>
-                                                {inspectExecution.parent_execution_id
-                                                    ? `ID ${inspectExecution.parent_execution_id.slice(0, 8)}... (Linaje derivado)`
-                                                    : 'Ninguno (Versión Raíz Original)'}
-                                            </Text>
-                                        </View>
-                                        <View style={styles.relationRow}>
-                                            <Text style={styles.relationLabel}>Fecha de Generación:</Text>
-                                            <Text style={styles.relationValue}>
-                                                {formatDate(inspectExecution.created_at)}
-                                            </Text>
-                                        </View>
-                                        <View style={styles.relationRow}>
-                                            <Text style={styles.relationLabel}>Estado Actual:</Text>
-                                            <Text style={styles.relationValue}>
-                                                {inspectExecution.status.toUpperCase()}
-                                            </Text>
-                                        </View>
-                                    </View>
-
-                                    {/* Linaje de Versiones */}
-                                    <View style={styles.modalSectionCard}>
-                                        <Text style={styles.modalSectionTitle}>LINAJE DE VERSIONES</Text>
-                                        <View style={styles.lineageRow}>
-                                            {inspectedLineageChain.map((node, nIdx) => {
-                                                const isCurrent = node.id === inspectExecution.id;
-                                                return (
-                                                    <View key={node.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                                        <TouchableOpacity
-                                                            onPress={() => handleInspect(node)}
-                                                            style={[
-                                                                styles.lineageBadgeBtn,
-                                                                isCurrent && styles.lineageBadgeBtnCurrent,
-                                                            ]}
-                                                        >
-                                                            <Text
-                                                                style={[
-                                                                    styles.lineageBadgeBtnText,
-                                                                    isCurrent && styles.lineageBadgeBtnTextCurrent,
-                                                                ]}
-                                                            >
-                                                                {node.version_label}
-                                                            </Text>
-                                                        </TouchableOpacity>
-                                                        {nIdx < inspectedLineageChain.length - 1 && (
-                                                            <Text style={styles.lineageArrowSeparator}>→</Text>
-                                                        )}
-                                                    </View>
-                                                );
-                                            })}
-                                        </View>
-                                    </View>
-
-                                    {/* Ajustes y Fitting Históricos */}
-                                    <View style={styles.modalSectionCard}>
-                                        <Text style={styles.modalSectionTitle}>HISTORIAL DE FITTING Y AJUSTES TÉCNICOS</Text>
-                                        {loadingAdjustments ? (
-                                            <ActivityIndicator size="small" color={colors.champagneGold} />
-                                        ) : inspectAdjustments.length === 0 ? (
-                                            <Text style={styles.noDataText}>
-                                                No se han registrado modificaciones de fitting en esta ejecución.
-                                            </Text>
-                                        ) : (
-                                            inspectAdjustments.map((adj) => (
-                                                <View key={adj.id} style={styles.adjustmentItem}>
-                                                    <View style={styles.adjHeaderRow}>
-                                                        <Text style={styles.adjTypeBadge}>
-                                                            {adj.adjustment_type.toUpperCase()} · {adj.target_piece}
-                                                        </Text>
-                                                        <Text style={styles.adjValueBadge}>
-                                                            {adj.delta_mm > 0 ? `+${adj.delta_mm}` : adj.delta_mm} mm
-                                                        </Text>
-                                                    </View>
-                                                    {adj.description ? <Text style={styles.adjNotes}>{adj.description}</Text> : null}
-                                                </View>
-                                            ))
-                                        )}
-                                    </View>
-
-                                    {/* Piezas Geométricas CAD */}
-                                    <View style={styles.modalSectionCard}>
-                                        <Text style={styles.modalSectionTitle}>
-                                            PIEZAS GEOMÉTRICAS GENERADAS ({inspectExecution.geometry_result?.pieces?.length || 0})
-                                        </Text>
-                                        {inspectExecution.geometry_result?.pieces && inspectExecution.geometry_result.pieces.length > 0 ? (
-                                            <View style={styles.piecesGrid}>
-                                                {inspectExecution.geometry_result.pieces.map((piece, pIdx) => (
-                                                    <View key={pIdx} style={styles.pieceCard}>
-                                                        <Text style={styles.pieceName}>{piece.name}</Text>
-                                                        <Text style={styles.pieceDetail}>
-                                                            {Math.round(piece.boundingBox?.width || 0)} × {Math.round(piece.boundingBox?.height || 0)} mm · Piquetes: {piece.notches?.length || 0}
-                                                        </Text>
-                                                    </View>
-                                                ))}
-                                            </View>
-                                        ) : (
-                                            <Text style={styles.noDataText}>Sin geometría almacenada en snapshot.</Text>
-                                        )}
-                                    </View>
-
-                                    {/* Snapshot de Medidas */}
-                                    <View style={styles.modalSectionCard}>
-                                        <Text style={styles.modalSectionTitle}>MEDIDAS ANATÓMICAS DE ESTA VERSIÓN</Text>
-                                        {inspectExecution.measurement_snapshot ? (
-                                            <View style={styles.modalMeasurementsGrid}>
-                                                {Object.entries(inspectExecution.measurement_snapshot).map(([key, val]) => (
-                                                    <View key={key} style={styles.modalMeasurementItem}>
-                                                        <Text style={styles.modalMeasurementKey}>
-                                                            {(MASTER_MEASUREMENT_CATALOG as Record<string, any>)[key]?.name || key}
-                                                        </Text>
-                                                        <Text style={styles.modalMeasurementVal}>{val} cm</Text>
-                                                    </View>
-                                                ))}
-                                            </View>
-                                        ) : (
-                                            <Text style={styles.noDataText}>Sin snapshot de medidas disponible.</Text>
-                                        )}
-                                    </View>
-                                </ScrollView>
-
-                                {/* Footer Modal */}
-                                <View style={styles.modalFooter}>
+                                <View style={styles.chipsWrap}>
                                     <TouchableOpacity
-                                        onPress={() => setInspectExecution(null)}
-                                        style={styles.modalCloseFooterBtn}
+                                        style={[
+                                            styles.chipBtn,
+                                            garmentFilter === 'all' && styles.chipBtnGoldActive,
+                                        ]}
+                                        onPress={() => setGarmentFilter('all')}
                                     >
-                                        <Text style={styles.modalCloseFooterBtnText}>Cerrar Ficha</Text>
+                                        <Text
+                                            style={[
+                                                styles.chipText,
+                                                garmentFilter === 'all' &&
+                                                styles.chipTextActive,
+                                            ]}
+                                        >
+                                            Todas las Prendas
+                                        </Text>
                                     </TouchableOpacity>
 
-                                    <TouchableOpacity
-                                        onPress={() => {
-                                            const exec = inspectExecution;
-                                            setInspectExecution(null);
-                                            if (onOpenCad) {
-                                                onOpenCad({
-                                                    clientId: exec.client_id || null,
-                                                    sessionId: exec.session_id || null,
-                                                    creationId: exec.creation_id || null,
-                                                    garmentType: exec.garment_type,
-                                                    executionId: exec.id,
-                                                });
-                                            } else {
-                                                router.push({
-                                                    pathname: '/(designer)/patterns',
-                                                    params: {
-                                                        client_id: exec.client_id || undefined,
-                                                        session_id: exec.session_id || undefined,
-                                                        creation_id: exec.creation_id || undefined,
-                                                        garment_type: exec.garment_type,
-                                                    },
-                                                });
-                                            }
-                                        }}
-                                        style={styles.modalOpenCadBtn}
-                                    >
-                                        <Text style={styles.modalOpenCadBtnText}>Abrir en Mesa CAD →</Text>
-                                    </TouchableOpacity>
+                                    {garmentChipsToDisplay.map((gType) => {
+                                        const active = garmentFilter === gType;
+                                        return (
+                                            <TouchableOpacity
+                                                key={gType}
+                                                style={[
+                                                    styles.chipBtn,
+                                                    active && styles.chipBtnGoldActive,
+                                                ]}
+                                                onPress={() => setGarmentFilter(gType)}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.chipText,
+                                                        active && styles.chipTextActive,
+                                                    ]}
+                                                >
+                                                    {resolveCanonicalGarmentTitle(gType)}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
                                 </View>
-                            </>
+                            </View>
+                        </View>
+                    )}
+
+                    {/* Barra resumen de resultados */}
+                    <View style={styles.resultsBar}>
+                        <Text style={styles.resultsBarText}>
+                            Mostrando{' '}
+                            <Text style={styles.resultsBarStrong}>
+                                {filteredPatterns.length}
+                            </Text>{' '}
+                            de {visibleBasePatterns.length} patrones CAD lógicos
+                        </Text>
+
+                        {activeFiltersCount > 0 && (
+                            <TouchableOpacity
+                                style={styles.clearFiltersBtn}
+                                onPress={handleClearFilters}
+                            >
+                                <Text style={styles.clearFiltersBtnText}>
+                                    Limpiar filtros ✕
+                                </Text>
+                            </TouchableOpacity>
                         )}
                     </View>
                 </View>
-            </Modal>
-        </ScrollView>
+
+                {/* ==============================================================
+                    6. LISTADO PRINCIPAL (TARJETAS VISUALES o ARCHIVO COMPACTO)
+                   ============================================================== */}
+                {filteredPatterns.length === 0 ? (
+                    <View style={styles.emptyCard}>
+                        <Text style={styles.emptyEmoji}>📐</Text>
+                        <Text style={styles.emptyTitle}>
+                            No hay patrones con estos filtros
+                        </Text>
+                        <Text style={styles.emptySub}>
+                            Ajusta los criterios de búsqueda o inicia un nuevo trazado
+                            paramétrico en la Mesa CAD.
+                        </Text>
+                        <View style={styles.emptyActions}>
+                            {activeFiltersCount > 0 && (
+                                <TouchableOpacity
+                                    style={styles.emptySecondaryBtn}
+                                    onPress={handleClearFilters}
+                                >
+                                    <Text style={styles.emptySecondaryText}>
+                                        Mostrar todos los patrones
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+                            <TouchableOpacity
+                                style={styles.emptyPrimaryBtn}
+                                onPress={() => handleJumpToCad(null)}
+                            >
+                                <Text style={styles.emptyPrimaryText}>
+                                    + Ir a Mesa CAD
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                ) : viewMode === 'cards' ? (
+                    /* ----------------- VISTA 1: TARJETAS VISUALES ----------------- */
+                    <View
+                        style={[
+                            styles.cardsGrid,
+                            isTwoColGrid && styles.cardsGridTwoCols,
+                        ]}
+                    >
+                        {filteredPatterns.map((group) => {
+                            const statusMeta = getStatusPillMeta(group.status);
+                            const exec = group.activeExecution;
+                            const isLineageOpen = Boolean(expandedLineageIds[group.id]);
+                            const snapshotEntries = Object.entries(
+                                exec.measurement_snapshot || {}
+                            ).slice(0, 4);
+
+                            const execWord =
+                                group.totalExecutions === 1
+                                    ? 'ejecución técnica'
+                                    : 'ejecuciones técnicas';
+                            const verWord =
+                                group.totalVersions === 1 ? 'versión' : 'versiones';
+
+                            return (
+                                <View
+                                    key={group.id}
+                                    style={[
+                                        styles.patternCard,
+                                        isTwoColGrid && styles.patternCardHalf,
+                                    ]}
+                                >
+                                    {/* Banner Visual Editorial */}
+                                    <TouchableOpacity
+                                        style={styles.cardBannerWrap}
+                                        activeOpacity={0.92}
+                                        onPress={() => handleInspectExecution(exec)}
+                                    >
+                                        <Image
+                                            source={getPatternPhoto(
+                                                group.garmentType,
+                                                group.creationPhotoUrl
+                                            )}
+                                            style={styles.cardBannerImg}
+                                            resizeMode="cover"
+                                        />
+                                        <View style={styles.cardBannerScrim} />
+
+                                        {/* Badges Superiores */}
+                                        <View style={styles.cardBannerTopRow}>
+                                            <View
+                                                style={[
+                                                    styles.originPill,
+                                                    {
+                                                        backgroundColor:
+                                                            'rgba(248, 242, 233, 0.94)',
+                                                        borderColor: group.badgeColor,
+                                                    },
+                                                ]}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.originPillText,
+                                                        { color: group.badgeColor },
+                                                    ]}
+                                                >
+                                                    {group.badgeText}
+                                                </Text>
+                                            </View>
+
+                                            <View
+                                                style={[
+                                                    styles.statusPill,
+                                                    {
+                                                        backgroundColor: statusMeta.bg,
+                                                        borderColor: statusMeta.border,
+                                                    },
+                                                ]}
+                                            >
+                                                <View
+                                                    style={[
+                                                        styles.dotSmall,
+                                                        { backgroundColor: statusMeta.dot },
+                                                    ]}
+                                                />
+                                                <Text
+                                                    style={[
+                                                        styles.statusPillText,
+                                                        { color: statusMeta.text },
+                                                    ]}
+                                                >
+                                                    {statusMeta.label}
+                                                </Text>
+                                            </View>
+                                        </View>
+
+                                        {/* Pie del Banner */}
+                                        <View style={styles.cardBannerBottomRow}>
+                                            <View style={styles.piecesOverlayTag}>
+                                                <Text style={styles.piecesOverlayText}>
+                                                    📐 {group.piecesCount} PIEZAS CAD
+                                                </Text>
+                                            </View>
+                                            <Text style={styles.scaleOverlayText}>
+                                                ESCALA 1:1 · ALTA COSTURA
+                                            </Text>
+                                        </View>
+                                    </TouchableOpacity>
+
+                                    {/* Cuerpo de la Tarjeta */}
+                                    <View style={styles.cardBody}>
+                                        <Text style={styles.cardTitle}>
+                                            {group.patternTitle}
+                                        </Text>
+
+                                        {/* Vínculos Directos: Clienta y Creación */}
+                                        <View style={styles.relationsBox}>
+                                            <View style={styles.relationRow}>
+                                                <Text style={styles.relationLabel}>
+                                                    CLIENTA:
+                                                </Text>
+                                                {group.clientId && group.clientName ? (
+                                                    <TouchableOpacity
+                                                        style={styles.clientJumpChip}
+                                                        onPress={() =>
+                                                            handleJumpToClient(group.clientId)
+                                                        }
+                                                    >
+                                                        <View style={styles.clientInitialDot}>
+                                                            <Text style={styles.clientInitialText}>
+                                                                {group.clientName
+                                                                    .charAt(0)
+                                                                    .toUpperCase()}
+                                                            </Text>
+                                                        </View>
+                                                        <Text
+                                                            style={styles.clientJumpText}
+                                                            numberOfLines={1}
+                                                        >
+                                                            {group.clientName} →
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                ) : (
+                                                    <Text style={styles.relationMuted}>
+                                                        Sin clienta (Banco Experimental del Atelier)
+                                                    </Text>
+                                                )}
+                                            </View>
+
+                                            <View style={styles.relationRow}>
+                                                <Text style={styles.relationLabel}>
+                                                    CREACIÓN:
+                                                </Text>
+                                                {group.creationId && group.creationName ? (
+                                                    <TouchableOpacity
+                                                        style={styles.creationJumpChip}
+                                                        onPress={() =>
+                                                            handleJumpToCreation(
+                                                                group.creationId
+                                                            )
+                                                        }
+                                                    >
+                                                        <Text
+                                                            style={styles.creationJumpText}
+                                                            numberOfLines={1}
+                                                        >
+                                                            💎 {group.creationName} →
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                ) : (
+                                                    <Text style={styles.relationMuted}>
+                                                        {group.isDirect
+                                                            ? 'Patronaje Directo (Sin Creación)'
+                                                            : 'Sin creación (Patrón Libre Flujo D)'}
+                                                    </Text>
+                                                )}
+                                            </View>
+                                        </View>
+
+                                        {/* Banda de Versión Vigente */}
+                                        <View style={styles.versionBanner}>
+                                            <View>
+                                                <Text style={styles.versionEyebrow}>
+                                                    VERSIÓN VIGENTE
+                                                </Text>
+                                                <Text style={styles.versionValue}>
+                                                    {exec.version_label} · {statusMeta.label}
+                                                </Text>
+                                            </View>
+                                            <View style={styles.versionDateCol}>
+                                                <Text style={styles.versionEyebrow}>
+                                                    ÚLTIMA REVISIÓN
+                                                </Text>
+                                                <Text style={styles.versionDate}>
+                                                    {formatShortDate(group.updatedAt)}
+                                                </Text>
+                                            </View>
+                                        </View>
+
+                                        {/* Métricas CAD */}
+                                        <View style={styles.metricsStrip}>
+                                            <View style={styles.metricCell}>
+                                                <Text style={styles.metricNumber}>
+                                                    {group.totalExecutions}
+                                                </Text>
+                                                <Text style={styles.metricName}>
+                                                    {execWord}
+                                                </Text>
+                                            </View>
+                                            <View style={styles.metricDivider} />
+                                            <View style={styles.metricCell}>
+                                                <Text style={styles.metricNumber}>
+                                                    {group.totalVersions}
+                                                </Text>
+                                                <Text style={styles.metricName}>
+                                                    {verWord}
+                                                </Text>
+                                            </View>
+                                            <View style={styles.metricDivider} />
+                                            <View style={styles.metricCell}>
+                                                <Text style={styles.metricNumber}>
+                                                    {group.piecesCount}
+                                                </Text>
+                                                <Text style={styles.metricName}>
+                                                    piezas CAD
+                                                </Text>
+                                            </View>
+                                        </View>
+
+                                        {/* Acordeón Linaje Inline */}
+                                        <TouchableOpacity
+                                            style={styles.lineageToggleRow}
+                                            onPress={() => toggleLineageAccordion(group.id)}
+                                        >
+                                            <Text style={styles.lineageToggleText}>
+                                                {isLineageOpen ? '▼' : '▶'} Ver Linaje e
+                                                Historial ({group.totalVersions}{' '}
+                                                {verWord} · {group.totalExecutions}{' '}
+                                                {execWord})
+                                            </Text>
+                                        </TouchableOpacity>
+
+                                        {isLineageOpen && (
+                                            <View style={styles.lineageDropdown}>
+                                                {group.versionNodes.map((node, idx) => (
+                                                    <TouchableOpacity
+                                                        key={`${group.id}_node_${idx}`}
+                                                        style={[
+                                                            styles.lineageNodeRow,
+                                                            node.isCurrent &&
+                                                            styles.lineageNodeRowCurrent,
+                                                        ]}
+                                                        onPress={() =>
+                                                            handleInspectExecution(
+                                                                node.execution
+                                                            )
+                                                        }
+                                                    >
+                                                        <View style={styles.lineageNodeLeft}>
+                                                            <Text
+                                                                style={
+                                                                    styles.lineageNodeVersion
+                                                                }
+                                                            >
+                                                                {node.versionLabel}
+                                                                {node.isCurrent
+                                                                    ? ' · Vigente'
+                                                                    : ''}
+                                                            </Text>
+                                                            <Text style={styles.lineageNodeMeta}>
+                                                                {formatShortDate(node.date)} ·{' '}
+                                                                {node.description}
+                                                            </Text>
+                                                        </View>
+                                                        <Text style={styles.lineageNodeInspect}>
+                                                            Inspeccionar →
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                ))}
+                                            </View>
+                                        )}
+
+                                        {/* Medidas Base (en cm reales + nombres humanos) */}
+                                        {snapshotEntries.length > 0 && (
+                                            <View style={styles.snapshotPreviewBox}>
+                                                <Text style={styles.snapshotPreviewTitle}>
+                                                    MEDIDAS BASE DEL PATRÓN VIGENTE (CM REALES)
+                                                </Text>
+                                                <View style={styles.snapshotPreviewPills}>
+                                                    {snapshotEntries.map(([mKey, mVal]) => (
+                                                        <View
+                                                            key={mKey}
+                                                            style={styles.snapshotPreviewChip}
+                                                        >
+                                                            <Text
+                                                                style={
+                                                                    styles.snapshotPreviewLabel
+                                                                }
+                                                            >
+                                                                {resolveMeasurementDisplayName(
+                                                                    mKey
+                                                                )}
+                                                                :{' '}
+                                                            </Text>
+                                                            <Text
+                                                                style={
+                                                                    styles.snapshotPreviewVal
+                                                                }
+                                                            >
+                                                                {formatSnapshotMeasurementCm(
+                                                                    mVal
+                                                                )}
+                                                            </Text>
+                                                        </View>
+                                                    ))}
+                                                </View>
+                                            </View>
+                                        )}
+
+                                        {/* Acciones del Pie */}
+                                        <View style={styles.cardFooter}>
+                                            <TouchableOpacity
+                                                style={styles.cardSecondaryBtn}
+                                                onPress={() => handleInspectExecution(exec)}
+                                            >
+                                                <Text style={styles.cardSecondaryBtnText}>
+                                                    🔍 Ficha Técnica & Linaje
+                                                </Text>
+                                            </TouchableOpacity>
+
+                                            <TouchableOpacity
+                                                style={styles.cardPrimaryBtn}
+                                                onPress={() => handleJumpToCad(exec)}
+                                            >
+                                                <Text style={styles.cardPrimaryBtnText}>
+                                                    Abrir patrón en Mesa CAD →
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    </View>
+                                </View>
+                            );
+                        })}
+                    </View>
+                ) : (
+                    /* ----------------- VISTA 2: ARCHIVO COMPACTO (PLM) ----------------- */
+                    <View style={styles.compactList}>
+                        {filteredPatterns.map((group) => {
+                            const exec = group.activeExecution;
+                            const badge = getCompactStatusBadge(group.status);
+                            return (
+                                <View key={`cmp_${group.id}`} style={styles.compactRowCard}>
+                                    <TouchableOpacity
+                                        style={styles.compactMainClickable}
+                                        activeOpacity={0.88}
+                                        onPress={() => handleInspectExecution(exec)}
+                                    >
+                                        <Image
+                                            source={getPatternPhoto(
+                                                group.garmentType,
+                                                group.creationPhotoUrl
+                                            )}
+                                            style={styles.compactThumb}
+                                            resizeMode="cover"
+                                        />
+
+                                        <View style={styles.compactInfo}>
+                                            <View style={styles.compactTitleRow}>
+                                                <Text
+                                                    style={styles.compactTitle}
+                                                    numberOfLines={1}
+                                                >
+                                                    {group.patternTitle}
+                                                </Text>
+                                                <View
+                                                    style={[
+                                                        styles.compactStatusBadge,
+                                                        {
+                                                            backgroundColor: badge.bg,
+                                                            borderColor: badge.border,
+                                                        },
+                                                    ]}
+                                                >
+                                                    <Text
+                                                        style={[
+                                                            styles.compactStatusText,
+                                                            { color: badge.text },
+                                                        ]}
+                                                    >
+                                                        {exec.version_label} · {badge.label}
+                                                    </Text>
+                                                </View>
+                                            </View>
+
+                                            <Text style={styles.compactMetaLine} numberOfLines={2}>
+                                                {group.badgeText}
+                                                {' · '}
+                                                {group.clientName || 'Banco Experimental'}
+                                                {group.creationName
+                                                    ? ` · 💎 ${group.creationName}`
+                                                    : ''}
+                                            </Text>
+
+                                            <Text style={styles.compactStatsLine}>
+                                                📐 {group.piecesCount} piezas · {group.totalVersions}{' '}
+                                                {group.totalVersions === 1
+                                                    ? 'versión'
+                                                    : 'versiones'}{' '}
+                                                · {group.totalExecutions}{' '}
+                                                {group.totalExecutions === 1
+                                                    ? 'ejecución'
+                                                    : 'ejecuciones'}{' '}
+                                                · Act. {formatShortDate(group.updatedAt)}
+                                            </Text>
+                                        </View>
+                                    </TouchableOpacity>
+
+                                    <View style={styles.compactActions}>
+                                        {group.clientId && (
+                                            <TouchableOpacity
+                                                style={styles.compactActionGhost}
+                                                onPress={() =>
+                                                    handleJumpToClient(group.clientId)
+                                                }
+                                            >
+                                                <Text style={styles.compactActionGhostText}>
+                                                    👤 Clienta
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+                                        {group.creationId && (
+                                            <TouchableOpacity
+                                                style={styles.compactActionGhost}
+                                                onPress={() =>
+                                                    handleJumpToCreation(group.creationId)
+                                                }
+                                            >
+                                                <Text style={styles.compactActionGhostText}>
+                                                    💎 Creación
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+                                        <TouchableOpacity
+                                            style={styles.compactActionGhost}
+                                            onPress={() => handleInspectExecution(exec)}
+                                        >
+                                            <Text style={styles.compactActionGhostText}>
+                                                🔍 Ficha
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={styles.compactActionPrimary}
+                                            onPress={() => handleJumpToCad(exec)}
+                                        >
+                                            <Text style={styles.compactActionPrimaryText}>
+                                                Mesa CAD →
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+                            );
+                        })}
+                    </View>
+                )}
+            </ScrollView>
+
+            {/* ==============================================================
+                MODAL MODERNO DE 4 PESTAÑAS (FICHA, LINAJE + DIFF, PIEZAS, MEDIDAS)
+               ============================================================== */}
+            <PatternBankInspectorModal
+                execution={inspectingExecution}
+                allExecutions={rawExecutions}
+                adjustments={inspectingAdjustments}
+                loadingAdjustments={loadingAdjustments}
+                photoSource={
+                    inspectingExecution
+                        ? getPatternPhoto(
+                            inspectingExecution.garment_type,
+                            allGroupedPatterns.find((g) =>
+                                g.executions.some((e) => e.id === inspectingExecution.id)
+                            )?.creationPhotoUrl
+                        )
+                        : null
+                }
+                onSelectExecution={(nextExec) => handleInspectExecution(nextExec)}
+                onClose={() => setInspectingExecution(null)}
+                onOpenCad={(exec) => handleJumpToCad(exec)}
+                onOpenClientDossier={(clientId) => handleJumpToClient(clientId)}
+                onOpenCreation={(creationId) => handleJumpToCreation(creationId)}
+            />
+        </View>
     );
 }
 
+// ------------------------------------------------------------------------------
+// ESTILOS EDITORIALES BY KATHERINE CARROLL (OBSIDIAN + CHAMPAGNE + IVORY)
+// ------------------------------------------------------------------------------
 const styles = StyleSheet.create({
-    container: {
+    root: {
         flex: 1,
-        backgroundColor: colors.background,
+        backgroundColor: '#F8F2E9',
+        ...(Platform.OS === 'web' ? ({ overflowX: 'hidden' } as any) : {}),
     },
-    content: {
-        padding: 24,
+    scroll: {
+        flex: 1,
+    },
+    scrollContent: {
+        padding: 20,
         paddingBottom: 60,
+        maxWidth: 1380,
+        width: '100%',
+        alignSelf: 'center',
+        gap: 18,
     },
-    topNavRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
+    scrollContentMobile: {
+        padding: 12,
+        paddingBottom: 48,
+        gap: 14,
+    },
+
+    // Loading
+    loadingScreen: {
+        flex: 1,
+        backgroundColor: '#F8F2E9',
         alignItems: 'center',
-        marginBottom: 20,
+        justifyContent: 'center',
+        padding: 32,
+        gap: 10,
     },
-    backButton: {
+    loadingTitle: {
+        fontFamily: typography.serif,
+        fontSize: 20,
+        color: '#171411',
+        marginTop: 8,
+    },
+    loadingSub: {
+        fontSize: 13,
+        color: '#6E6254',
+        textAlign: 'center',
+    },
+
+    // 1. Hero Obsidian
+    heroCard: {
+        width: '100%',
+        overflow: 'hidden',
+        backgroundColor: '#171411',
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.35)',
+        padding: 20,
+        gap: 16,
+        ...(Platform.OS === 'web'
+            ? { boxShadow: '0 14px 34px rgba(23, 20, 17, 0.22)' }
+            : {}),
+    },
+    heroCardMobile: {
+        padding: 14,
+        borderRadius: 12,
+        gap: 12,
+    },
+    heroTopRow: {
+        width: '100%',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    backBtn: {
+        paddingHorizontal: 13,
         paddingVertical: 8,
-        paddingHorizontal: 14,
-        borderRadius: 2,
-        backgroundColor: '#FFFFFF',
+        borderRadius: 8,
+        backgroundColor: 'rgba(255, 255, 255, 0.08)',
         borderWidth: 1,
-        borderColor: colors.sand,
+        borderColor: 'rgba(200, 168, 112, 0.32)',
+        maxWidth: '100%',
     },
-    backButtonText: {
-        color: colors.atelierBlack,
-        fontFamily: typography.sans,
-        fontSize: 13,
-        fontWeight: '600',
+    backBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#F5EFE6',
     },
-    newPatternButton: {
-        paddingVertical: 10,
-        paddingHorizontal: 18,
-        backgroundColor: colors.atelierBlack,
-        borderRadius: 2,
+    heroTopActions: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+        maxWidth: '100%',
+        flexShrink: 1,
+    },
+    heroTopActionsStacked: {
+        width: '100%',
+    },
+    viewSwitchPill: {
+        flexDirection: 'row',
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+        borderRadius: 8,
+        padding: 3,
         borderWidth: 1,
-        borderColor: colors.champagneGold,
+        borderColor: 'rgba(200, 168, 112, 0.24)',
     },
-    newPatternButtonText: {
-        color: colors.ivoryWarm,
-        fontFamily: typography.sans,
-        fontSize: 13,
-        fontWeight: '600',
+    viewSwitchOption: {
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 6,
     },
-    header: {
-        marginBottom: 20,
+    viewSwitchOptionActive: {
+        backgroundColor: '#C8A870',
     },
-    brand: {
-        fontFamily: typography.serif,
-        fontSize: 14,
-        letterSpacing: 2,
-        color: colors.champagneGold,
-    },
-    divider: {
-        height: 1,
-        backgroundColor: colors.sand,
-        marginVertical: 8,
-        width: 60,
-    },
-    eyebrow: {
-        fontFamily: typography.sans,
+    viewSwitchText: {
         fontSize: 11,
-        color: colors.textSecondary,
+        fontWeight: '700',
+        color: '#D5C7B2',
+    },
+    viewSwitchTextActive: {
+        color: '#171411',
+    },
+    heroGhostBtn: {
+        paddingHorizontal: 11,
+        paddingVertical: 7,
+        borderRadius: 8,
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.28)',
+    },
+    heroGhostBtnActive: {
+        backgroundColor: 'rgba(200, 168, 112, 0.22)',
+        borderColor: '#C8A870',
+    },
+    heroGhostBtnText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#E5D8C5',
+    },
+    heroGhostBtnTextActive: {
+        color: '#F7DFB2',
+    },
+    newCadBtn: {
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 8,
+        backgroundColor: '#C8A870',
+    },
+    newCadBtnText: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#171411',
+    },
+    heroBody: {
+        gap: 6,
+    },
+    heroEyebrowRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    heroEyebrow: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 1.5,
+        color: '#C8A870',
+    },
+    heroLivePill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 9,
+        paddingVertical: 3,
+        borderRadius: 20,
+        backgroundColor: 'rgba(200, 168, 112, 0.14)',
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.35)',
+    },
+    heroLiveDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+        backgroundColor: '#6EE794',
+    },
+    heroLiveText: {
+        fontSize: 9,
+        fontWeight: '800',
         letterSpacing: 1,
-        marginBottom: 4,
+        color: '#EAD6B2',
     },
-    title: {
+    heroTitle: {
         fontFamily: typography.serif,
-        fontSize: 28,
-        color: colors.atelierBlack,
-        marginBottom: 4,
+        fontSize: 30,
+        color: '#FBF8F3',
+        lineHeight: 36,
     },
-    editorialQuote: {
-        fontFamily: typography.serif,
-        fontStyle: 'italic',
-        fontSize: 15,
-        color: colors.champagneGold,
-        marginBottom: 6,
+    heroTitleMobile: {
+        fontSize: 24,
+        lineHeight: 30,
     },
-    subtitle: {
-        fontFamily: typography.sans,
-        fontSize: 14,
-        color: colors.textSecondary,
-        lineHeight: 20,
+    heroSubtitle: {
+        fontSize: 13,
+        color: '#C9BCAE',
+        lineHeight: 19,
         maxWidth: 820,
     },
-    // SECCIÓN HERO: PATRONES DESTACADOS (Sección 10)
-    featuredSection: {
-        marginBottom: 24,
-    },
-    featuredSectionHeader: {
+
+    // Error Banner
+    errorBanner: {
+        backgroundColor: '#FDF0F1',
+        borderWidth: 1,
+        borderColor: '#EFC2C6',
+        borderRadius: 10,
+        padding: 12,
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 12,
+        justifyContent: 'space-between',
+        gap: 10,
     },
-    featuredSectionTitle: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        letterSpacing: 1.5,
-        color: colors.champagneGold,
-        fontWeight: '700',
-    },
-    featuredSectionCount: {
-        fontFamily: typography.sans,
+    errorBannerText: {
+        flex: 1,
         fontSize: 12,
-        color: colors.textSecondary,
+        fontWeight: '600',
+        color: '#9C1C28',
     },
-    featuredCardsRow: {
-        gap: 16,
+    errorRetryBtn: {
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 6,
+        backgroundColor: '#9C1C28',
+    },
+    errorRetryText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#FFFFFF',
+    },
+
+    // 2. Ontology Card
+    ontologyCard: {
+        backgroundColor: '#FFFDF9',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#DECBA8',
+        padding: 16,
+        gap: 12,
+    },
+    ontologyHeaderRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 10,
+    },
+    ontologyBadge: {
+        backgroundColor: '#171411',
+        paddingHorizontal: 10,
         paddingVertical: 4,
+        borderRadius: 6,
+    },
+    ontologyBadgeText: {
+        fontSize: 9,
+        fontWeight: '800',
+        letterSpacing: 1,
+        color: '#C8A870',
+    },
+    ontologyTitle: {
+        fontFamily: typography.serif,
+        fontSize: 17,
+        color: '#171411',
+    },
+    ontologyGrid: {
+        flexDirection: 'row',
+        gap: 14,
+    },
+    ontologyGridMobile: {
+        flexDirection: 'column',
+    },
+    ontologyCol: {
+        flex: 1,
+        backgroundColor: '#FBF7F0',
+        borderRadius: 10,
+        padding: 12,
+        borderWidth: 1,
+        borderColor: '#EAE0D0',
+        gap: 4,
+    },
+    ontologyStep: {
+        fontSize: 9,
+        fontWeight: '800',
+        letterSpacing: 0.9,
+        color: '#9D763D',
+    },
+    ontologyHeading: {
+        fontSize: 13,
+        fontWeight: '800',
+        color: '#171411',
+    },
+    ontologyCopy: {
+        fontSize: 11,
+        color: '#5B4E41',
+        lineHeight: 16,
+    },
+
+    // 3. Featured Responsive Showcase
+    sectionBlock: {
+        gap: 10,
+        width: '100%',
+    },
+    sectionHeaderRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    sectionHeaderRight: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    sectionEyebrow: {
+        fontSize: 11,
+        fontWeight: '800',
+        letterSpacing: 1.2,
+        color: '#8D6A35',
+    },
+    sectionCountText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#6E6254',
+    },
+    featuredMoreBtn: {
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 6,
+        backgroundColor: '#F3EBDD',
+        borderWidth: 1,
+        borderColor: '#D6C4A7',
+    },
+    featuredMoreBtnText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#5C4320',
+    },
+    featuredGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'flex-start',
+        gap: 10,
+        width: '100%',
     },
     featuredCard: {
-        width: 260,
-        height: 190,
-        borderRadius: 4,
+        height: 174,
+        borderRadius: 14,
         overflow: 'hidden',
         borderWidth: 1,
-        borderColor: colors.sand,
-        backgroundColor: 'transparent',
+        borderColor: '#D5C4A7',
+        position: 'relative',
+        backgroundColor: '#171411',
     },
-    featuredCardBg: {
+    featuredCardMobile: {
+        height: 162,
+    },
+    featuredImg: {
         width: '100%',
         height: '100%',
-        backgroundColor: 'transparent',
     },
-    featuredCardImg: {
+    featuredOverlay: {
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        backgroundColor: 'rgba(18, 15, 12, 0.48)',
+    },
+    featuredTopBadges: {
+        position: 'absolute',
+        top: 10,
+        left: 10,
+        right: 10,
+        flexDirection: 'row',
+    },
+    featuredStatusBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 6,
+        borderWidth: 1,
+        maxWidth: '100%',
+        flexShrink: 1,
+    },
+    dotSmall: {
+        width: 6,
+        height: 6,
         borderRadius: 3,
     },
-    featuredCardOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(23, 20, 17, 0.45)',
-        padding: 12,
-        justifyContent: 'space-between',
+    featuredBadgeText: {
+        fontSize: 9,
+        fontWeight: '800',
+        letterSpacing: 0.6,
+        color: '#F7EFE2',
+        flexShrink: 1,
     },
-    featuredCardTopPill: {
-        alignSelf: 'flex-start',
-        backgroundColor: 'rgba(23, 20, 17, 0.85)',
-        paddingVertical: 3,
-        paddingHorizontal: 8,
-        borderRadius: 2,
-        borderWidth: 1,
-        borderColor: colors.champagneGold,
-    },
-    featuredCardTopPillText: {
-        color: colors.ivoryWarm,
-        fontFamily: typography.sans,
-        fontSize: 10,
-        fontWeight: '700',
-    },
-    featuredCardBottomContent: {
+    featuredBottom: {
+        position: 'absolute',
+        left: 12,
+        right: 12,
+        bottom: 11,
         gap: 2,
     },
-    featuredCardPrenda: {
+    featuredOriginTag: {
+        fontSize: 9,
+        fontWeight: '800',
+        letterSpacing: 0.9,
+        color: '#E5C68D',
+    },
+    featuredTitle: {
         fontFamily: typography.serif,
         fontSize: 15,
+        lineHeight: 19,
         color: '#FFFFFF',
-        fontWeight: '700',
     },
-    featuredCardClient: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: colors.ivoryWarm,
+    featuredTitleMobile: {
+        fontSize: 14,
+        lineHeight: 18,
     },
-    featuredCardPieces: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        color: colors.champagneGold,
-        marginTop: 2,
-    },
-    conceptCard: {
-        backgroundColor: '#FAF7F2',
-        borderWidth: 1,
-        borderColor: '#E8E2D5',
-        borderRadius: 4,
-        padding: 16,
-        marginBottom: 24,
-    },
-    conceptHeaderRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        marginBottom: 12,
-        flexWrap: 'wrap',
-    },
-    conceptBadge: {
-        backgroundColor: colors.atelierBlack,
-        paddingVertical: 3,
-        paddingHorizontal: 8,
-        borderRadius: 2,
-    },
-    conceptBadgeText: {
-        color: colors.champagneGold,
-        fontSize: 10,
-        fontWeight: '700',
-        letterSpacing: 0.8,
-    },
-    conceptHeaderTitle: {
-        fontSize: 13,
-        fontWeight: '700',
-        color: colors.atelierBlack,
-        fontFamily: typography.sans,
-    },
-    conceptCols: {
-        flexDirection: 'row',
-        gap: 16,
-        flexWrap: 'wrap',
-    },
-    conceptCol: {
-        flex: 1,
-        minWidth: 200,
-    },
-    conceptColTag: {
+    featuredClient: {
         fontSize: 11,
-        fontWeight: '700',
-        color: colors.atelierBlack,
-        letterSpacing: 0.5,
+        fontWeight: '600',
+        color: '#EADFD0',
     },
-    conceptColTitle: {
-        fontSize: 13,
-        fontWeight: '700',
-        color: colors.atelierBlack,
+    featuredMeta: {
+        fontSize: 10,
+        color: '#D5C6B2',
         marginTop: 2,
-        marginBottom: 4,
     },
-    conceptColDesc: {
-        fontSize: 12,
-        color: colors.textSecondary,
-        lineHeight: 17,
-    },
-    conceptDivider: {
-        width: 1,
-        backgroundColor: colors.sand,
-    },
-    errorBanner: {
-        backgroundColor: colors.errorBg,
-        borderColor: colors.errorBorder,
-        borderWidth: 1,
-        padding: 12,
-        borderRadius: 2,
-        marginBottom: 20,
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-    },
-    errorText: {
-        color: colors.error,
-        fontFamily: typography.sans,
-        fontSize: 13,
-    },
-    dismissText: {
-        color: colors.error,
-        fontWeight: '700',
-        paddingHorizontal: 6,
-    },
-    metricsGrid: {
+
+    // 4. KPI Grid
+    kpiGrid: {
         flexDirection: 'row',
         flexWrap: 'wrap',
-        gap: 12,
-        marginBottom: 24,
+        justifyContent: 'space-between',
+        gap: 10,
     },
-    metricCard: {
-        flex: 1,
-        minWidth: 140,
-        backgroundColor: '#FFFFFF',
+    kpiCard: {
+        backgroundColor: '#FFFDF9',
+        borderRadius: 12,
         borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 2,
-        padding: 16,
+        borderColor: '#E3D7C3',
+        padding: 13,
+        gap: 3,
+        minHeight: 96,
+        justifyContent: 'space-between',
     },
-    metricNumber: {
+    kpiCardActive: {
+        borderColor: '#A78350',
+        borderWidth: 2,
+        backgroundColor: '#FBF5EA',
+    },
+    kpiValue: {
         fontFamily: typography.serif,
         fontSize: 26,
-        color: colors.atelierBlack,
-        fontWeight: '700',
-        marginBottom: 2,
+        color: '#171411',
     },
-    metricLabel: {
-        fontFamily: typography.sans,
+    kpiLabel: {
         fontSize: 10,
-        color: colors.textMuted,
-        letterSpacing: 1,
-        fontWeight: '700',
+        fontWeight: '800',
+        letterSpacing: 0.9,
+        color: '#6E6254',
     },
-    metricSub: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        color: colors.textSecondary,
-        marginTop: 4,
+    kpiCaption: {
+        fontSize: 10,
+        color: '#8D7E6B',
     },
-    controlsCard: {
-        backgroundColor: '#FFFFFF',
+
+    // 5. Filter Console
+    filterConsoleCard: {
+        backgroundColor: '#FFFDF9',
+        borderRadius: 14,
         borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 4,
+        borderColor: '#E0D4BF',
         padding: 14,
-        marginBottom: 20,
-        gap: 10,
-        shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.04,
-        shadowRadius: 6,
-        elevation: 1,
+        gap: 12,
     },
-    controlsTopBar: {
+    searchAndSortRow: {
         flexDirection: 'row',
         alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
         flexWrap: 'wrap',
-        gap: 12,
-        paddingBottom: 2,
+    },
+    searchAndSortRowMobile: {
+        flexDirection: 'column',
+        alignItems: 'stretch',
     },
     searchBox: {
         flex: 1,
-        minWidth: 260,
+        minWidth: 200,
         flexDirection: 'row',
         alignItems: 'center',
+        backgroundColor: '#F8F3EB',
+        borderRadius: 10,
         borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 3,
-        paddingHorizontal: 12,
-        paddingVertical: 7,
-        backgroundColor: '#FCFAF7',
+        borderColor: '#DDD0BC',
+        paddingHorizontal: 11,
+        height: 40,
+        gap: 8,
+    },
+    searchBoxMobile: {
+        flexGrow: 0,
+        flexShrink: 0,
+        flexBasis: 'auto',
+        width: '100%',
+        minWidth: 0,
     },
     searchIcon: {
         fontSize: 14,
-        marginRight: 8,
     },
     searchInput: {
         flex: 1,
-        fontFamily: typography.sans,
-        fontSize: 12.5,
-        color: colors.atelierBlack,
+        fontSize: 13,
+        color: '#171411',
+        paddingVertical: 6,
+        ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),
+    },
+    clearSearchBtn: {
+        padding: 4,
     },
     clearSearchText: {
-        fontSize: 14,
-        color: colors.textMuted,
-        paddingHorizontal: 6,
-    },
-    orderInlineGroup: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        flexWrap: 'wrap',
-    },
-    orderPillsRow: {
-        flexDirection: 'row',
-        gap: 6,
-    },
-    orderPill: {
-        paddingVertical: 5,
-        paddingHorizontal: 10,
-        borderRadius: 2,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        backgroundColor: '#FFFFFF',
-    },
-    orderPillActive: {
-        backgroundColor: colors.atelierBlack,
-        borderColor: colors.atelierBlack,
-    },
-    orderPillText: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        color: colors.textSecondary,
-        fontWeight: '600',
-    },
-    orderPillTextActive: {
-        color: '#FFFFFF',
-    },
-    resetFiltersButton: {
-        paddingVertical: 5,
-        paddingHorizontal: 10,
-        backgroundColor: '#F7F2EC',
-        borderRadius: 2,
-        borderWidth: 1,
-        borderColor: colors.sand,
-    },
-    resetFiltersButtonText: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        color: colors.atelierBlack,
-        fontWeight: '600',
-    },
-    filterSection: {
-        gap: 4,
-    },
-    filterSectionFlex: {
-        gap: 4,
-        flex: 1,
-        minWidth: 240,
-    },
-    compactAttributesShelf: {
-        gap: 8,
-        borderTopWidth: 1,
-        borderTopColor: '#F2ECE4',
-        paddingTop: 8,
-    },
-    filterSectionTitle: {
-        fontFamily: typography.sans,
-        fontSize: 9.5,
-        letterSpacing: 0.8,
-        color: colors.textMuted,
-        fontWeight: '700',
-    },
-    filterPillsRow: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 6,
-    },
-    filterPill: {
-        paddingVertical: 4.5,
-        paddingHorizontal: 10,
-        borderRadius: 2,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        backgroundColor: '#FFFFFF',
-    },
-    filterPillActive: {
-        backgroundColor: colors.atelierBlack,
-        borderColor: colors.atelierBlack,
-    },
-    filterPillText: {
-        fontFamily: typography.sans,
-        fontSize: 11.5,
-        color: colors.textSecondary,
-        fontWeight: '600',
-    },
-    filterPillTextActive: {
-        color: '#FFFFFF',
-    },
-    garmentScrollRow: {
-        gap: 6,
-        paddingVertical: 1,
-    },
-    garmentPill: {
-        paddingVertical: 4.5,
-        paddingHorizontal: 10,
-        borderRadius: 2,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        backgroundColor: '#FFFFFF',
-    },
-    garmentPillActive: {
-        backgroundColor: colors.champagneGold,
-        borderColor: colors.champagneGold,
-    },
-    garmentPillText: {
-        fontFamily: typography.sans,
-        fontSize: 11.5,
-        color: colors.textSecondary,
-        fontWeight: '600',
-    },
-    garmentPillTextActive: {
-        color: '#FFFFFF',
-    },
-    loadingBox: {
-        paddingVertical: 60,
-        alignItems: 'center',
-    },
-    loadingText: {
-        fontFamily: typography.sans,
         fontSize: 13,
-        color: colors.textSecondary,
-        marginTop: 12,
+        fontWeight: '700',
+        color: '#7A6D5E',
     },
-    emptyCard: {
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 2,
-        padding: 40,
+    sortAndToggleRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'center',
+        gap: 6,
     },
-    emptyIcon: {
-        fontSize: 32,
-        color: colors.champagneGold,
-        marginBottom: 10,
+    sortPill: {
+        paddingHorizontal: 11,
+        paddingVertical: 8,
+        borderRadius: 8,
+        backgroundColor: '#F4EFE6',
+        borderWidth: 1,
+        borderColor: '#DED2BF',
+    },
+    sortPillActive: {
+        backgroundColor: '#171411',
+        borderColor: '#171411',
+    },
+    sortPillText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#4B4035',
+    },
+    sortPillTextActive: {
+        color: '#F8F2E9',
+    },
+    filterDrawerBtn: {
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 8,
+        backgroundColor: '#FBF5EA',
+        borderWidth: 1,
+        borderColor: '#C8A870',
+    },
+    filterDrawerBtnActive: {
+        backgroundColor: '#A78350',
+        borderColor: '#8D6A35',
+    },
+    filterDrawerBtnText: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#6E5125',
+    },
+    filterDrawerBtnTextActive: {
+        color: '#FFFFFF',
+    },
+    filtersExpandedArea: {
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: '#ECE2D2',
+        gap: 12,
+    },
+    filterGroup: {
+        gap: 6,
+    },
+    filterLabelWithAction: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    filterGroupLabel: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 1,
+        color: '#7A6B5A',
+    },
+    filterInlineLink: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#8D6A35',
+        textDecorationLine: 'underline',
+    },
+    chipsWrap: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 6,
+    },
+    chipBtn: {
+        paddingHorizontal: 11,
+        paddingVertical: 6,
+        borderRadius: 8,
+        backgroundColor: '#FBF8F3',
+        borderWidth: 1,
+        borderColor: '#DED2BF',
+    },
+    chipBtnDarkActive: {
+        backgroundColor: '#171411',
+        borderColor: '#171411',
+    },
+    chipBtnGoldActive: {
+        backgroundColor: '#A78350',
+        borderColor: '#8D6A35',
+    },
+    chipText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#3F352B',
+    },
+    chipTextActive: {
+        color: '#FFFFFF',
+    },
+    resultsBar: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingTop: 8,
+        borderTopWidth: 1,
+        borderTopColor: '#F0E7D9',
+        gap: 8,
+    },
+    resultsBarText: {
+        fontSize: 12,
+        color: '#6E6254',
+    },
+    resultsBarStrong: {
+        fontWeight: '800',
+        color: '#171411',
+    },
+    clearFiltersBtn: {
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: 6,
+        backgroundColor: '#F2E7D8',
+    },
+    clearFiltersBtnText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#5C4320',
+    },
+
+    // Empty State
+    emptyCard: {
+        backgroundColor: '#FFFDF9',
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: '#E0D4BF',
+        padding: 36,
+        alignItems: 'center',
+        gap: 10,
+    },
+    emptyEmoji: {
+        fontSize: 34,
     },
     emptyTitle: {
         fontFamily: typography.serif,
-        fontSize: 18,
-        color: colors.atelierBlack,
-        marginBottom: 6,
+        fontSize: 20,
+        color: '#171411',
         textAlign: 'center',
     },
-    emptySubtitle: {
-        fontFamily: typography.sans,
+    emptySub: {
         fontSize: 13,
-        color: colors.textSecondary,
+        color: '#6E6254',
         textAlign: 'center',
-        maxWidth: 480,
-        lineHeight: 18,
-        marginBottom: 16,
+        maxWidth: 460,
     },
-    emptyActionButton: {
-        paddingVertical: 8,
-        paddingHorizontal: 16,
-        backgroundColor: colors.atelierBlack,
-        borderRadius: 2,
+    emptyActions: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginTop: 6,
     },
-    emptyActionButtonText: {
-        color: '#FFFFFF',
+    emptySecondaryBtn: {
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#C8A870',
+        backgroundColor: '#FBF5EA',
+    },
+    emptySecondaryText: {
         fontSize: 12,
-        fontWeight: '600',
+        fontWeight: '700',
+        color: '#6E5125',
     },
-    // GRID DE TARJETAS DE PATRÓN LÓGICO (Secciones 4, 5, 6, 7)
-    patternsGrid: {
-        gap: 20,
+    emptyPrimaryBtn: {
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 8,
+        backgroundColor: '#171411',
+    },
+    emptyPrimaryText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#F8F2E9',
+    },
+
+    // 6A. Cards Grid
+    cardsGrid: {
+        gap: 16,
+    },
+    cardsGridTwoCols: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
     },
     patternCard: {
-        backgroundColor: '#FFFFFF',
+        width: '100%',
+        backgroundColor: '#FFFDF9',
+        borderRadius: 16,
         borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 4,
+        borderColor: '#DDD0BC',
         overflow: 'hidden',
+        ...(Platform.OS === 'web'
+            ? { boxShadow: '0 8px 22px rgba(23, 20, 17, 0.06)' }
+            : {}),
     },
-    cardVisualHeader: {
-        width: '100%',
-        height: 200,
-        backgroundColor: 'transparent',
+    patternCardHalf: {
+        width: '49%',
     },
-    cardImageBackground: {
-        width: '100%',
-        height: '100%',
-        backgroundColor: 'transparent',
-    },
-    cardImage: {
-        width: '100%',
-        height: '100%',
-    },
-    cardImageOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(23, 20, 17, 0.40)',
-        padding: 14,
-        justifyContent: 'space-between',
-    },
-    cardImageTopRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-    },
-    originCombinedBadge: {
-        paddingVertical: 3,
-        paddingHorizontal: 8,
-        borderRadius: 2,
-        borderWidth: 1,
-    },
-    originCombinedText: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        fontWeight: '700',
-        letterSpacing: 0.5,
-    },
-    statusPillOnImage: {
-        paddingVertical: 3,
-        paddingHorizontal: 8,
-        borderRadius: 2,
-        borderWidth: 1,
-    },
-    statusPillOnImageText: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        fontWeight: '700',
-        letterSpacing: 0.5,
-    },
-    cardImageBottomRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-    },
-    piecesBadgeOnImage: {
-        backgroundColor: 'rgba(23, 20, 17, 0.85)',
-        paddingVertical: 3,
-        paddingHorizontal: 8,
-        borderRadius: 2,
-        borderWidth: 1,
-        borderColor: colors.champagneGold,
-    },
-    piecesBadgeOnImageText: {
-        color: colors.ivoryWarm,
-        fontFamily: typography.sans,
-        fontSize: 10,
-        fontWeight: '700',
-    },
-    cadScaleBadge: {
-        backgroundColor: 'rgba(23, 20, 17, 0.85)',
-        paddingVertical: 3,
-        paddingHorizontal: 8,
-        borderRadius: 2,
-    },
-    cadScaleBadgeText: {
-        color: colors.champagneGold,
-        fontFamily: typography.sans,
-        fontSize: 9,
-        fontWeight: '700',
-        letterSpacing: 0.5,
-    },
-    cardBody: {
-        padding: 18,
-    },
-    cardPatternTitle: {
-        fontFamily: typography.serif,
-        fontSize: 20,
-        color: colors.atelierBlack,
-        fontWeight: '700',
-        marginBottom: 12,
-    },
-    contextMetaBox: {
-        paddingVertical: 10,
-        borderTopWidth: 1,
-        borderBottomWidth: 1,
-        borderColor: colors.surfaceSubtle,
-        marginBottom: 14,
-        gap: 8,
-    },
-    metaRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        flexWrap: 'wrap',
-    },
-    metaLabel: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        color: colors.textMuted,
-        letterSpacing: 1,
-        fontWeight: '700',
-        width: 80,
-    },
-    clientLinkRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-    },
-    clientAvatarMini: {
-        width: 18,
-        height: 18,
-        borderRadius: 9,
-        backgroundColor: colors.atelierBlack,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    clientAvatarMiniText: {
-        color: colors.champagneGold,
-        fontSize: 10,
-        fontWeight: '700',
-    },
-    clientNameLink: {
-        fontFamily: typography.serif,
-        fontSize: 14,
-        color: colors.atelierBlack,
-        fontWeight: '600',
-    },
-    creationLinkRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    creationNameLink: {
-        fontFamily: typography.sans,
-        fontSize: 13,
-        color: colors.champagneGold,
-        fontWeight: '600',
-    },
-    metaValueMuted: {
-        fontFamily: typography.sans,
-        fontSize: 13,
-        color: colors.textMuted,
-        fontStyle: 'italic',
-    },
-    versionHighlightBox: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        backgroundColor: '#FCFAF7',
-        borderWidth: 1,
-        borderColor: '#EFE7DA',
-        borderRadius: 3,
-        padding: 12,
-        marginBottom: 14,
-    },
-    versionHighlightLeft: {
-        gap: 2,
-    },
-    versionHighlightTag: {
-        fontFamily: typography.sans,
-        fontSize: 9,
-        letterSpacing: 1,
-        color: colors.champagneGold,
-        fontWeight: '700',
-    },
-    versionHighlightLabel: {
-        fontFamily: typography.sans,
-        fontSize: 14,
-        fontWeight: '700',
-        color: colors.atelierBlack,
-    },
-    versionHighlightRight: {
-        alignItems: 'flex-end',
-        gap: 2,
-    },
-    versionDateLabel: {
-        fontFamily: typography.sans,
-        fontSize: 9,
-        color: colors.textMuted,
-        fontWeight: '600',
-    },
-    versionDateValue: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: colors.atelierBlack,
-        fontWeight: '600',
-    },
-    // SEGUNDA CAPA: TRAZABILIDAD TÉCNICA (Sección 6 & 21)
-    technicalTraceabilityBox: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 3,
-        padding: 10,
-        marginBottom: 14,
-    },
-    traceItem: {
-        flex: 1,
-        alignItems: 'center',
-    },
-    traceNumber: {
-        fontFamily: typography.serif,
-        fontSize: 18,
-        fontWeight: '700',
-        color: colors.atelierBlack,
-    },
-    traceLabel: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        color: colors.textSecondary,
-        fontWeight: '600',
-        marginTop: 1,
-    },
-    traceHint: {
-        fontFamily: typography.sans,
-        fontSize: 9,
-        color: colors.textMuted,
-        marginTop: 1,
-    },
-    traceDivider: {
-        width: 1,
-        height: 30,
-        backgroundColor: colors.sand,
-    },
-    // ACORDEÓN DE HISTORIAL (Sección 7)
-    historySection: {
-        marginBottom: 14,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 3,
-        overflow: 'hidden',
-    },
-    historyToggleHeader: {
-        backgroundColor: '#FAF7F2',
-        paddingVertical: 10,
-        paddingHorizontal: 12,
-    },
-    historyToggleText: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: colors.atelierBlack,
-        fontWeight: '600',
-    },
-    historyTimelineBody: {
-        backgroundColor: '#FFFFFF',
-        padding: 14,
-        borderTopWidth: 1,
-        borderTopColor: colors.sand,
-        gap: 12,
-    },
-    historyTimelineTitle: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        letterSpacing: 1,
-        color: colors.textMuted,
-        fontWeight: '700',
-        marginBottom: 4,
-    },
-    // ATELIER PATTERN BOARD
-    patternBoardHeader: {
-        width: '100%',
-        height: '100%',
-        backgroundColor: '#171411',
+    cardBannerWrap: {
+        height: 164,
         position: 'relative',
-        justifyContent: 'center',
-        alignItems: 'center',
-        overflow: 'hidden',
+        backgroundColor: '#171411',
     },
-    patternBoardBlueprintGrid: {
+    cardBannerImg: {
+        width: '100%',
+        height: '100%',
+    },
+    cardBannerScrim: {
         position: 'absolute',
         top: 0,
-        left: 0,
         right: 0,
         bottom: 0,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: '#171411',
+        left: 0,
+        backgroundColor: 'rgba(20, 16, 12, 0.34)',
     },
-    patternBoardSilhouette: {
-        fontSize: 48,
-        marginBottom: 4,
-        opacity: 0.9,
-    },
-    patternBoardTitle: {
-        fontFamily: typography.serif,
-        fontSize: 14,
-        fontWeight: '700',
-        letterSpacing: 2,
-        color: '#A78350',
-    },
-    patternBoardSub: {
-        fontFamily: typography.sans,
-        fontSize: 8,
-        fontWeight: '700',
-        letterSpacing: 1.2,
-        color: 'rgba(230, 217, 200, 0.7)',
-        marginTop: 2,
-    },
-    // LINAJE FLOW
-    lineageFlowHeader: {
-        backgroundColor: '#FAF7F2',
-        padding: 10,
-        borderRadius: 4,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        marginBottom: 8,
-    },
-    lineageFlowLabel: {
-        fontFamily: typography.sans,
-        fontSize: 9,
-        fontWeight: '700',
-        letterSpacing: 1,
-        color: colors.textMuted,
-        marginBottom: 6,
-    },
-    lineageFlowRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: 6,
-    },
-    lineageFlowPill: {
-        backgroundColor: '#FFFFFF',
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        borderRadius: 3,
-        borderWidth: 1,
-        borderColor: colors.sand,
-    },
-    lineageFlowPillCurrent: {
-        borderColor: '#2B5E35',
-        backgroundColor: '#EDF5EE',
-    },
-    lineageFlowPillText: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        fontWeight: '700',
-        color: colors.atelierBlack,
-    },
-    lineageFlowPillTextCurrent: {
-        color: '#2B5E35',
-    },
-    lineageFlowArrow: {
-        fontSize: 12,
-        color: '#A78350',
-        fontWeight: '700',
-    },
-    currentIndicatorBadge: {
-        backgroundColor: '#171411',
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-        borderRadius: 2,
-        borderWidth: 1,
-        borderColor: '#A78350',
-    },
-    currentIndicatorText: {
-        fontFamily: typography.sans,
-        fontSize: 8,
-        fontWeight: '700',
-        color: '#A78350',
-        letterSpacing: 0.5,
-    },
-    timelineMetaDetails: {
-        marginTop: 4,
-        gap: 2,
-        backgroundColor: '#FAF7F2',
-        padding: 6,
-        borderRadius: 2,
-    },
-    timelineFittingText: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        color: '#5C5248',
-        fontWeight: '500',
-    },
-    timelineExecIdText: {
-        fontFamily: typography.sans,
-        fontSize: 9,
-        color: colors.textMuted,
-    },
-    timelineNodeRow: {
-        flexDirection: 'row',
-        gap: 10,
-    },
-    timelineIconCol: {
-        alignItems: 'center',
-        width: 16,
-    },
-    timelineDot: {
-        fontSize: 14,
-        color: colors.textMuted,
-        lineHeight: 16,
-    },
-    timelineDotCurrent: {
-        color: '#2B5E35',
-    },
-    timelineLine: {
-        flex: 1,
-        width: 1,
-        backgroundColor: colors.sand,
-        marginTop: 4,
-    },
-    timelineContentCol: {
-        flex: 1,
-        gap: 2,
-    },
-    timelineNodeHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        flexWrap: 'wrap',
-    },
-    timelineNodeVersion: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        fontWeight: '700',
-        color: colors.atelierBlack,
-    },
-    timelineNodeBadge: {
-        paddingVertical: 2,
-        paddingHorizontal: 6,
-        borderRadius: 2,
-    },
-    timelineNodeBadgeText: {
-        fontFamily: typography.sans,
-        fontSize: 9,
-        fontWeight: '700',
-    },
-    timelineNodeDate: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        color: colors.textMuted,
-        marginLeft: 'auto',
-    },
-    timelineNodeDesc: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        color: colors.textSecondary,
-    },
-    timelinePrelimText: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        color: colors.champagneGold,
-        fontWeight: '600',
-        marginTop: 2,
-    },
-    timelineSummaryFooter: {
-        marginTop: 6,
-        paddingTop: 8,
-        borderTopWidth: 1,
-        borderTopColor: colors.surfaceSubtle,
-    },
-    timelineSummaryFooterText: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        color: colors.textMuted,
-        fontStyle: 'italic',
-    },
-    snapshotSnippet: {
-        backgroundColor: '#FAF7F2',
-        padding: 10,
-        borderRadius: 2,
-        marginBottom: 14,
-    },
-    snapshotSnippetTitle: {
-        fontFamily: typography.sans,
-        fontSize: 9,
-        color: colors.textMuted,
-        letterSpacing: 0.8,
-        fontWeight: '700',
-        marginBottom: 6,
-    },
-    snapshotPillsRow: {
+    cardBannerTopRow: {
+        position: 'absolute',
+        top: 10,
+        left: 10,
+        right: 10,
         flexDirection: 'row',
         flexWrap: 'wrap',
-        gap: 6,
-    },
-    snapshotPill: {
-        flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1,
-        borderColor: '#E8E2D5',
-        paddingVertical: 2,
-        paddingHorizontal: 6,
-        borderRadius: 2,
-    },
-    snapshotPillKey: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        color: colors.textSecondary,
-    },
-    snapshotPillVal: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        fontWeight: '700',
-        color: colors.atelierBlack,
-    },
-    cardActionsRow: {
-        flexDirection: 'row',
-        justifyContent: 'flex-end',
-        alignItems: 'center',
-        gap: 10,
-        paddingTop: 12,
-        borderTopWidth: 1,
-        borderTopColor: colors.surfaceSubtle,
-    },
-    inspectBtn: {
-        paddingVertical: 8,
-        paddingHorizontal: 14,
-        borderRadius: 2,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        backgroundColor: '#FFFFFF',
-    },
-    inspectBtnText: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: colors.atelierBlack,
-        fontWeight: '600',
-    },
-    openCadBtn: {
-        paddingVertical: 8,
-        paddingHorizontal: 16,
-        borderRadius: 2,
-        backgroundColor: colors.atelierBlack,
-    },
-    openCadBtnText: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: '#FFFFFF',
-        fontWeight: '600',
-    },
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(23, 20, 17, 0.65)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 20,
-    },
-    modalContainer: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 4,
-        width: '100%',
-        maxWidth: 720,
-        maxHeight: '90%',
-        borderWidth: 1,
-        borderColor: colors.sand,
-        overflow: 'hidden',
-    },
-    modalHeader: {
-        flexDirection: 'row',
         justifyContent: 'space-between',
-        alignItems: 'flex-start',
-        padding: 20,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.sand,
-        backgroundColor: '#FAF7F2',
+        gap: 6,
     },
-    modalPreHeader: {
-        fontFamily: typography.sans,
-        fontSize: 10,
-        letterSpacing: 1.5,
-        color: colors.champagneGold,
-        fontWeight: '700',
-        marginBottom: 2,
-    },
-    modalTitle: {
-        fontFamily: typography.serif,
-        fontSize: 22,
-        color: colors.atelierBlack,
-    },
-    modalClientSubtitle: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: colors.textSecondary,
-        marginTop: 2,
-    },
-    modalCloseButton: {
-        padding: 6,
-    },
-    modalCloseText: {
-        fontSize: 16,
-        color: colors.textSecondary,
-    },
-    modalScrollBody: {
-        padding: 20,
-    },
-    inmutabilityBox: {
-        padding: 12,
-        backgroundColor: '#FEF9F0',
-        borderRadius: 3,
-        borderLeftWidth: 4,
-        borderLeftColor: colors.champagneGold,
-        marginBottom: 16,
-    },
-    inmutabilityTitle: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        fontWeight: '700',
-        color: '#8A5D10',
-        letterSpacing: 0.5,
-        marginBottom: 4,
-    },
-    inmutabilityDesc: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: colors.atelierBlack,
-        lineHeight: 17,
-    },
-    modalSectionCard: {
-        backgroundColor: '#FFFFFF',
+    originPill: {
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 6,
         borderWidth: 1,
-        borderColor: colors.sand,
-        borderRadius: 2,
-        padding: 14,
-        marginBottom: 16,
     },
-    modalSectionTitle: {
-        fontFamily: typography.sans,
+    originPillText: {
         fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 0.7,
+    },
+    statusPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 6,
+        borderWidth: 1,
+    },
+    statusPillText: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 0.6,
+    },
+    cardBannerBottomRow: {
+        position: 'absolute',
+        left: 10,
+        right: 10,
+        bottom: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    piecesOverlayTag: {
+        backgroundColor: 'rgba(23, 20, 17, 0.86)',
+        borderRadius: 6,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.4)',
+    },
+    piecesOverlayText: {
+        fontSize: 10,
+        fontWeight: '800',
+        color: '#F5E4C3',
+    },
+    scaleOverlayText: {
+        fontSize: 9,
+        fontWeight: '800',
         letterSpacing: 1,
-        color: colors.textMuted,
-        fontWeight: '700',
-        marginBottom: 10,
+        color: '#F5EFE6',
+        backgroundColor: 'rgba(23, 20, 17, 0.65)',
+        paddingHorizontal: 7,
+        paddingVertical: 3,
+        borderRadius: 5,
+    },
+    cardBody: {
+        padding: 16,
+        gap: 12,
+    },
+    cardTitle: {
+        fontFamily: typography.serif,
+        fontSize: 21,
+        color: '#171411',
+        lineHeight: 26,
+    },
+    relationsBox: {
+        gap: 6,
     },
     relationRow: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
-        paddingVertical: 5,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.surfaceSubtle,
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
     },
     relationLabel: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: colors.textSecondary,
-    },
-    relationValue: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: colors.atelierBlack,
-        fontWeight: '600',
-    },
-    lineageRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: 8,
-    },
-    lineageBadgeBtn: {
-        paddingVertical: 4,
-        paddingHorizontal: 8,
-        borderRadius: 2,
-        borderWidth: 1,
-        borderColor: colors.sand,
-        backgroundColor: '#FFFFFF',
-    },
-    lineageBadgeBtnCurrent: {
-        backgroundColor: colors.atelierBlack,
-        borderColor: colors.atelierBlack,
-    },
-    lineageBadgeBtnText: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        color: colors.textSecondary,
-        fontWeight: '600',
-    },
-    lineageBadgeBtnTextCurrent: {
-        color: '#FFFFFF',
-    },
-    lineageArrowSeparator: {
-        fontSize: 14,
-        color: colors.textMuted,
-    },
-    adjustmentItem: {
-        backgroundColor: '#FAF7F2',
-        borderWidth: 1,
-        borderColor: '#E8E2D5',
-        borderRadius: 2,
-        padding: 10,
-        marginBottom: 8,
-    },
-    adjHeaderRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 4,
-    },
-    adjTypeBadge: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        fontWeight: '700',
-        color: colors.atelierBlack,
-    },
-    adjValueBadge: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        fontWeight: '700',
-        color: colors.champagneGold,
-    },
-    adjNotes: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        color: colors.textSecondary,
-        fontStyle: 'italic',
-    },
-    piecesGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 8,
-    },
-    pieceCard: {
-        backgroundColor: '#FAF7F2',
-        borderWidth: 1,
-        borderColor: '#E8E2D5',
-        borderRadius: 2,
-        padding: 8,
-        minWidth: 140,
-    },
-    pieceName: {
-        fontFamily: typography.sans,
-        fontSize: 11,
-        fontWeight: '700',
-        color: colors.atelierBlack,
-    },
-    pieceDetail: {
-        fontFamily: typography.sans,
         fontSize: 10,
-        color: colors.textSecondary,
+        fontWeight: '800',
+        letterSpacing: 0.8,
+        color: '#8D7E6B',
+        minWidth: 70,
+    },
+    clientJumpChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 20,
+        backgroundColor: '#F5EFE6',
+        borderWidth: 1,
+        borderColor: '#D6C4A7',
+        maxWidth: '78%',
+    },
+    clientInitialDot: {
+        width: 18,
+        height: 18,
+        borderRadius: 9,
+        backgroundColor: '#171411',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    clientInitialText: {
+        fontSize: 10,
+        fontWeight: '800',
+        color: '#C8A870',
+    },
+    clientJumpText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#171411',
+        flexShrink: 1,
+    },
+    creationJumpChip: {
+        paddingHorizontal: 9,
+        paddingVertical: 4,
+        borderRadius: 8,
+        backgroundColor: '#EEF5FB',
+        borderWidth: 1,
+        borderColor: '#BED7EC',
+        maxWidth: '78%',
+    },
+    creationJumpText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#1F4B73',
+    },
+    relationMuted: {
+        fontSize: 12,
+        fontStyle: 'italic',
+        color: '#7A6D5E',
+        flexShrink: 1,
+    },
+    versionBanner: {
+        backgroundColor: '#FAF6EE',
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#E7DAC4',
+        padding: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    versionEyebrow: {
+        fontSize: 9,
+        fontWeight: '800',
+        letterSpacing: 0.9,
+        color: '#8D7E6B',
+    },
+    versionValue: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#171411',
         marginTop: 2,
     },
-    modalMeasurementsGrid: {
+    versionDateCol: {
+        alignItems: 'flex-end',
+    },
+    versionDate: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#3F352B',
+        marginTop: 2,
+    },
+    metricsStrip: {
         flexDirection: 'row',
-        flexWrap: 'wrap',
+        alignItems: 'center',
+        backgroundColor: '#FFFDF9',
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#EBE1D0',
+        paddingVertical: 10,
+    },
+    metricCell: {
+        flex: 1,
+        alignItems: 'center',
+        gap: 2,
+    },
+    metricDivider: {
+        width: 1,
+        height: 28,
+        backgroundColor: '#EAE0D0',
+    },
+    metricNumber: {
+        fontFamily: typography.serif,
+        fontSize: 20,
+        color: '#171411',
+    },
+    metricName: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#6E6254',
+        textAlign: 'center',
+    },
+    lineageToggleRow: {
+        paddingHorizontal: 11,
+        paddingVertical: 8,
+        borderRadius: 8,
+        backgroundColor: '#F7F1E6',
+        borderWidth: 1,
+        borderColor: '#E4D8C4',
+    },
+    lineageToggleText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#3F352B',
+    },
+    lineageDropdown: {
+        gap: 6,
+    },
+    lineageNodeRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 9,
+        borderRadius: 8,
+        backgroundColor: '#FBF8F3',
+        borderWidth: 1,
+        borderColor: '#E5DAC8',
         gap: 8,
     },
-    modalMeasurementItem: {
-        backgroundColor: '#FAF7F2',
+    lineageNodeRowCurrent: {
+        backgroundColor: '#F6EDE0',
+        borderColor: '#C8A870',
+    },
+    lineageNodeLeft: {
+        flex: 1,
+        gap: 2,
+    },
+    lineageNodeVersion: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#171411',
+    },
+    lineageNodeMeta: {
+        fontSize: 11,
+        color: '#6E6254',
+    },
+    lineageNodeInspect: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#8D6A35',
+    },
+    snapshotPreviewBox: {
+        backgroundColor: '#FAF6EE',
+        borderRadius: 10,
         borderWidth: 1,
-        borderColor: '#E8E2D5',
-        borderRadius: 2,
-        paddingVertical: 4,
-        paddingHorizontal: 8,
-        minWidth: 120,
+        borderColor: '#EAE0D0',
+        padding: 10,
+        gap: 6,
     },
-    modalMeasurementKey: {
-        fontFamily: typography.sans,
+    snapshotPreviewTitle: {
         fontSize: 9,
-        color: colors.textMuted,
-        fontWeight: '700',
+        fontWeight: '800',
+        letterSpacing: 0.9,
+        color: '#8D6A35',
     },
-    modalMeasurementVal: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: colors.atelierBlack,
-        fontWeight: '700',
-        marginTop: 1,
-    },
-    noDataText: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: colors.textMuted,
-        fontStyle: 'italic',
-    },
-    modalFooter: {
+    snapshotPreviewPills: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 6,
+    },
+    snapshotPreviewChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#E2D6C1',
+        borderRadius: 6,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+    },
+    snapshotPreviewLabel: {
+        fontSize: 11,
+        color: '#6E6254',
+    },
+    snapshotPreviewVal: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#171411',
+    },
+    cardFooter: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
         justifyContent: 'flex-end',
+        gap: 8,
+        paddingTop: 4,
+    },
+    cardSecondaryBtn: {
+        paddingHorizontal: 13,
+        paddingVertical: 9,
+        borderRadius: 8,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#D6C4A7',
+    },
+    cardSecondaryBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#3F352B',
+    },
+    cardPrimaryBtn: {
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+        borderRadius: 8,
+        backgroundColor: '#171411',
+    },
+    cardPrimaryBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#F8F2E9',
+    },
+
+    // 6B. Vista Archivo Compacto
+    compactList: {
+        gap: 10,
+    },
+    compactRowCard: {
+        backgroundColor: '#FFFDF9',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#DDD0BC',
+        padding: 12,
+        gap: 10,
+    },
+    compactMainClickable: {
+        flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
-        padding: 16,
-        borderTopWidth: 1,
-        borderTopColor: colors.sand,
-        backgroundColor: '#FAF7F2',
     },
-    modalCloseFooterBtn: {
-        paddingVertical: 8,
-        paddingHorizontal: 16,
-        borderRadius: 2,
+    compactThumb: {
+        width: 64,
+        height: 64,
+        borderRadius: 10,
+        backgroundColor: '#171411',
+    },
+    compactInfo: {
+        flex: 1,
+        gap: 4,
+    },
+    compactTitleRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 6,
+    },
+    compactTitle: {
+        fontFamily: typography.serif,
+        fontSize: 17,
+        color: '#171411',
+        flexShrink: 1,
+    },
+    compactStatusBadge: {
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 6,
         borderWidth: 1,
-        borderColor: colors.sand,
-        backgroundColor: '#FFFFFF',
     },
-    modalCloseFooterBtnText: {
-        fontFamily: typography.sans,
+    compactStatusText: {
+        fontSize: 10,
+        fontWeight: '800',
+    },
+    compactMetaLine: {
         fontSize: 12,
-        color: colors.textSecondary,
+        color: '#5A4D3E',
         fontWeight: '600',
     },
-    modalOpenCadBtn: {
-        paddingVertical: 8,
-        paddingHorizontal: 18,
-        borderRadius: 2,
-        backgroundColor: colors.atelierBlack,
+    compactStatsLine: {
+        fontSize: 11,
+        color: '#7A6D5E',
     },
-    modalOpenCadBtnText: {
-        fontFamily: typography.sans,
-        fontSize: 12,
-        color: '#FFFFFF',
-        fontWeight: '600',
+    compactActions: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'flex-end',
+        gap: 6,
+        paddingTop: 6,
+        borderTopWidth: 1,
+        borderTopColor: '#F0E7D9',
+    },
+    compactActionGhost: {
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 7,
+        backgroundColor: '#F8F3EB',
+        borderWidth: 1,
+        borderColor: '#DDD0BC',
+    },
+    compactActionGhostText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#3F352B',
+    },
+    compactActionPrimary: {
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 7,
+        backgroundColor: '#171411',
+    },
+    compactActionPrimaryText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#F8F2E9',
     },
 });

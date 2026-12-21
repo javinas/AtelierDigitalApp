@@ -7,6 +7,7 @@ import React from 'react';
 import {
     Text,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import { GARMENT_PACKAGES } from '../../engine/pattern/catalog/garmentPackages';
@@ -54,6 +55,9 @@ export const PatternStudioHistoryTab: React.FC<PatternStudioHistoryTabProps> = (
     handleOpenComparison,
     renderBankClosureSection,
 }) => {
+    const { width } = useWindowDimensions();
+    const isCompactMobile = width < 760;
+
     return (
         <View style={styles.tabContentArea}>
             {/* Árbol Genealógico Inmutable de la Creación (Flujo C) */}
@@ -139,7 +143,7 @@ export const PatternStudioHistoryTab: React.FC<PatternStudioHistoryTabProps> = (
                                     <View style={{ flex: 1 }}>
                                         <Text style={styles.atelierGuideTitle}>Comparación Milimétrica</Text>
                                         <Text style={styles.atelierGuideDesc}>
-                                            Usa el botón "Comparar" en cualquier versión derivada para ver en pantalla las diferencias exactas de cada pieza en milímetros.
+                                            Usa el botón &ldquo;Comparar&rdquo; en cualquier versión derivada para ver en pantalla las diferencias exactas de cada pieza en milímetros.
                                         </Text>
                                     </View>
                                 </View>
@@ -164,8 +168,8 @@ export const PatternStudioHistoryTab: React.FC<PatternStudioHistoryTabProps> = (
                                         const statusTag = item.status === 'approved_by_designer'
                                             ? '✓ [APROBADO PARA CORTE]'
                                             : item.status === 'pending_fitting'
-                                            ? '✂ [EN PRUEBA / FITTING]'
-                                            : '⚡ [GENERADO]';
+                                                ? '✂ [EN PRUEBA / FITTING]'
+                                                : '⚡ [GENERADO]';
                                         return (
                                             <View key={item.id} style={styles.treeNodeRow}>
                                                 <Text style={styles.treeBranchText}>
@@ -176,18 +180,20 @@ export const PatternStudioHistoryTab: React.FC<PatternStudioHistoryTabProps> = (
                                     })}
                             </View>
 
-                            {/* CABECERA ESTRUCTURADA C13: FECHA | CLIENTE | PRENDA | PLANTILLA | VERSIÓN | ESTADO | DISEÑADORA */}
-                            <View style={styles.historyTableHeaderRow}>
-                                <Text style={[styles.historyTableHeaderText, { flex: 1.5 }]}>FECHA</Text>
-                                <Text style={[styles.historyTableHeaderText, { flex: 1.4 }]}>
-                                    {activeWorkflow === 'free_pattern' ? 'DESTINO / REF' : 'CLIENTE'}
-                                </Text>
-                                <Text style={[styles.historyTableHeaderText, { flex: 1.1 }]}>PRENDA</Text>
-                                <Text style={[styles.historyTableHeaderText, { flex: 1.5 }]}>PLANTILLA</Text>
-                                <Text style={[styles.historyTableHeaderText, { flex: 0.9 }]}>VERSIÓN</Text>
-                                <Text style={[styles.historyTableHeaderText, { flex: 1.1 }]}>ESTADO</Text>
-                                <Text style={[styles.historyTableHeaderText, { flex: 1.5 }]}>DISEÑADORA</Text>
-                            </View>
+                            {/* CABECERA ESTRUCTURADA C13 (SOLO DESKTOP/TABLETA ANCHA) */}
+                            {!isCompactMobile && (
+                                <View style={styles.historyTableHeaderRow}>
+                                    <Text style={[styles.historyTableHeaderText, { flex: 1.5 }]}>FECHA</Text>
+                                    <Text style={[styles.historyTableHeaderText, { flex: 1.4 }]}>
+                                        {activeWorkflow === 'free_pattern' ? 'DESTINO / REF' : 'CLIENTE'}
+                                    </Text>
+                                    <Text style={[styles.historyTableHeaderText, { flex: 1.1 }]}>PRENDA</Text>
+                                    <Text style={[styles.historyTableHeaderText, { flex: 1.5 }]}>PLANTILLA</Text>
+                                    <Text style={[styles.historyTableHeaderText, { flex: 0.9 }]}>VERSIÓN</Text>
+                                    <Text style={[styles.historyTableHeaderText, { flex: 1.1 }]}>ESTADO</Text>
+                                    <Text style={[styles.historyTableHeaderText, { flex: 1.5 }]}>DISEÑADORA</Text>
+                                </View>
+                            )}
 
                             {executionHistory.map((exec, idx) => {
                                 const isCurrent = currentExecution?.id === exec.id;
@@ -196,8 +202,8 @@ export const PatternStudioHistoryTab: React.FC<PatternStudioHistoryTabProps> = (
                                 const motivo = exec.notes
                                     ? exec.notes
                                     : !exec.parent_execution_id
-                                    ? 'Generación inicial paramétrica'
-                                    : 'Ajuste de prueba de vestuario';
+                                        ? 'Generación inicial paramétrica'
+                                        : 'Ajuste de prueba de vestuario';
                                 const matchingTpl = templates.find((t) => t.id === exec.template_id);
                                 const tplName = matchingTpl?.name || (selectedTemplate && selectedTemplate.id === exec.template_id ? selectedTemplate.name : 'Plantilla Base');
                                 const tplVersion = matchingTpl?.version || (selectedTemplate && selectedTemplate.id === exec.template_id ? selectedTemplate.version : '1.0.0');
@@ -237,16 +243,16 @@ export const PatternStudioHistoryTab: React.FC<PatternStudioHistoryTabProps> = (
                                                         isApproved
                                                             ? styles.statusBadgeApproved
                                                             : exec.status === 'pending_fitting'
-                                                            ? styles.statusBadgeFitting
-                                                            : styles.statusBadgePending,
+                                                                ? styles.statusBadgeFitting
+                                                                : styles.statusBadgePending,
                                                     ]}
                                                 >
                                                     <Text style={styles.historyStatusPillText}>
                                                         {isApproved
                                                             ? 'APROBADO'
                                                             : exec.status === 'pending_fitting'
-                                                            ? 'FITTING'
-                                                            : 'GENERADO'}
+                                                                ? 'FITTING'
+                                                                : 'GENERADO'}
                                                     </Text>
                                                 </View>
                                             </View>

@@ -7,7 +7,6 @@ import React from 'react';
 import {
     ActivityIndicator,
     Image,
-    ScrollView,
     Text,
     TextInput,
     TouchableOpacity,
@@ -33,19 +32,10 @@ import { colors } from '../../theme/colors';
 import { useAuth } from '../../context/AuthContext';
 import { fetchExecutionLineage } from '../../services/patternService';
 import { GARMENT_PIECE_COUNTS } from './creationFlow/CreationFlowViews';
+import { GARMENT_IMAGES } from './GarmentSelectionGrid';
+import { resolveCanonicalGarmentTitle } from '../../utils/clientPatternLineageHelper';
 import { styles } from './patternModuleStyles';
 import { PatternPreviewCanvas } from './PatternPreviewCanvas';
-
-const GARMENT_EDITORIAL_IMAGES: Record<string, any> = {
-    skirt: require('../../../assets/garments/skirt.jpg'),
-    bodice: require('../../../assets/garments/bodice.jpg'),
-    pants: require('../../../assets/garments/pants.jpg'),
-    dress: require('../../../assets/garments/dress.jpg'),
-    sleeve: require('../../../assets/garments/sleeve.jpg'),
-    blouse: require('../../../assets/garments/blouse.jpg'),
-    shirt: require('../../../assets/garments/shirt.jpg'),
-    corset: require('../../../assets/garments/corset.jpg'),
-};
 
 const formatSessionDate = (d?: string | null): string => {
     if (!d) return '—';
@@ -165,22 +155,22 @@ export const PatternStudioCadTab: React.FC<PatternStudioCadTabProps> = ({
                                 <View style={styles.technicalConfigCard}>
                                     {/* Cabecera Editorial Visual Haute Couture */}
                                     <View style={styles.cadGarmentHeroRow}>
-                                        {garmentType && GARMENT_EDITORIAL_IMAGES[garmentType] && (
+                                        {garmentType && (GARMENT_IMAGES[garmentType] || GARMENT_IMAGES.dress) && (
                                             <View style={styles.cadGarmentImgWrap}>
                                                 <Image
-                                                    source={GARMENT_EDITORIAL_IMAGES[garmentType]}
+                                                    source={GARMENT_IMAGES[garmentType] || GARMENT_IMAGES.dress}
                                                     style={styles.cadGarmentImg}
                                                     resizeMode="cover"
                                                 />
                                             </View>
                                         )}
-                                        <View style={{ flex: 1, justifyContent: 'center', gap: 4 }}>
+                                        <View style={{ flex: 1, minWidth: 200, justifyContent: 'center', gap: 4 }}>
                                             <View style={styles.badgeRow}>
                                                 <Text style={styles.stepBadge}>PASO 3 & 4</Text>
                                                 <Text style={styles.stepperSubtitle}>ESPECIFICACIÓN & TRAZADO</Text>
                                             </View>
                                             <Text style={styles.cadGarmentTitle}>
-                                                {GARMENT_PACKAGES[garmentType]?.name || garmentType}
+                                                {GARMENT_PACKAGES[garmentType]?.name || resolveCanonicalGarmentTitle(garmentType)}
                                             </Text>
                                             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                                                 {selectedTemplate && (
@@ -207,11 +197,7 @@ export const PatternStudioCadTab: React.FC<PatternStudioCadTabProps> = ({
                                 {templates.length > 0 && (
                                     <View style={styles.compactConfigCol}>
                                         <Text style={styles.paramsSubLabel}>Plantilla Metodológica Base:</Text>
-                                        <ScrollView
-                                            horizontal
-                                            showsHorizontalScrollIndicator={false}
-                                            contentContainerStyle={{ gap: 6, paddingVertical: 2 }}
-                                        >
+                                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 2 }}>
                                             {templates.map((tpl) => {
                                                 const isSelected = selectedTemplate?.id === tpl.id;
                                                 return (
@@ -235,7 +221,7 @@ export const PatternStudioCadTab: React.FC<PatternStudioCadTabProps> = ({
                                                     </TouchableOpacity>
                                                 );
                                             })}
-                                        </ScrollView>
+                                        </View>
                                     </View>
                                 )}
 
@@ -608,7 +594,7 @@ export const PatternStudioCadTab: React.FC<PatternStudioCadTabProps> = ({
                                 <Text style={styles.emptyMesaTitle}>Mesa CAD en Espera de Trazado</Text>
                                 <Text style={styles.emptyMesaDesc}>
                                     Prenda seleccionada: <Text style={{ fontWeight: '700', color: '#8C6826' }}>{garmentType && GARMENT_PACKAGES[garmentType] ? GARMENT_PACKAGES[garmentType].name : 'No seleccionada'}</Text>.
-                                    {selectedClient ? ` Clienta: ${selectedClient.full_name}.` : ''} Revisa las holguras y márgenes en el panel superior y pulsa "Generar Patrón en Mesa de Corte" para calcular la geometría sastre en tiempo real.
+                                    {selectedClient ? ` Clienta: ${selectedClient.full_name}.` : ''} Revisa las holguras y márgenes en el panel superior y pulsa &ldquo;Generar Patrón en Mesa de Corte&rdquo; para calcular la geometría sastre en tiempo real.
                                 </Text>
                             </View>
                         )}
@@ -626,10 +612,11 @@ export const PatternStudioCadTab: React.FC<PatternStudioCadTabProps> = ({
                                     PATRÓN ORIGINAL → PRUEBA → AJUSTE → PATRÓN CORREGIDO
                                 </Text>
                             </View>
-                            <ScrollView
-                                horizontal
-                                showsHorizontalScrollIndicator={false}
-                                contentContainerStyle={styles.lineagePillsContainer}
+                            <View
+                                style={[
+                                    styles.lineagePillsContainer,
+                                    { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+                                ]}
                             >
                                 {(currentExecution
                                     ? fetchExecutionLineage(currentExecution.id, executionHistory)
@@ -675,7 +662,7 @@ export const PatternStudioCadTab: React.FC<PatternStudioCadTabProps> = ({
                                         </View>
                                     );
                                 })}
-                            </ScrollView>
+                            </View>
                             {(currentExecution ? fetchExecutionLineage(currentExecution.id, executionHistory) : []).length <= 1 && (
                                 <Text style={styles.lineageSingleNote}>
                                     ✦ Versión original activa ({currentExecution?.version_label || 'v1.0.0'}). Cada ajuste técnico en la etapa de Fitting generará una nueva revisión derivada conservando esta versión base intacta.

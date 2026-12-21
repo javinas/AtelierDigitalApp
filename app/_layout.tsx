@@ -47,6 +47,7 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === 'analytics' ||
             currentGroup === 'executive-dashboard' ||
             currentGroup === 'personal-finance' ||
+            currentGroup === 'brand-archive' ||
             pathname === '/creations' ||
             pathname === '/clients' ||
             pathname === '/patterns' ||
@@ -60,6 +61,7 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             pathname === '/analytics' ||
             pathname === '/executive-dashboard' ||
             pathname === '/personal-finance' ||
+            pathname === '/brand-archive' ||
             isDesignerClientPortal;
         const isClientPortalExperience =
             currentGroup === 'mi-portal' ||
@@ -153,7 +155,19 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
 
         // 4. Páginas públicas editoriales y documentos legales:
         // Accesibles libremente tanto para visitantes como para usuarios autenticados.
+        const isRootPublicLanding =
+            !inDesignerGroup &&
+            !inAdminGroup &&
+            !inClientGroup &&
+            !inAuthGroup &&
+            !isSettingsLeaf &&
+            pathname === '/';
+
         const inPublicRoute =
+            currentGroup === 'index' ||
+            currentGroup === 'inicio' ||
+            pathname === '/inicio' ||
+            isRootPublicLanding ||
             currentGroup === 'terminos-condiciones' ||
             currentGroup === 'politica-privacidad' ||
             currentGroup === 'aviso-privacidad' ||
@@ -167,6 +181,9 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === 'journal' ||
             pathname === '/journal' ||
             pathname?.startsWith('/journal/') ||
+            currentGroup === 'legado' ||
+            pathname === '/legado' ||
+            pathname?.startsWith('/legado/') ||
             currentGroup === 'preview-modulo3' ||
             currentGroup === 'preview-modulo4' ||
             currentGroup === 'mannequin-preview' ||

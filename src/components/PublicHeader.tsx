@@ -14,10 +14,16 @@ import { colors } from '../theme/colors';
 import { typography } from '../theme/typography';
 
 interface PublicHeaderProps {
-    currentRoute?: 'inicio' | 'diseno' | 'creacion' | 'exclusividad' | 'servicios' | 'journal' | 'contacto';
+    currentRoute?: 'inicio' | 'diseno' | 'creacion' | 'exclusividad' | 'servicios' | 'journal' | 'legado' | 'contacto';
+    returnTo?: string;
+    returnLabel?: string;
 }
 
-export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderProps) {
+export default function PublicHeader({
+    currentRoute = 'inicio',
+    returnTo,
+    returnLabel,
+}: PublicHeaderProps) {
     const { width } = useWindowDimensions();
     const isDesktop = width >= 1100;
     const isCompactDesktop = width >= 1100 && width < 1280;
@@ -26,14 +32,17 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
     const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const effectiveLogoUrl = logoUrl && logoUrl !== failedLogoUrl ? logoUrl : null;
+    const isStaffSession = Boolean(session && (role === 'admin' || role === 'designer'));
+    const homeRoute = session ? '/inicio' : '/';
 
     const navItems = [
-        { key: 'inicio', label: 'Inicio', route: '/' },
+        { key: 'inicio', label: 'Inicio', route: homeRoute },
         { key: 'diseno', label: 'Diseño', route: '/diseno' },
         { key: 'creacion', label: 'Creación', route: '/creacion' },
         { key: 'exclusividad', label: 'Exclusividad', route: '/exclusividad' },
         { key: 'servicios', label: 'Servicios', route: '/servicios' },
         { key: 'journal', label: 'Journal', route: '/journal' },
+        { key: 'legado', label: 'Legado', route: '/legado' },
         { key: 'contacto', label: 'Contacto', route: '/contacto' },
     ];
 
@@ -70,11 +79,80 @@ export default function PublicHeader({ currentRoute = 'inicio' }: PublicHeaderPr
 
     return (
         <View style={styles.headerWrapper}>
+            {(isStaffSession || returnTo) ? (
+                <View style={styles.staffPreviewBar}>
+                    <View style={styles.staffPreviewInner}>
+                        <Text style={styles.staffPreviewLabel}>
+                            ✦{' '}
+                            {isStaffSession
+                                ? role === 'admin'
+                                    ? 'VISTA PÚBLICA (ADMIN)'
+                                    : 'VISTA PÚBLICA (DISEÑADORA)'
+                                : 'NAVEGACIÓN EDITORIAL'}
+                        </Text>
+                        <View style={styles.staffPreviewActions}>
+                            {returnTo ? (
+                                <TouchableOpacity
+                                    style={styles.staffPreviewPrimaryBtn}
+                                    onPress={() => handleNavigate(returnTo)}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={styles.staffPreviewPrimaryBtnText}>
+                                        {returnLabel || '← Volver'}
+                                    </Text>
+                                </TouchableOpacity>
+                            ) : null}
+                            {isStaffSession ? (
+                                <>
+                                    <TouchableOpacity
+                                        style={
+                                            returnTo
+                                                ? styles.staffPreviewGhostBtn
+                                                : styles.staffPreviewPrimaryBtn
+                                        }
+                                        onPress={handleAuthAction}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Text
+                                            style={
+                                                returnTo
+                                                    ? styles.staffPreviewGhostBtnText
+                                                    : styles.staffPreviewPrimaryBtnText
+                                            }
+                                        >
+                                            ← {role === 'admin' ? 'Panel Admin' : 'Volver al Atelier'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={styles.staffPreviewGhostBtn}
+                                        onPress={handleSettingsAction}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Text style={styles.staffPreviewGhostBtnText}>
+                                            ⚙ Configurar Portada
+                                        </Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={styles.staffPreviewGhostBtn}
+                                        onPress={() => handleNavigate('/inicio')}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Text style={styles.staffPreviewGhostBtnText}>
+                                            🌐 Portada /inicio
+                                        </Text>
+                                    </TouchableOpacity>
+                                </>
+                            ) : null}
+                        </View>
+                    </View>
+                </View>
+            ) : null}
+
             <View style={[styles.container, isCompactDesktop && styles.containerCompact]}>
                 {/* Brand / Logo */}
                 <TouchableOpacity
                     style={styles.brandContainer}
-                    onPress={() => handleNavigate('/')}
+                    onPress={() => handleNavigate(homeRoute)}
                     activeOpacity={0.85}
                 >
                     <Image
@@ -546,6 +624,62 @@ const styles = StyleSheet.create({
         fontSize: 12,
         fontWeight: '700',
         letterSpacing: 1.5,
+        fontFamily: typography.sans,
+    },
+    staffPreviewBar: {
+        backgroundColor: '#120F0D',
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(200, 168, 112, 0.35)',
+        paddingHorizontal: 16,
+        paddingVertical: 7,
+    },
+    staffPreviewInner: {
+        maxWidth: 1360,
+        width: '100%',
+        marginHorizontal: 'auto',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    staffPreviewLabel: {
+        fontSize: 10.5,
+        fontWeight: '800',
+        letterSpacing: 1.3,
+        color: colors.champagneGold,
+        fontFamily: typography.sans,
+    },
+    staffPreviewActions: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 6,
+    },
+    staffPreviewPrimaryBtn: {
+        backgroundColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 11,
+        paddingVertical: 4,
+    },
+    staffPreviewPrimaryBtnText: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#171411',
+        fontFamily: typography.sans,
+    },
+    staffPreviewGhostBtn: {
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.45)',
+        backgroundColor: '#231D18',
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+    },
+    staffPreviewGhostBtnText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#FBF8F3',
         fontFamily: typography.sans,
     },
 });

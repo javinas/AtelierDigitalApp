@@ -49,6 +49,7 @@ export default function DesignerCreationsScreen() {
 
     return (
         <CreationsModule
+            key={`${params.creation_id || 'list'}-${safeInitialTab || ''}-${safeReturnTo || ''}`}
             onBack={() => router.replace('/(designer)')}
             titleBack="← Volver al Atelier Diseñadora"
             initialCreationId={params.creation_id}

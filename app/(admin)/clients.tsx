@@ -29,6 +29,7 @@ export default function AdminClientsScreen() {
 
     return (
         <ClientsModule
+            key={`${params.client_id || 'dir'}-${params.tab || 'dir'}-${params.returnTo || ''}`}
             onBack={() => router.replace('/(admin)')}
             titleBack="← Volver a Usuarios y Roles"
             initialDossierClientId={params.client_id || null}

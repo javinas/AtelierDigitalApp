@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { Client } from '../../types/client';
 import { MeasurementSession } from '../../types/pattern/measurement';
 import { Creation } from '../../types/creation';
@@ -28,51 +28,60 @@ export const PatternStudioMainHeader: React.FC<PatternStudioMainHeaderProps> = (
     onOpenPatternBank,
     onOpenCopilot,
 }) => {
-    return (
-        <View style={styles.topHeader}>
-            <TouchableOpacity onPress={onBack} style={styles.backButton} activeOpacity={0.8}>
-                <Text style={styles.backButtonText}>{titleBack}</Text>
-            </TouchableOpacity>
+    const { width } = useWindowDimensions();
+    const isNarrow = width < 640;
 
-            <View style={[styles.headerTitles, { minWidth: 200 }]}>
+    return (
+        <View style={[styles.topHeader, isNarrow && styles.topHeaderMobile]}>
+            <View style={styles.topHeaderBarRow}>
+                <TouchableOpacity onPress={onBack} style={styles.backButton} activeOpacity={0.82}>
+                    <Text style={styles.backButtonText}>{titleBack}</Text>
+                </TouchableOpacity>
+
+                <View style={[styles.headerActionsGroup, isNarrow && styles.headerActionsGroupMobile]}>
+                    {/* Botón de Banco Global de Patrones */}
+                    <TouchableOpacity
+                        style={styles.bankHeaderBtn}
+                        onPress={onOpenPatternBank}
+                        activeOpacity={0.82}
+                    >
+                        <Text style={styles.bankHeaderBtnText}>
+                            {isNarrow ? '📚 Banco CAD' : '📚 Banco Global CAD'}
+                        </Text>
+                    </TouchableOpacity>
+
+                    {/* Botón de Copiloto Consultivo */}
+                    <TouchableOpacity
+                        style={styles.copilotHeaderBtn}
+                        onPress={onOpenCopilot}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.copilotHeaderBtnText}>
+                            {isNarrow ? '✨ Copiloto IA' : '✨ Copiloto Consultivo'}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+            </View>
+
+            <View style={styles.headerTitles}>
                 <View style={styles.headerBrandBadge}>
                     <Text style={styles.headerStar}>✦</Text>
                     <Text style={styles.superHeader}>BY KATHERINE CARROLL · ATELIER DIGITAL</Text>
                 </View>
-                <Text style={styles.mainHeader}>
+                <Text style={[styles.mainHeader, isNarrow && styles.mainHeaderMobile]}>
                     {activeWorkflow === 'free_pattern'
-                        ? 'Patrón Libre'
+                        ? 'Patrón Libre · Laboratorio CAD'
                         : initialCreationId
                         ? 'MÓDULO 02 · CREACIÓN VINCULADA'
-                        : 'MÓDULO 02 · ALTA COSTURA'}
+                        : 'MÓDULO 02 · ESTUDIO DE ALTA COSTURA'}
                 </Text>
                 <Text style={styles.headerSubLead}>
                     {activeWorkflow === 'free_pattern'
-                        ? 'Experimentación, geometría y oficio sin límites.'
+                        ? 'Experimentación, geometría paramétrica y oficio sin límites.'
                         : initialCreationId
-                        ? 'Patronaje CAD para Creación'
-                        : 'Banco de Patrones & Copiloto Consultivo'}
+                        ? 'Patronaje CAD paramétrico vinculado a Creación'
+                        : 'Estudio de Patronaje Paramétrico, Banco CAD & Copiloto Consultivo'}
                 </Text>
-            </View>
-
-            <View style={[styles.headerActionsGroup, { flexWrap: 'wrap', maxWidth: '100%' }]}>
-                {/* Botón de Banco Global de Patrones */}
-                <TouchableOpacity
-                    style={styles.bankHeaderBtn}
-                    onPress={onOpenPatternBank}
-                    activeOpacity={0.8}
-                >
-                    <Text style={styles.bankHeaderBtnText}>📚 Banco de Patrones</Text>
-                </TouchableOpacity>
-
-                {/* Botón de Copiloto Consultivo */}
-                <TouchableOpacity
-                    style={styles.copilotHeaderBtn}
-                    onPress={onOpenCopilot}
-                    activeOpacity={0.8}
-                >
-                    <Text style={styles.copilotHeaderBtnText}>✨ Copiloto Consultivo</Text>
-                </TouchableOpacity>
             </View>
         </View>
     );

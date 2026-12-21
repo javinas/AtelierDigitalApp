@@ -17,6 +17,39 @@ export interface LandingSectionsVisibility {
     showAtelierVoices: boolean;
     showFaqSection: boolean;
     showConciergeFab: boolean;
+    showBrandArchive: boolean;
+}
+
+export type BrandArchivePublicFilterMode = 'mode_a' | 'mode_b';
+
+export interface LandingBrandArchiveConfig {
+    filter_mode: BrandArchivePublicFilterMode;
+    landing_limit: number;
+    legado_page_size: number;
+    sort_dir: 'desc' | 'asc';
+    include_videos: boolean;
+    show_period_filters: boolean;
+    show_search_bar: boolean;
+    show_year: boolean;
+    show_collection: boolean;
+    show_category: boolean;
+    show_palette: boolean;
+    show_description: boolean;
+    show_inquiry_cta: boolean;
+    overline_es: string;
+    overline_en: string;
+    title_es: string;
+    title_en: string;
+    subtitle_es: string;
+    subtitle_en: string;
+    cta_explore_es: string;
+    cta_explore_en: string;
+    modal_inquiry_cta_es: string;
+    modal_inquiry_cta_en: string;
+    empty_note_es: string;
+    empty_note_en: string;
+    legado_seo_title_es: string;
+    legado_seo_title_en: string;
 }
 
 export interface LandingFactParam {
@@ -232,4 +265,5 @@ export interface LandingShowcaseConfig {
     atelierVoices: LandingAtelierVoicesConfig;
     faqSection: LandingFaqConfig;
     concierge: LandingConciergeConfig;
+    brandArchive: LandingBrandArchiveConfig;
 }

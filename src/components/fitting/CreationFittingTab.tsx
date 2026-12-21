@@ -413,11 +413,11 @@ export const CreationFittingTab: React.FC<CreationFittingTabProps> = ({
                     prev.map((s) =>
                         s.id === res.data!.session.id
                             ? {
-                                  ...s,
-                                  client_visibility: res.data!.session.client_visibility,
-                                  row_version: res.data!.session.row_version,
-                                  updated_at: res.data!.session.updated_at,
-                              }
+                                ...s,
+                                client_visibility: res.data!.session.client_visibility,
+                                row_version: res.data!.session.row_version,
+                                updated_at: res.data!.session.updated_at,
+                            }
                             : s
                     )
                 );

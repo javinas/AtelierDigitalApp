@@ -26,6 +26,7 @@ import {
 } from '../src/context/LandingLanguageContext';
 import { LanguageSelector } from '../src/components/LanguageSelector';
 import { EditorialJournalSection } from '../src/components/journal/EditorialJournalSection';
+import { LandingBrandArchiveSection } from '../src/components/brandArchive/LandingBrandArchiveSection';
 import {
     trackCollectionView,
     trackContactClick,
@@ -228,6 +229,53 @@ function HomeScreenContent() {
 
     return (
         <View style={styles.root}>
+            {session && (role === 'designer' || role === 'admin') ? (
+                <View style={styles.atelierPreviewBar}>
+                    <View style={styles.atelierPreviewInner}>
+                        <Text style={styles.atelierPreviewLabel}>
+                            ✦ {role === 'admin' ? 'VISTA PÚBLICA (ADMIN)' : 'VISTA PÚBLICA (DISEÑADORA)'}
+                        </Text>
+                        <View style={styles.atelierPreviewActions}>
+                            <TouchableOpacity
+                                style={styles.atelierPreviewBtnPrimary}
+                                onPress={() =>
+                                    router.push(
+                                        (role === 'admin' ? '/(admin)' : '/(designer)') as any,
+                                    )
+                                }
+                                activeOpacity={0.85}
+                            >
+                                <Text style={styles.atelierPreviewBtnPrimaryText}>
+                                    ← {role === 'admin' ? 'Volver al Panel Admin' : 'Volver al Atelier'}
+                                </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={styles.atelierPreviewBtnGhost}
+                                onPress={() =>
+                                    router.push(
+                                        (role === 'admin'
+                                            ? '/(admin)/settings'
+                                            : '/(designer)/settings') as any,
+                                    )
+                                }
+                                activeOpacity={0.85}
+                            >
+                                <Text style={styles.atelierPreviewBtnGhostText}>
+                                    ⚙ Configurar Portada
+                                </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={styles.atelierPreviewBtnGhost}
+                                onPress={() => router.push('/legado' as any)}
+                                activeOpacity={0.85}
+                            >
+                                <Text style={styles.atelierPreviewBtnGhostText}>✦ Legado</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            ) : null}
+
             <ScrollView
                 style={styles.root}
                 contentContainerStyle={styles.rootContent}
@@ -310,6 +358,16 @@ function HomeScreenContent() {
                                     >
                                         <Text style={styles.topNavJournalStar}>✦</Text>
                                         <Text style={styles.topNavJournalText}>{t.nav.journal}</Text>
+                                    </TouchableOpacity>
+                                    <Text style={styles.topNavBullet}>·</Text>
+                                    <TouchableOpacity
+                                        onPress={() => router.push('/legado' as any)}
+                                        activeOpacity={0.75}
+                                        style={styles.navTouch}
+                                    >
+                                        <Text style={styles.topNavText}>
+                                            {isEn ? 'Archive' : 'Legado'}
+                                        </Text>
                                     </TouchableOpacity>
                                 </View>
 
@@ -1247,6 +1305,14 @@ function HomeScreenContent() {
             {/* THE JOURNAL / EL JOURNAL — EVENTOS, NOTICIAS Y PRENSA */}
             <EditorialJournalSection lang={language} mode="landing" />
 
+            {/* ARCHIVO HISTÓRICO & LEGADO (OPCIÓN 1 + 2 · PARAMETRIZABLE · MODO A) */}
+            {landingConfig.sections.showBrandArchive ? (
+                <LandingBrandArchiveSection
+                    config={landingConfig.brandArchive}
+                    isEn={isEn}
+                />
+            ) : null}
+
             {/* ANTICIPO DEL SALÓN PRIVADO M09 (PROPUESTA C2 · PARAMETRIZABLE) */}
             {landingConfig.sections.showPortalPreview ? (
                 <View style={styles.portalPreviewSection}>
@@ -1828,6 +1894,62 @@ const styles = StyleSheet.create({
     root: {
         flex: 1,
         backgroundColor: '#171411',
+    },
+    atelierPreviewBar: {
+        backgroundColor: '#120F0D',
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(200, 168, 112, 0.45)',
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+    },
+    atelierPreviewInner: {
+        maxWidth: 1280,
+        width: '100%',
+        alignSelf: 'center',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    atelierPreviewLabel: {
+        fontSize: 10.5,
+        fontWeight: '800',
+        letterSpacing: 1.3,
+        color: colors.champagneGold,
+        fontFamily: typography.sans,
+    },
+    atelierPreviewActions: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    atelierPreviewBtnPrimary: {
+        backgroundColor: colors.champagneGold,
+        borderRadius: 999,
+        paddingHorizontal: 12,
+        paddingVertical: 5,
+    },
+    atelierPreviewBtnPrimaryText: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#171411',
+        fontFamily: typography.sans,
+    },
+    atelierPreviewBtnGhost: {
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.45)',
+        backgroundColor: '#231D18',
+        paddingHorizontal: 11,
+        paddingVertical: 5,
+    },
+    atelierPreviewBtnGhostText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#FBF8F3',
+        fontFamily: typography.sans,
     },
     rootContent: {
         flexGrow: 1,

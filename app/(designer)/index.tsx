@@ -206,8 +206,7 @@ export default function DesignerHomeScreen() {
                 router.push({ pathname: '/(designer)/patterns', params: { workflow: 'hub' } }),
             secondaryAction: {
                 label: '✦ Banco de Patrones CAD →',
-                onPress: () =>
-                    router.push({ pathname: '/(designer)/patterns', params: { workflow: 'bank' } }),
+                onPress: () => router.push('/(designer)/pattern-bank'),
             },
         },
         {
@@ -387,42 +386,46 @@ export default function DesignerHomeScreen() {
             {/* ============================================================== */}
             <View style={styles.headerWrapper} accessibilityRole="header">
                 <View style={[styles.headerInner, isMobile && styles.headerInnerMobile]}>
-                    <View style={styles.brandBox}>
-                        <View style={styles.monogramRow}>
-                            <Text style={styles.goldStar}>✦</Text>
-                            <Text style={styles.brandEyebrow}>
-                                {publicSettings.commercial_name.toUpperCase()}
+                    <View style={[styles.headerTopRow, isMobile && styles.headerTopRowMobile]}>
+                        <View style={styles.brandBox}>
+                            <View style={styles.monogramRow}>
+                                <Text style={styles.goldStar}>✦</Text>
+                                <Text style={styles.brandEyebrow}>
+                                    {publicSettings.commercial_name.toUpperCase()}
+                                </Text>
+                            </View>
+                            <Text style={styles.brandTitle}>ATELIER DIGITAL</Text>
+                            <Text style={styles.brandSubtitle}>
+                                Atelier de Autor · Alta Costura & Sastrería
                             </Text>
                         </View>
-                        <Text style={styles.brandTitle}>ATELIER DIGITAL</Text>
-                        <Text style={styles.brandSubtitle}>
-                            Atelier de Autor · Alta Costura & Sastrería
-                        </Text>
-                    </View>
 
-                    <View style={[styles.userSection, isMobile && styles.userSectionMobile]}>
-                        <View style={styles.userProfileInfo}>
-                            <View style={styles.avatarCircle}>
-                                <Text style={styles.avatarText}>
-                                    {displayName.charAt(0).toUpperCase()}
-                                </Text>
-                            </View>
-                            <View style={styles.userTextCol}>
-                                <View style={styles.rolePill}>
-                                    <Text style={styles.rolePillText}>DISEÑADORA</Text>
-                                </View>
-                                <Text style={styles.userName} numberOfLines={1}>
-                                    {displayName}
-                                </Text>
-                                {displayEmail ? (
-                                    <Text style={styles.userEmail} numberOfLines={1}>
-                                        {displayEmail}
+                        <View style={[styles.userSection, isMobile && styles.userSectionMobile]}>
+                            <View style={styles.userProfileInfo}>
+                                <View style={styles.avatarCircle}>
+                                    <Text style={styles.avatarText}>
+                                        {displayName.charAt(0).toUpperCase()}
                                     </Text>
-                                ) : null}
+                                </View>
+                                <View style={styles.userTextCol}>
+                                    <View style={styles.rolePill}>
+                                        <Text style={styles.rolePillText}>DISEÑADORA</Text>
+                                    </View>
+                                    <Text style={styles.userName} numberOfLines={1}>
+                                        {displayName}
+                                    </Text>
+                                    {displayEmail ? (
+                                        <Text style={styles.userEmail} numberOfLines={1}>
+                                            {displayEmail}
+                                        </Text>
+                                    ) : null}
+                                </View>
                             </View>
                         </View>
+                    </View>
 
-                        <View style={styles.headerActions}>
+                    <View style={styles.headerActions}>
+                        <View style={styles.headerNavGroup}>
                             <TouchableOpacity
                                 style={styles.journalHeaderBtn}
                                 onPress={() => router.push('/(designer)/journal-studio' as any)}
@@ -430,6 +433,15 @@ export default function DesignerHomeScreen() {
                                 accessibilityLabel="Administrar The Journal, eventos y prensa"
                             >
                                 <Text style={styles.journalHeaderBtnText}>✦ The Journal</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.journalHeaderBtn}
+                                onPress={() => router.push('/(designer)/brand-archive' as any)}
+                                activeOpacity={0.85}
+                                accessibilityLabel="Abrir Archivo Histórico By Katherine Carroll"
+                            >
+                                <Text style={styles.journalHeaderBtnText}>🏛 Archivo Histórico</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity
@@ -460,6 +472,34 @@ export default function DesignerHomeScreen() {
                             </TouchableOpacity>
 
                             <TouchableOpacity
+                                style={styles.publicNavBtn}
+                                onPress={() => router.push('/inicio' as any)}
+                                activeOpacity={0.85}
+                                accessibilityLabel="Ir a la Landing Page pública"
+                            >
+                                <Text style={styles.publicNavBtnText}>🌐 Web Pública ↗</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                style={styles.publicNavBtn}
+                                onPress={() =>
+                                    router.push({
+                                        pathname: '/legado' as any,
+                                        params: {
+                                            returnTo: '/(designer)',
+                                            returnLabel: '← Volver al Atelier',
+                                        },
+                                    })
+                                }
+                                activeOpacity={0.85}
+                                accessibilityLabel="Abrir página pública de Legado e Historia"
+                            >
+                                <Text style={styles.publicNavBtnText}>✦ Legado</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        <View style={styles.accountActionsRow}>
+                            <TouchableOpacity
                                 style={styles.settingsButton}
                                 onPress={() => router.push('/(designer)/settings')}
                                 activeOpacity={0.8}
@@ -474,7 +514,7 @@ export default function DesignerHomeScreen() {
                                 activeOpacity={0.8}
                                 accessibilityLabel="Cerrar sesión"
                             >
-                                <Text style={styles.signOutButtonText}>Cerrar Sesión</Text>
+                                <Text style={styles.signOutButtonText}>⎋ Cerrar Sesión</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
@@ -813,6 +853,16 @@ export default function DesignerHomeScreen() {
 
                                 <TouchableOpacity
                                     style={styles.journalSecondaryCta}
+                                    onPress={() => router.push('/(designer)/brand-archive' as any)}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text style={styles.journalSecondaryCtaText}>
+                                        🏛 Archivo Histórico →
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={styles.journalSecondaryCta}
                                     onPress={() => router.push('/journal' as any)}
                                     activeOpacity={0.85}
                                 >
@@ -1105,15 +1155,21 @@ const styles = StyleSheet.create({
         width: '100%',
         alignSelf: 'center',
         paddingHorizontal: 28,
-        paddingVertical: 16,
+        paddingVertical: 14,
+        gap: 12,
+    },
+    headerInnerMobile: {
+        paddingHorizontal: 16,
+    },
+    headerTopRow: {
+        width: '100%',
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
         flexWrap: 'wrap',
-        gap: 16,
+        gap: 14,
     },
-    headerInnerMobile: {
-        paddingHorizontal: 16,
+    headerTopRowMobile: {
         flexDirection: 'column',
         alignItems: 'flex-start',
     },
@@ -1150,11 +1206,20 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         flexWrap: 'wrap',
-        gap: 14,
+        flexShrink: 1,
+        maxWidth: '100%',
+        gap: 12,
     },
     userSectionMobile: {
         width: '100%',
         justifyContent: 'space-between',
+    },
+    accountActionsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        marginLeft: 'auto' as any,
+        gap: 8,
     },
     userProfileInfo: {
         flexDirection: 'row',
@@ -1206,49 +1271,75 @@ const styles = StyleSheet.create({
         color: colors.textMuted,
     },
     headerActions: {
+        width: '100%',
+        maxWidth: '100%',
         flexDirection: 'row',
         flexWrap: 'wrap',
         alignItems: 'center',
-        gap: 8,
+        justifyContent: 'space-between',
+        paddingTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: '#EFE6D7',
+        gap: 6,
+    },
+    headerNavGroup: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        flexShrink: 1,
+        gap: 6,
+    },
+    publicNavBtn: {
+        backgroundColor: '#FFFDF9',
+        borderWidth: 1,
+        borderColor: '#C8A870',
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+    },
+    publicNavBtnText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#6E5125',
     },
     journalHeaderBtn: {
         backgroundColor: colors.atelierBlack,
         borderWidth: 1,
         borderColor: colors.champagneGold,
         borderRadius: 999,
-        paddingHorizontal: 14,
-        paddingVertical: 8,
+        paddingHorizontal: 11,
+        paddingVertical: 7,
     },
     journalHeaderBtnText: {
-        fontSize: 12,
+        fontSize: 11.5,
         fontWeight: '700',
         color: colors.champagneGold,
-        letterSpacing: 0.4,
+        letterSpacing: 0.3,
     },
     analyticsHeaderBtn: {
         backgroundColor: '#FBF3E4',
         borderWidth: 1,
         borderColor: colors.champagneGold,
         borderRadius: 999,
-        paddingHorizontal: 14,
-        paddingVertical: 8,
+        paddingHorizontal: 11,
+        paddingVertical: 7,
     },
     analyticsHeaderBtnText: {
-        fontSize: 12,
+        fontSize: 11.5,
         fontWeight: '700',
         color: colors.atelierBlack,
-        letterSpacing: 0.3,
+        letterSpacing: 0.2,
     },
     settingsButton: {
         backgroundColor: colors.ivoryWarm,
         borderWidth: 1,
         borderColor: colors.sand,
         borderRadius: 999,
-        paddingHorizontal: 13,
-        paddingVertical: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
     },
     settingsButtonText: {
-        fontSize: 12,
+        fontSize: 11.5,
         fontWeight: '600',
         color: colors.atelierBlack,
     },
@@ -1257,11 +1348,11 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: colors.border,
         borderRadius: 999,
-        paddingHorizontal: 13,
-        paddingVertical: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
     },
     signOutButtonText: {
-        fontSize: 12,
+        fontSize: 11.5,
         fontWeight: '600',
         color: colors.textSecondary,
     },

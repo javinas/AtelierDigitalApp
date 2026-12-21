@@ -6,9 +6,11 @@
 import React from 'react';
 import {
     ActivityIndicator,
+    StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import { GARMENT_PACKAGES } from '../../engine/pattern/catalog/garmentPackages';
@@ -73,6 +75,9 @@ export const PatternStudioFittingTab: React.FC<PatternStudioFittingTabProps> = (
     isRegenerating,
     handleOpenRegenerateConfirm,
 }) => {
+    const { width } = useWindowDimensions();
+    const isCompactMobile = width < 720;
+
     return (
         <View style={styles.tabContentArea}>
             {/* Cuaderno de Fitting de Atelier (Flujo C) */}
@@ -231,7 +236,9 @@ export const PatternStudioFittingTab: React.FC<PatternStudioFittingTabProps> = (
                                     </View>
                                     <View style={styles.fittingBaseItem}>
                                         <Text style={styles.fittingBaseLabel}>Prenda:</Text>
-                                        <Text style={styles.fittingBaseValue}>{GARMENT_PACKAGES[currentExecution.garment_type].name}</Text>
+                                        <Text style={styles.fittingBaseValue}>
+                                            {GARMENT_PACKAGES[currentExecution.garment_type]?.name || currentExecution.garment_type}
+                                        </Text>
                                     </View>
                                     <View style={styles.fittingBaseItem}>
                                         <Text style={styles.fittingBaseLabel}>Plantilla:</Text>
@@ -291,8 +298,46 @@ export const PatternStudioFittingTab: React.FC<PatternStudioFittingTabProps> = (
                                 {stagedAdjustments.length === 0 ? (
                                     <View style={styles.emptyAdjustmentsBox}>
                                         <Text style={styles.emptyAdjustmentsText}>
-                                            No hay ajustes pendientes de aplicar. Presione "+ Agregar ajuste" para registrar correcciones observadas durante la prueba de vestuario.
+                                            No hay ajustes pendientes de aplicar. Presione &ldquo;+ Agregar ajuste&rdquo; para registrar correcciones observadas durante la prueba de vestuario.
                                         </Text>
+                                    </View>
+                                ) : isCompactMobile ? (
+                                    <View style={fittingLocal.mobileAdjList}>
+                                        {stagedAdjustments.map((adj) => (
+                                            <View key={adj.id} style={fittingLocal.mobileAdjCard}>
+                                                <View style={fittingLocal.mobileAdjTop}>
+                                                    <Text style={fittingLocal.mobileAdjPiece}>
+                                                        {adj.pieceName || adj.targetPiece || 'General'}
+                                                    </Text>
+                                                    <View style={fittingLocal.mobileAdjDeltaBadge}>
+                                                        <Text style={fittingLocal.mobileAdjDeltaText}>
+                                                            {adj.direction === 'increase' ? `+${adj.value}` : `-${adj.value}`} {adj.unit}
+                                                        </Text>
+                                                    </View>
+                                                </View>
+                                                <Text style={fittingLocal.mobileAdjMeta}>
+                                                    {FIT_ADJUSTMENT_TYPES[adj.adjustmentType as FitAdjustmentCode]?.label || adj.adjustmentType}
+                                                    {' · '}
+                                                    {adj.location || adj.zone || 'Sin zona'}
+                                                </Text>
+                                                {(adj.motive || adj.observation) ? (
+                                                    <Text style={fittingLocal.mobileAdjMotive}>
+                                                        {adj.motive || adj.observation}
+                                                    </Text>
+                                                ) : null}
+                                                <View style={fittingLocal.mobileAdjBottom}>
+                                                    <Text style={fittingLocal.mobileAdjOwner}>
+                                                        Por: {adj.recordedBy || 'Katherine Carroll'}
+                                                    </Text>
+                                                    <TouchableOpacity
+                                                        style={fittingLocal.mobileAdjDeleteBtn}
+                                                        onPress={() => handleRemoveStagedAdjustment(adj.id)}
+                                                    >
+                                                        <Text style={styles.deleteStagedText}>✕ Eliminar</Text>
+                                                    </TouchableOpacity>
+                                                </View>
+                                            </View>
+                                        ))}
                                     </View>
                                 ) : (
                                     <View style={styles.stagedTableContainer}>
@@ -382,4 +427,66 @@ export const PatternStudioFittingTab: React.FC<PatternStudioFittingTabProps> = (
         </View>
     );
 };
+
+const fittingLocal = StyleSheet.create({
+    mobileAdjList: {
+        gap: 10,
+    },
+    mobileAdjCard: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E5DAC8',
+        borderRadius: 10,
+        padding: 12,
+        gap: 6,
+    },
+    mobileAdjTop: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 8,
+    },
+    mobileAdjPiece: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#171411',
+        flex: 1,
+    },
+    mobileAdjDeltaBadge: {
+        backgroundColor: '#171411',
+        paddingHorizontal: 9,
+        paddingVertical: 3,
+        borderRadius: 6,
+    },
+    mobileAdjDeltaText: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#E5C68D',
+    },
+    mobileAdjMeta: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#5A4D3E',
+    },
+    mobileAdjMotive: {
+        fontSize: 11,
+        color: '#6E6254',
+    },
+    mobileAdjBottom: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingTop: 6,
+        borderTopWidth: 1,
+        borderTopColor: '#EAE0D0',
+    },
+    mobileAdjOwner: {
+        fontSize: 10,
+        color: '#8D7E6B',
+    },
+    mobileAdjDeleteBtn: {
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+    },
+});
 

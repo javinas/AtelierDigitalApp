@@ -34,15 +34,11 @@ import { typography } from '../../theme/typography';
 import { FormButton } from '../FormButton';
 import { FormInput } from '../FormInput';
 import {
-    EDITORIAL_CATEGORIES,
     EDITORIAL_CATEGORY_LABELS,
-    EDITORIAL_EVENT_STATUSES,
     EDITORIAL_EVENT_STATUS_LABELS,
-    EDITORIAL_GALLERY_MAX_ITEMS,
     EditorialEvent,
     EditorialGalleryImage,
     EditorialPost,
-    EditorialPostLanguage,
     EditorialPublicationStatus,
     EditorialSource,
     EditorialSourceType,
@@ -64,12 +60,20 @@ import {
     validateEditorialMediaFile,
 } from '../../services/editorialMediaService';
 import {
+    fillMissingEventEnglishFields,
+    fillMissingPostEnglishFields,
+    generateEventDraftWithAi,
+    generatePostDraftWithAi,
+    suggestSourceConfigWithAi,
+} from '../../services/editorialAiCopilotService';
+import { JournalAiCopilotBar } from './JournalAiCopilotBar';
+import { JournalEventEditorModal } from './JournalEventEditorModal';
+import { JournalPostEditorModal } from './JournalPostEditorModal';
+import {
     removeGalleryImage,
-    reorderGalleryImages,
     resolveEditorialImageSource,
     slugifyEditorialText,
 } from '../../utils/editorialHelpers';
-import { LOCAL_EDITORIAL_ASSET_META } from '../../data/editorialDefaults';
 
 const BRAND_LOGO = require('../../../assets/logo_transparent.png');
 
@@ -184,6 +188,11 @@ export function EditorialJournalManager({
     const [sourceType, setSourceType] = useState<EditorialSourceType>('rss');
     const [sourceKeyword, setSourceKeyword] = useState('Katherine Carroll');
     const [syncingSources, setSyncingSources] = useState(false);
+
+    // Copiloto IA & Traducción ES → EN
+    const [aiBusy, setAiBusy] = useState(false);
+    const [aiTranslating, setAiTranslating] = useState(false);
+    const [aiNotice, setAiNotice] = useState<string | null>(null);
 
     // Selector web oculto para carga inmediata
     const webFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -328,13 +337,24 @@ export function EditorialJournalManager({
         if (!editingEvent) return;
         setSaving(true);
         setBanner(null);
-        const res = await saveEditorialEvent(editingEvent);
+        // Autotraducción ES → EN de cualquier campo inglés vacío antes de validar y guardar
+        const tr = await fillMissingEventEnglishFields(editingEvent);
+        const prepared = tr.draft;
+        setEditingEvent(prepared);
+        const res = await saveEditorialEvent(prepared);
         setSaving(false);
         if (!res.success) {
             setBanner({ text: res.error || 'No se pudo guardar el evento.', isError: true });
             return;
         }
-        setBanner({ text: 'Evento editorial guardado exitosamente.', isError: false });
+        setBanner({
+            text:
+                tr.translatedCount > 0
+                    ? `Evento guardado y ${tr.translatedCount} campo(s) traducidos automáticamente al inglés${tr.usedAI ? ' con IA' : ''}.`
+                    : 'Evento editorial guardado exitosamente.',
+            isError: false,
+        });
+        setAiNotice(null);
         setEditingEvent(null);
         await loadAll();
     };
@@ -376,19 +396,28 @@ export function EditorialJournalManager({
         if (!editingPost) return;
         setSaving(true);
         setBanner(null);
-        const res = await saveEditorialPost(editingPost);
+        // Autotraducción ES → EN de cualquier campo inglés vacío antes de validar y guardar
+        const tr = await fillMissingPostEnglishFields(editingPost);
+        const prepared = tr.draft;
+        setEditingPost(prepared);
+        const res = await saveEditorialPost(prepared);
         setSaving(false);
         if (!res.success) {
             setBanner({ text: res.error || 'No se pudo guardar la publicación.', isError: true });
             return;
         }
+        const trNote =
+            tr.translatedCount > 0
+                ? ` (${tr.translatedCount} campo(s) traducidos automáticamente al inglés${tr.usedAI ? ' con IA' : ''})`
+                : '';
         setBanner({
             text:
                 res.data?.publication_status === 'published'
-                    ? 'Publicación guardada y publicada en The Journal.'
-                    : 'Borrador editorial guardado (no visible al público hasta publicar).',
+                    ? `Publicación guardada y publicada en The Journal${trNote}.`
+                    : `Borrador editorial guardado (no visible al público hasta publicar)${trNote}.`,
             isError: false,
         });
+        setAiNotice(null);
         setEditingPost(null);
         await loadAll();
     };
@@ -516,6 +545,7 @@ export function EditorialJournalManager({
     };
 
     return (
+        <View style={styles.root}>
         <ScrollView style={styles.root} contentContainerStyle={styles.content}>
             {Platform.OS === 'web' ? (
                 // Input nativo oculto para selección directa de archivos en web
@@ -687,481 +717,6 @@ export function EditorialJournalManager({
                 /* ========================================================== */
                 /* PESTAÑA A: GESTIÓN DE EVENTOS                              */
                 /* ========================================================== */
-                editingEvent ? (
-                    <View style={styles.editorCard}>
-                        <View style={styles.editorDarkHeader}>
-                            <View style={{ flex: 1, gap: 2 }}>
-                                <Text style={styles.editorDarkEyebrow}>
-                                    ✦ EDITOR EDITORIAL · EVENTO DE PASARELA
-                                </Text>
-                                <Text style={styles.editorDarkTitle}>
-                                    {editingEvent.id ? 'Editar Evento Editorial' : 'Nuevo Evento Editorial'}
-                                </Text>
-                            </View>
-                            <TouchableOpacity
-                                style={styles.editorCancelPill}
-                                onPress={() => setEditingEvent(null)}
-                                activeOpacity={0.82}
-                            >
-                                <Text style={styles.editorCancelPillText}>← Volver al listado</Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        <FormInput
-                            label="Título en español *"
-                            value={editingEvent.title_es}
-                            onChangeText={(text) =>
-                                setEditingEvent((prev) =>
-                                    prev
-                                        ? {
-                                              ...prev,
-                                              title_es: text,
-                                              slug: prev.id ? prev.slug : slugifyEditorialText(text),
-                                          }
-                                        : prev,
-                                )
-                            }
-                            placeholder="Ej: BARRANQUILLA LLEGA A NUEVA YORK"
-                        />
-                        <FormInput
-                            label="Título en inglés *"
-                            value={editingEvent.title_en}
-                            onChangeText={(text) =>
-                                setEditingEvent((prev) => (prev ? { ...prev, title_en: text } : prev))
-                            }
-                            placeholder="Ej: BARRANQUILLA ARRIVES IN NEW YORK"
-                        />
-                        <FormInput
-                            label="Slug URL pública *"
-                            value={editingEvent.slug}
-                            onChangeText={(text) =>
-                                setEditingEvent((prev) =>
-                                    prev ? { ...prev, slug: slugifyEditorialText(text) } : prev,
-                                )
-                            }
-                            placeholder="runway-7-nyfw-febrero-2027"
-                        />
-                        <FormInput
-                            label="Subtítulo / Colección (ES)"
-                            value={editingEvent.subtitle_es}
-                            onChangeText={(text) =>
-                                setEditingEvent((prev) =>
-                                    prev ? { ...prev, subtitle_es: text, collection_name: text } : prev,
-                                )
-                            }
-                            placeholder="Barranquilla: Alma del Caribe"
-                        />
-                        <FormInput
-                            label="Subtítulo (EN)"
-                            value={editingEvent.subtitle_en}
-                            onChangeText={(text) =>
-                                setEditingEvent((prev) => (prev ? { ...prev, subtitle_en: text } : prev))
-                            }
-                            placeholder="Barranquilla: Soul of the Caribbean"
-                        />
-                        <FormInput
-                            label="Organizador / Plataforma"
-                            value={editingEvent.organizer_name}
-                            onChangeText={(text) =>
-                                setEditingEvent((prev) => (prev ? { ...prev, organizer_name: text } : prev))
-                            }
-                            placeholder="Runway 7"
-                        />
-                        <FormInput
-                            label="Fecha del evento (AAAA-MM-DD)"
-                            value={editingEvent.event_date || ''}
-                            onChangeText={(text) =>
-                                setEditingEvent((prev) => (prev ? { ...prev, event_date: text } : prev))
-                            }
-                            placeholder="2027-02-10"
-                        />
-                        <FormInput
-                            label="Hora anunciada"
-                            value={editingEvent.event_time_label}
-                            onChangeText={(text) =>
-                                setEditingEvent((prev) => (prev ? { ...prev, event_time_label: text } : prev))
-                            }
-                            placeholder="7:00 PM · Hora de Nueva York (EST)"
-                        />
-                        <FormInput
-                            label="Dirección / Sede"
-                            value={editingEvent.location_address}
-                            onChangeText={(text) =>
-                                setEditingEvent((prev) => (prev ? { ...prev, location_address: text } : prev))
-                            }
-                            placeholder="235 W 46th St, New York, NY 10036, USA"
-                        />
-                        <FormInput
-                            label="Enlace externo verificado (opcional, https://)"
-                            value={editingEvent.external_url || ''}
-                            onChangeText={(text) =>
-                                setEditingEvent((prev) =>
-                                    prev ? { ...prev, external_url: text.trim() || null } : prev,
-                                )
-                            }
-                            placeholder="https://runway7fashion.com/katherine-carroll/"
-                        />
-
-                        {/* Línea de tiempo manual del evento */}
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>
-                                ESTADO MANUAL EN LÍNEA DE TIEMPO (NO CAMBIA SOLO POR FECHA)
-                            </Text>
-                            <View style={styles.chipsWrap}>
-                                {EDITORIAL_EVENT_STATUSES.map((st) => {
-                                    const active = editingEvent.event_status === st;
-                                    return (
-                                        <TouchableOpacity
-                                            key={st}
-                                            style={[styles.chip, active && styles.chipActive]}
-                                            onPress={() =>
-                                                setEditingEvent((prev) =>
-                                                    prev ? { ...prev, event_status: st } : prev,
-                                                )
-                                            }
-                                        >
-                                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                                                {EDITORIAL_EVENT_STATUS_LABELS[st].labelEs}
-                                            </Text>
-                                        </TouchableOpacity>
-                                    );
-                                })}
-                            </View>
-                        </View>
-
-                        {/* Categoría */}
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>CATEGORÍA</Text>
-                            <View style={styles.chipsWrap}>
-                                {EDITORIAL_CATEGORIES.map((cat) => {
-                                    const active = editingEvent.category === cat;
-                                    return (
-                                        <TouchableOpacity
-                                            key={cat}
-                                            style={[styles.chip, active && styles.chipActive]}
-                                            onPress={() =>
-                                                setEditingEvent((prev) =>
-                                                    prev ? { ...prev, category: cat } : prev,
-                                                )
-                                            }
-                                        >
-                                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                                                {EDITORIAL_CATEGORY_LABELS[cat].labelEs}
-                                            </Text>
-                                        </TouchableOpacity>
-                                    );
-                                })}
-                            </View>
-                        </View>
-
-                        {/* Resumen y contenido ES/EN */}
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>RESUMEN EDITORIAL (ESPAÑOL)</Text>
-                            <TextInput
-                                style={styles.textarea}
-                                multiline
-                                value={editingEvent.summary_es}
-                                onChangeText={(text) =>
-                                    setEditingEvent((prev) => (prev ? { ...prev, summary_es: text } : prev))
-                                }
-                            />
-                        </View>
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>EDITORIAL SUMMARY (ENGLISH)</Text>
-                            <TextInput
-                                style={styles.textarea}
-                                multiline
-                                value={editingEvent.summary_en}
-                                onChangeText={(text) =>
-                                    setEditingEvent((prev) => (prev ? { ...prev, summary_en: text } : prev))
-                                }
-                            />
-                        </View>
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>CONTENIDO COMPLETO (ESPAÑOL)</Text>
-                            <TextInput
-                                style={[styles.textarea, { minHeight: 120 }]}
-                                multiline
-                                value={editingEvent.content_es}
-                                onChangeText={(text) =>
-                                    setEditingEvent((prev) => (prev ? { ...prev, content_es: text } : prev))
-                                }
-                            />
-                        </View>
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>FULL CONTENT (ENGLISH)</Text>
-                            <TextInput
-                                style={[styles.textarea, { minHeight: 120 }]}
-                                multiline
-                                value={editingEvent.content_en}
-                                onChangeText={(text) =>
-                                    setEditingEvent((prev) => (prev ? { ...prev, content_en: text } : prev))
-                                }
-                            />
-                        </View>
-
-                        {/* Imagen Hero */}
-                        <View style={styles.mediaBox}>
-                            <Text style={styles.fieldLabel}>IMAGEN PRINCIPAL (HERO · JPG/PNG/WEBP MÁX. 10 MB)</Text>
-                            {resolveEditorialImageSource(editingEvent.hero_image_path) ? (
-                                <View style={styles.previewFrame}>
-                                    <Image
-                                        source={resolveEditorialImageSource(editingEvent.hero_image_path)!}
-                                        style={styles.previewImg}
-                                        resizeMode="contain"
-                                    />
-                                </View>
-                            ) : null}
-                            <View style={styles.mediaBtnRow}>
-                                <TouchableOpacity
-                                    style={styles.darkBtn}
-                                    onPress={() =>
-                                        triggerImageUpload('event-hero', 'events', (path) =>
-                                            setEditingEvent((prev) =>
-                                                prev ? { ...prev, hero_image_path: path } : prev,
-                                            ),
-                                        )
-                                    }
-                                    disabled={uploadingTarget === 'event-hero'}
-                                >
-                                    <Text style={styles.darkBtnText}>
-                                        {uploadingTarget === 'event-hero'
-                                            ? 'Subiendo...'
-                                            : '↑ Subir imagen principal'}
-                                    </Text>
-                                </TouchableOpacity>
-                            </View>
-                            <FormInput
-                                label="Texto alternativo (accesibilidad ES)"
-                                value={editingEvent.hero_image_alt_es}
-                                onChangeText={(text) =>
-                                    setEditingEvent((prev) =>
-                                        prev ? { ...prev, hero_image_alt_es: text } : prev,
-                                    )
-                                }
-                            />
-                        </View>
-
-                        {/* Galería del evento */}
-                        <View style={styles.mediaBox}>
-                            <View style={styles.editorHeaderRow}>
-                                <Text style={styles.fieldLabel}>
-                                    GALERÍA DEL EVENTO ({editingEvent.gallery.length} / {EDITORIAL_GALLERY_MAX_ITEMS})
-                                </Text>
-                                <TouchableOpacity
-                                    style={styles.darkBtn}
-                                    onPress={() =>
-                                        triggerImageUpload('event-gallery', 'events', (path) =>
-                                            setEditingEvent((prev) => {
-                                                if (!prev) return prev;
-                                                const nextItem: EditorialGalleryImage = {
-                                                    id: `img-${Date.now()}`,
-                                                    image_path: path,
-                                                    alt_es: prev.title_es || 'Fotografía del evento',
-                                                    alt_en: prev.title_en || 'Event photograph',
-                                                    caption_es: '',
-                                                    caption_en: '',
-                                                    sort_order: prev.gallery.length + 1,
-                                                };
-                                                return { ...prev, gallery: [...prev.gallery, nextItem] };
-                                            }),
-                                        )
-                                    }
-                                    disabled={
-                                        uploadingTarget === 'event-gallery' ||
-                                        editingEvent.gallery.length >= EDITORIAL_GALLERY_MAX_ITEMS
-                                    }
-                                >
-                                    <Text style={styles.darkBtnText}>
-                                        {uploadingTarget === 'event-gallery'
-                                            ? 'Subiendo...'
-                                            : '+ Agregar foto a galería'}
-                                    </Text>
-                                </TouchableOpacity>
-                            </View>
-
-                            {editingEvent.gallery.map((gItem, idx) => {
-                                const thumb = resolveEditorialImageSource(gItem.image_path);
-                                return (
-                                    <View key={gItem.id} style={styles.galleryRow}>
-                                        {thumb ? (
-                                            <View style={styles.galleryThumbFrame}>
-                                                <Image
-                                                    source={thumb}
-                                                    style={styles.previewImg}
-                                                    resizeMode="contain"
-                                                />
-                                            </View>
-                                        ) : null}
-                                        <View style={styles.galleryRowBody}>
-                                            <TextInput
-                                                style={styles.inlineInput}
-                                                value={gItem.caption_es}
-                                                placeholder="Pie de foto (ES)..."
-                                                onChangeText={(txt) =>
-                                                    setEditingEvent((prev) =>
-                                                        prev
-                                                            ? {
-                                                                  ...prev,
-                                                                  gallery: prev.gallery.map((x) =>
-                                                                      x.id === gItem.id
-                                                                          ? { ...x, caption_es: txt }
-                                                                          : x,
-                                                                  ),
-                                                              }
-                                                            : prev,
-                                                    )
-                                                }
-                                            />
-                                            <TextInput
-                                                style={styles.inlineInput}
-                                                value={gItem.alt_es}
-                                                placeholder="Texto alternativo (accesibilidad)..."
-                                                onChangeText={(txt) =>
-                                                    setEditingEvent((prev) =>
-                                                        prev
-                                                            ? {
-                                                                  ...prev,
-                                                                  gallery: prev.gallery.map((x) =>
-                                                                      x.id === gItem.id
-                                                                          ? { ...x, alt_es: txt }
-                                                                          : x,
-                                                                  ),
-                                                              }
-                                                            : prev,
-                                                    )
-                                                }
-                                            />
-                                            <View style={styles.miniActionRow}>
-                                                <TouchableOpacity
-                                                    style={styles.miniBtn}
-                                                    disabled={idx === 0}
-                                                    onPress={() =>
-                                                        setEditingEvent((prev) =>
-                                                            prev
-                                                                ? {
-                                                                      ...prev,
-                                                                      gallery: reorderGalleryImages(
-                                                                          prev.gallery,
-                                                                          gItem.id,
-                                                                          'up',
-                                                                      ),
-                                                                  }
-                                                                : prev,
-                                                        )
-                                                    }
-                                                >
-                                                    <Text style={styles.miniBtnText}>↑</Text>
-                                                </TouchableOpacity>
-                                                <TouchableOpacity
-                                                    style={styles.miniBtn}
-                                                    disabled={idx === editingEvent.gallery.length - 1}
-                                                    onPress={() =>
-                                                        setEditingEvent((prev) =>
-                                                            prev
-                                                                ? {
-                                                                      ...prev,
-                                                                      gallery: reorderGalleryImages(
-                                                                          prev.gallery,
-                                                                          gItem.id,
-                                                                          'down',
-                                                                      ),
-                                                                  }
-                                                                : prev,
-                                                        )
-                                                    }
-                                                >
-                                                    <Text style={styles.miniBtnText}>↓</Text>
-                                                </TouchableOpacity>
-                                                <TouchableOpacity
-                                                    style={[styles.miniBtn, styles.miniDangerBtn]}
-                                                    onPress={() =>
-                                                        handleRemoveGalleryItem(
-                                                            editingEvent.gallery,
-                                                            gItem,
-                                                            (next) =>
-                                                                setEditingEvent((prev) =>
-                                                                    prev ? { ...prev, gallery: next } : prev,
-                                                                ),
-                                                        )
-                                                    }
-                                                >
-                                                    <Text style={styles.miniDangerText}>Eliminar</Text>
-                                                </TouchableOpacity>
-                                            </View>
-                                        </View>
-                                    </View>
-                                );
-                            })}
-                        </View>
-
-                        {/* Interruptores publicación / destacado */}
-                        <View style={styles.toggleRow}>
-                            <TouchableOpacity
-                                style={[styles.chip, editingEvent.is_published && styles.chipActive]}
-                                onPress={() =>
-                                    setEditingEvent((prev) =>
-                                        prev ? { ...prev, is_published: !prev.is_published } : prev,
-                                    )
-                                }
-                            >
-                                <Text
-                                    style={[
-                                        styles.chipText,
-                                        editingEvent.is_published && styles.chipTextActive,
-                                    ]}
-                                >
-                                    {editingEvent.is_published ? '● Publicado en web' : '○ Oculto (borrador)'}
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={[styles.chip, editingEvent.is_featured && styles.chipActive]}
-                                onPress={() =>
-                                    setEditingEvent((prev) =>
-                                        prev ? { ...prev, is_featured: !prev.is_featured } : prev,
-                                    )
-                                }
-                            >
-                                <Text
-                                    style={[
-                                        styles.chipText,
-                                        editingEvent.is_featured && styles.chipTextActive,
-                                    ]}
-                                >
-                                    {editingEvent.is_featured ? '★ Evento Destacado' : '☆ Marcar como destacado'}
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={[styles.chip, editingEvent.vip_portal_only && styles.chipActive]}
-                                onPress={() =>
-                                    setEditingEvent((prev) =>
-                                        prev
-                                            ? { ...prev, vip_portal_only: !prev.vip_portal_only }
-                                            : prev,
-                                    )
-                                }
-                            >
-                                <Text
-                                    style={[
-                                        styles.chipText,
-                                        editingEvent.vip_portal_only && styles.chipTextActive,
-                                    ]}
-                                >
-                                    {editingEvent.vip_portal_only
-                                        ? '✦ Exclusivo Clientas Salón M09 (VIP)'
-                                        : '🌐 Web Pública y Salón M09'}
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        <FormButton
-                            title={saving ? 'Guardando evento...' : 'Guardar Evento'}
-                            onPress={handleSaveEvent}
-                            loading={saving}
-                            disabled={saving}
-                        />
-                    </View>
-                ) : (
                     <View style={styles.listSection}>
                         <View style={styles.listHeaderRow}>
                             <Text style={styles.sectionTitle}>Eventos de Pasarela y Agenda Editorial</Text>
@@ -1251,340 +806,10 @@ export function EditorialJournalManager({
                             );
                         })}
                     </View>
-                )
             ) : activeTab === 'posts' ? (
                 /* ========================================================== */
                 /* PESTAÑA B: NOTICIAS Y PUBLICACIONES                        */
                 /* ========================================================== */
-                editingPost ? (
-                    <View style={styles.editorCard}>
-                        <View style={styles.editorDarkHeader}>
-                            <View style={{ flex: 1, gap: 2 }}>
-                                <Text style={styles.editorDarkEyebrow}>
-                                    ✦ EDITOR EDITORIAL · NOTICIA / PRENSA (ES & EN)
-                                </Text>
-                                <Text style={styles.editorDarkTitle}>
-                                    {editingPost.id ? 'Editar Publicación' : 'Nueva Publicación Editorial'}
-                                </Text>
-                            </View>
-                            <TouchableOpacity
-                                style={styles.editorCancelPill}
-                                onPress={() => setEditingPost(null)}
-                                activeOpacity={0.82}
-                            >
-                                <Text style={styles.editorCancelPillText}>← Volver al listado</Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        <FormInput
-                            label="Título en español *"
-                            value={editingPost.title_es}
-                            onChangeText={(text) =>
-                                setEditingPost((prev) =>
-                                    prev
-                                        ? {
-                                              ...prev,
-                                              title_es: text,
-                                              slug: prev.id ? prev.slug : slugifyEditorialText(text),
-                                          }
-                                        : prev,
-                                )
-                            }
-                        />
-                        <FormInput
-                            label="Título en inglés *"
-                            value={editingPost.title_en}
-                            onChangeText={(text) =>
-                                setEditingPost((prev) => (prev ? { ...prev, title_en: text } : prev))
-                            }
-                        />
-                        <FormInput
-                            label="Slug URL pública *"
-                            value={editingPost.slug}
-                            onChangeText={(text) =>
-                                setEditingPost((prev) =>
-                                    prev ? { ...prev, slug: slugifyEditorialText(text) } : prev,
-                                )
-                            }
-                        />
-                        <FormInput
-                            label="Fecha de publicación (AAAA-MM-DD)"
-                            value={editingPost.published_date}
-                            onChangeText={(text) =>
-                                setEditingPost((prev) => (prev ? { ...prev, published_date: text } : prev))
-                            }
-                        />
-
-                        {/* Categoría */}
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>CATEGORÍA EDITORIAL</Text>
-                            <View style={styles.chipsWrap}>
-                                {EDITORIAL_CATEGORIES.map((cat) => {
-                                    const active = editingPost.category === cat;
-                                    return (
-                                        <TouchableOpacity
-                                            key={cat}
-                                            style={[styles.chip, active && styles.chipActive]}
-                                            onPress={() =>
-                                                setEditingPost((prev) =>
-                                                    prev ? { ...prev, category: cat } : prev,
-                                                )
-                                            }
-                                        >
-                                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                                                {EDITORIAL_CATEGORY_LABELS[cat].labelEs}
-                                            </Text>
-                                        </TouchableOpacity>
-                                    );
-                                })}
-                            </View>
-                        </View>
-
-                        {/* Idioma y Estado de publicación */}
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>ESTADO DE PUBLICACIÓN</Text>
-                            <View style={styles.chipsWrap}>
-                                {(['draft', 'published', 'archived'] as EditorialPublicationStatus[]).map(
-                                    (st) => {
-                                        const active = editingPost.publication_status === st;
-                                        const label =
-                                            st === 'draft'
-                                                ? 'Borrador (privado)'
-                                                : st === 'published'
-                                                  ? 'Publicado en web'
-                                                  : 'Archivado';
-                                        return (
-                                            <TouchableOpacity
-                                                key={st}
-                                                style={[styles.chip, active && styles.chipActive]}
-                                                onPress={() =>
-                                                    setEditingPost((prev) =>
-                                                        prev ? { ...prev, publication_status: st } : prev,
-                                                    )
-                                                }
-                                            >
-                                                <Text
-                                                    style={[
-                                                        styles.chipText,
-                                                        active && styles.chipTextActive,
-                                                    ]}
-                                                >
-                                                    {label}
-                                                </Text>
-                                            </TouchableOpacity>
-                                        );
-                                    },
-                                )}
-                            </View>
-                        </View>
-
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>IDIOMA</Text>
-                            <View style={styles.chipsWrap}>
-                                {(['both', 'es', 'en'] as EditorialPostLanguage[]).map((lg) => {
-                                    const active = editingPost.primary_language === lg;
-                                    const lbl =
-                                        lg === 'both'
-                                            ? 'Bilingüe (ES / EN)'
-                                            : lg === 'es'
-                                              ? 'Español'
-                                              : 'English';
-                                    return (
-                                        <TouchableOpacity
-                                            key={lg}
-                                            style={[styles.chip, active && styles.chipActive]}
-                                            onPress={() =>
-                                                setEditingPost((prev) =>
-                                                    prev ? { ...prev, primary_language: lg } : prev,
-                                                )
-                                            }
-                                        >
-                                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                                                {lbl}
-                                            </Text>
-                                        </TouchableOpacity>
-                                    );
-                                })}
-                            </View>
-                        </View>
-
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>RESUMEN (ESPAÑOL)</Text>
-                            <TextInput
-                                style={styles.textarea}
-                                multiline
-                                value={editingPost.summary_es}
-                                onChangeText={(text) =>
-                                    setEditingPost((prev) => (prev ? { ...prev, summary_es: text } : prev))
-                                }
-                            />
-                        </View>
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>SUMMARY (ENGLISH)</Text>
-                            <TextInput
-                                style={styles.textarea}
-                                multiline
-                                value={editingPost.summary_en}
-                                onChangeText={(text) =>
-                                    setEditingPost((prev) => (prev ? { ...prev, summary_en: text } : prev))
-                                }
-                            />
-                        </View>
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>CONTENIDO COMPLETO (ESPAÑOL)</Text>
-                            <TextInput
-                                style={[styles.textarea, { minHeight: 130 }]}
-                                multiline
-                                value={editingPost.content_es}
-                                onChangeText={(text) =>
-                                    setEditingPost((prev) => (prev ? { ...prev, content_es: text } : prev))
-                                }
-                            />
-                        </View>
-                        <View style={styles.fieldBlock}>
-                            <Text style={styles.fieldLabel}>FULL CONTENT (ENGLISH)</Text>
-                            <TextInput
-                                style={[styles.textarea, { minHeight: 130 }]}
-                                multiline
-                                value={editingPost.content_en}
-                                onChangeText={(text) =>
-                                    setEditingPost((prev) => (prev ? { ...prev, content_en: text } : prev))
-                                }
-                            />
-                        </View>
-
-                        <FormInput
-                            label="Enlace a fuente externa (opcional, https://)"
-                            value={editingPost.external_source_url || ''}
-                            onChangeText={(text) =>
-                                setEditingPost((prev) =>
-                                    prev ? { ...prev, external_source_url: text.trim() || null } : prev,
-                                )
-                            }
-                            placeholder="https://runway7fashion.com/katherine-carroll/"
-                        />
-                        <FormInput
-                            label="Nombre del medio / fuente"
-                            value={editingPost.external_source_name}
-                            onChangeText={(text) =>
-                                setEditingPost((prev) =>
-                                    prev ? { ...prev, external_source_name: text } : prev,
-                                )
-                            }
-                            placeholder="Runway 7 Fashion"
-                        />
-
-                        {/* Portada de la noticia */}
-                        <View style={styles.mediaBox}>
-                            <Text style={styles.fieldLabel}>IMAGEN DE PORTADA (JPG/PNG/WEBP MÁX. 10 MB)</Text>
-                            {resolveEditorialImageSource(editingPost.cover_image_path) ? (
-                                <View style={styles.previewFrame}>
-                                    <Image
-                                        source={resolveEditorialImageSource(editingPost.cover_image_path)!}
-                                        style={styles.previewImg}
-                                        resizeMode="contain"
-                                    />
-                                </View>
-                            ) : null}
-                            <View style={styles.mediaBtnRow}>
-                                <TouchableOpacity
-                                    style={styles.darkBtn}
-                                    onPress={() =>
-                                        triggerImageUpload('post-cover', 'posts', (path) =>
-                                            setEditingPost((prev) =>
-                                                prev ? { ...prev, cover_image_path: path } : prev,
-                                            ),
-                                        )
-                                    }
-                                    disabled={uploadingTarget === 'post-cover'}
-                                >
-                                    <Text style={styles.darkBtnText}>
-                                        {uploadingTarget === 'post-cover'
-                                            ? 'Subiendo...'
-                                            : '↑ Subir imagen de portada'}
-                                    </Text>
-                                </TouchableOpacity>
-                            </View>
-                            <Text style={styles.helperNote}>
-                                O selecciona una pieza original de Runway 7 ya incluida:
-                            </Text>
-                            <View style={styles.chipsWrap}>
-                                {Object.entries(LOCAL_EDITORIAL_ASSET_META).map(([key, meta]) => (
-                                    <TouchableOpacity
-                                        key={key}
-                                        style={[
-                                            styles.chip,
-                                            editingPost.cover_image_path === key && styles.chipActive,
-                                        ]}
-                                        onPress={() =>
-                                            setEditingPost((prev) =>
-                                                prev ? { ...prev, cover_image_path: key } : prev,
-                                            )
-                                        }
-                                    >
-                                        <Text
-                                            style={[
-                                                styles.chipText,
-                                                editingPost.cover_image_path === key &&
-                                                    styles.chipTextActive,
-                                            ]}
-                                        >
-                                            {meta.label}
-                                        </Text>
-                                    </TouchableOpacity>
-                                ))}
-                            </View>
-                        </View>
-
-                        <View style={styles.toggleRow}>
-                            <TouchableOpacity
-                                style={[styles.chip, editingPost.is_featured && styles.chipActive]}
-                                onPress={() =>
-                                    setEditingPost((prev) =>
-                                        prev ? { ...prev, is_featured: !prev.is_featured } : prev,
-                                    )
-                                }
-                            >
-                                <Text
-                                    style={[
-                                        styles.chipText,
-                                        editingPost.is_featured && styles.chipTextActive,
-                                    ]}
-                                >
-                                    {editingPost.is_featured ? '★ Publicación Destacada' : '☆ Marcar como destacada'}
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={[styles.chip, editingPost.vip_portal_only && styles.chipActive]}
-                                onPress={() =>
-                                    setEditingPost((prev) =>
-                                        prev
-                                            ? { ...prev, vip_portal_only: !prev.vip_portal_only }
-                                            : prev,
-                                    )
-                                }
-                            >
-                                <Text
-                                    style={[
-                                        styles.chipText,
-                                        editingPost.vip_portal_only && styles.chipTextActive,
-                                    ]}
-                                >
-                                    {editingPost.vip_portal_only
-                                        ? '✦ Exclusivo Clientas Salón M09 (VIP)'
-                                        : '🌐 Web Pública y Salón M09'}
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        <FormButton
-                            title={saving ? 'Guardando publicación...' : 'Guardar Publicación'}
-                            onPress={handleSavePost}
-                            loading={saving}
-                            disabled={saving}
-                        />
-                    </View>
-                ) : (
                     <View style={styles.listSection}>
                         {/* Importación rápida de borrador desde URL */}
                         <View style={styles.importCard}>
@@ -1729,7 +954,6 @@ export function EditorialJournalManager({
                             );
                         })}
                     </View>
-                )
             ) : (
                 /* ========================================================== */
                 /* PESTAÑA C: FUENTES OFICIALES (RSS / ATOM / WP-JSON)        */
@@ -1804,6 +1028,35 @@ export function EditorialJournalManager({
                     {/* Agregar nueva fuente */}
                     <View style={styles.editorCard}>
                         <Text style={styles.editorTitle}>Agregar nueva fuente oficial</Text>
+                        <JournalAiCopilotBar
+                            mode="source"
+                            loading={aiBusy}
+                            statusMessage={aiNotice}
+                            onGenerate={async (promptText) => {
+                                setAiBusy(true);
+                                setAiNotice(null);
+                                const res = await suggestSourceConfigWithAi(
+                                    promptText,
+                                    sourceUrl.trim(),
+                                );
+                                setAiBusy(false);
+                                if (!res.ok || !res.suggestion) {
+                                    setAiNotice(res.error || 'No se pudo sugerir la configuración.');
+                                    return;
+                                }
+                                setSourceName(res.suggestion.name);
+                                setSourceType(res.suggestion.source_type);
+                                setSourceKeyword(res.suggestion.keyword_filter);
+                                if (!sourceUrl.trim() && res.suggestion.official_site_url) {
+                                    setSourceUrl(res.suggestion.official_site_url);
+                                }
+                                setAiNotice(
+                                    res.usedAI
+                                        ? `✦ Fuente sugerida con IA: ${res.suggestion.description}`
+                                        : 'Sugerencia base aplicada. Verifica la URL del feed antes de guardar.',
+                                );
+                            }}
+                        />
                         <FormInput
                             label="Nombre del medio o feed *"
                             value={sourceName}
@@ -1850,6 +1103,133 @@ export function EditorialJournalManager({
                 </View>
             )}
         </ScrollView>
+
+        <JournalEventEditorModal
+            event={editingEvent}
+            saving={saving}
+            uploadingTarget={uploadingTarget}
+            aiBusy={aiBusy}
+            aiTranslating={aiTranslating}
+            aiNotice={aiNotice}
+            onClose={() => {
+                setAiNotice(null);
+                setEditingEvent(null);
+            }}
+            onChange={(updater) =>
+                setEditingEvent((prev) => (prev ? updater(prev) : prev))
+            }
+            onSave={handleSaveEvent}
+            onGenerateAi={async (promptText) => {
+                if (!editingEvent) return;
+                setAiBusy(true);
+                setAiNotice(null);
+                const res = await generateEventDraftWithAi(promptText, editingEvent);
+                setAiBusy(false);
+                if (!res.ok || !res.draft) {
+                    setAiNotice(res.error || 'No se pudo generar la propuesta.');
+                    return;
+                }
+                setEditingEvent((prev) =>
+                    prev
+                        ? {
+                              ...prev,
+                              ...res.draft,
+                              slug: prev.id ? prev.slug : res.draft!.slug,
+                          }
+                        : prev,
+                );
+                setAiNotice(
+                    res.usedAI
+                        ? '✦ Campos ES y EN completados con Gemini. Revisa fechas/dirección antes de guardar.'
+                        : 'Propuesta base completada (respaldo local). Revisa antes de guardar.',
+                );
+            }}
+            onTranslateEmpty={async () => {
+                if (!editingEvent) return;
+                setAiTranslating(true);
+                setAiNotice(null);
+                const tr = await fillMissingEventEnglishFields(editingEvent);
+                setAiTranslating(false);
+                if (tr.translatedCount === 0) {
+                    setAiNotice('Todos los campos en inglés ya tienen contenido.');
+                    return;
+                }
+                setEditingEvent(tr.draft);
+                setAiNotice(
+                    `🌐 ${tr.translatedCount} campo(s) vacíos traducidos al inglés${tr.usedAI ? ' con IA' : ''}.`,
+                );
+            }}
+            onPickUpload={(folder, targetKey, cb) =>
+                void triggerImageUpload(targetKey, folder, cb)
+            }
+            onRemoveGalleryItem={handleRemoveGalleryItem}
+        />
+
+        <JournalPostEditorModal
+            post={editingPost}
+            saving={saving}
+            uploadingTarget={uploadingTarget}
+            aiBusy={aiBusy}
+            aiTranslating={aiTranslating}
+            aiNotice={aiNotice}
+            onClose={() => {
+                setAiNotice(null);
+                setEditingPost(null);
+            }}
+            onChange={(updater) =>
+                setEditingPost((prev) => (prev ? updater(prev) : prev))
+            }
+            onSave={handleSavePost}
+            onGenerateAi={async (promptText) => {
+                if (!editingPost) return;
+                setAiBusy(true);
+                setAiNotice(null);
+                const res = await generatePostDraftWithAi(promptText, {
+                    sourceName: editingPost.external_source_name || undefined,
+                    sourceUrl: editingPost.external_source_url || undefined,
+                    current: editingPost,
+                });
+                setAiBusy(false);
+                if (!res.ok || !res.draft) {
+                    setAiNotice(res.error || 'No se pudo generar la nota.');
+                    return;
+                }
+                setEditingPost((prev) =>
+                    prev
+                        ? {
+                              ...prev,
+                              ...res.draft,
+                              slug: prev.id ? prev.slug : res.draft!.slug,
+                          }
+                        : prev,
+                );
+                setAiNotice(
+                    res.usedAI
+                        ? '✦ Nota bilingüe ES/EN y SEO generados con Gemini (permanece en borrador).'
+                        : 'Borrador base completado (respaldo local). Revisa antes de guardar.',
+                );
+            }}
+            onTranslateEmpty={async () => {
+                if (!editingPost) return;
+                setAiTranslating(true);
+                setAiNotice(null);
+                const tr = await fillMissingPostEnglishFields(editingPost);
+                setAiTranslating(false);
+                if (tr.translatedCount === 0) {
+                    setAiNotice('Todos los campos en inglés ya tienen contenido.');
+                    return;
+                }
+                setEditingPost(tr.draft);
+                setAiNotice(
+                    `🌐 ${tr.translatedCount} campo(s) vacíos traducidos al inglés${tr.usedAI ? ' con IA' : ''}.`,
+                );
+            }}
+            onPickUpload={(folder, targetKey, cb) =>
+                void triggerImageUpload(targetKey, folder, cb)
+            }
+            onRemoveGalleryItem={handleRemoveGalleryItem}
+        />
+        </View>
     );
 }
 
@@ -1859,7 +1239,7 @@ const styles = StyleSheet.create({
         backgroundColor: colors.ivoryWarm,
     },
     content: {
-        maxWidth: 1120,
+        maxWidth: 1400,
         width: '100%',
         alignSelf: 'center',
         padding: 20,

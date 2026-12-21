@@ -706,6 +706,59 @@ export async function fetchAllPatternExecutions(): Promise<{
     }
 }
 
+export async function fetchPatternExecutionById(
+    executionId: string
+): Promise<PatternExecution | null> {
+    if (!executionId) return null;
+    try {
+        const { data, error } = await supabase
+            .from('pattern_executions')
+            .select(`
+                *,
+                client:clients (
+                    id,
+                    full_name,
+                    email,
+                    phone,
+                    city
+                ),
+                creation:creations (
+                    id,
+                    name,
+                    creation_type,
+                    status
+                ),
+                session:measurement_sessions (
+                    id,
+                    version_number,
+                    session_date,
+                    status
+                ),
+                template:pattern_templates (
+                    id,
+                    name,
+                    version
+                )
+            `)
+            .eq('id', executionId)
+            .maybeSingle();
+
+        if (!error && data) {
+            return data as PatternExecution;
+        }
+
+        const fallback = await supabase
+            .from('pattern_executions')
+            .select('*')
+            .eq('id', executionId)
+            .maybeSingle();
+
+        return (fallback.data as PatternExecution) || null;
+    } catch {
+        return null;
+    }
+}
+
 export async function savePatternExecution(params: {
     clientId?: string | null;
     sessionId?: string | null;

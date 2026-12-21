@@ -542,7 +542,7 @@ export default function AdminHomeScreen() {
 
                     <View style={styles.topActionsCluster}>
                         <TouchableOpacity
-                            onPress={() => router.push('/' as any)}
+                            onPress={() => router.push('/inicio' as any)}
                             style={styles.topActionPill}
                             activeOpacity={0.82}
                         >

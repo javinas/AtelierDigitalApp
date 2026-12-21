@@ -15,6 +15,7 @@
 
 import { Creation } from '../types/creation';
 import { GarmentType, PatternExecution, PatternStatus } from '../types/pattern/pattern';
+import { GARMENT_PACKAGES } from '../engine/pattern/catalog/garmentPackages';
 
 export interface ConceptualPatternGroup {
     /** Identificador único del grupo (ID de creación o clave de patronaje directo) */
@@ -345,7 +346,30 @@ const CANONICAL_GARMENT_TITLES: Record<string, string> = {
     blouse: 'Blusa de Seda Estructurada',
     shirt: 'Camisa Clásica de Atelier',
     sleeve: 'Manga Sastre Dos Piezas',
+    shirt_dress: 'Vestido Camisero de Alta Costura',
+    tailored_vest: 'Chaleco Sastre de Alta Costura',
+    short: 'Short Sastre de Alta Costura',
+    cargo_pants: 'Pantalón Cargo / Safari',
+    trench_coat: 'Gabardina / Trench Coat de Alta Costura',
+    atelier_robe: 'Bata de Taller de Alta Costura',
+    evening_gown: 'Vestido de Gala de Alta Ocasión',
+    bridal_gown: 'Vestido de Novia de Alta Costura',
+    draped_asymmetric_dress: 'Vestido Drapeado / Asimétrico',
+    bomber_jacket: 'Cazadora / Bomber Jacket',
+    denim_couture_jacket: 'Chaqueta Vaquera / Denim Couture',
 };
+
+export function resolveCanonicalGarmentTitle(garmentType: string): string {
+    if (!garmentType) return 'Patrón de Alta Costura';
+    if (CANONICAL_GARMENT_TITLES[garmentType]) {
+        return CANONICAL_GARMENT_TITLES[garmentType];
+    }
+    const pkg = (GARMENT_PACKAGES as Record<string, { name?: string }>)[garmentType];
+    if (pkg?.name) {
+        return pkg.name;
+    }
+    return `${garmentType.replace(/_/g, ' ')} de Alta Costura`;
+}
 
 /**
  * Agrupa la totalidad de ejecuciones técnicas del Banco Global en Patrones CAD Lógicos.
@@ -482,7 +506,7 @@ export function groupGlobalPatternsByLineage(
             };
         });
 
-        const patternTitle = CANONICAL_GARMENT_TITLES[garmentType] || `${garmentType.toUpperCase()} DE ALTA COSTURA`;
+        const patternTitle = resolveCanonicalGarmentTitle(garmentType);
         const piecesCount = activeExec.geometry_result?.pieces?.length || 0;
 
         logicalPatterns.push({
