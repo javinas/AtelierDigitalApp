@@ -469,6 +469,16 @@ export const PatternStudioCadTab: React.FC<PatternStudioCadTabProps> = ({
                                                 • {code} — {MEASUREMENT_MAP[code]?.name || 'Medida requerida'}
                                             </Text>
                                         ))}
+                                        {activeWorkflow === 'free_pattern' && (
+                                            <TouchableOpacity
+                                                style={styles.missingMeasureRectifyBtn}
+                                                onPress={() => setIsCustomMeasurementsOpen(true)}
+                                            >
+                                                <Text style={styles.missingMeasureRectifyBtnText}>
+                                                    ✎ Completar medidas faltantes en Cotas Libres →
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
                                         {activeWorkflow !== 'free_pattern' && selectedSession && (
                                             <TouchableOpacity
                                                 style={styles.missingMeasureRectifyBtn}
@@ -479,6 +489,19 @@ export const PatternStudioCadTab: React.FC<PatternStudioCadTabProps> = ({
                                             >
                                                 <Text style={styles.missingMeasureRectifyBtnText}>
                                                     ✏️ [RECTIFICAR SESIÓN]
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+                                        {activeWorkflow !== 'free_pattern' && !selectedSession && selectedClient && (
+                                            <TouchableOpacity
+                                                style={styles.missingMeasureRectifyBtn}
+                                                onPress={() => {
+                                                    setModalPreviousSession(null);
+                                                    setIsMeasurementModalOpen(true);
+                                                }}
+                                            >
+                                                <Text style={styles.missingMeasureRectifyBtnText}>
+                                                    + Tomar Primera Sesión de Medidas →
                                                 </Text>
                                             </TouchableOpacity>
                                         )}

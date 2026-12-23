@@ -16,6 +16,7 @@ import {
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import { MASTER_MEASUREMENT_CATALOG, MEASUREMENT_MAP } from '../../engine/pattern/catalog/masterCatalog';
@@ -50,7 +51,7 @@ import {
     MeasurementValueItem,
     SessionStatus,
 } from '../../types/pattern/measurement';
-import { MeasuredPerson } from '../../types/personGroup';
+import { DEMOGRAPHIC_LABELS, MeasuredPerson } from '../../types/personGroup';
 import {
     MeasurementTemplate,
     MeasurementUsageMode,
@@ -60,6 +61,60 @@ import {
     MEASUREMENT_TEMPLATES,
 } from '../../engine/pattern/catalog/measurementTemplates';
 import { MeasurementTemplateSelectorModal } from './MeasurementTemplateSelectorModal';
+import { AtelierNumericKeypad } from './AtelierNumericKeypad';
+import { AtelierMannequinDisplay } from './AtelierMannequinDisplay';
+import { MEASURE_CATEGORIES_DEFINITION } from '../../engine/pattern/catalog/measurementCategories';
+
+const FEMALE_BUST_ONLY_CODES = new Set([
+    'contorno_alto_busto',
+    'contorno_bajo_busto',
+    'altura_busto',
+    'separacion_busto',
+]);
+
+function getBiometricRangeMm(
+    m: MeasurementCatalogItem,
+    demo?: string
+): { minMm: number; maxMm: number } {
+    const isChild = demo === 'boy' || demo === 'girl' || demo === 'baby';
+    if (!isChild) {
+        return { minMm: m.min_value_mm, maxMm: m.max_value_mm };
+    }
+    const childOverrides: Record<string, { minMm: number; maxMm: number }> = {
+        estatura: { minMm: 550, maxMm: 1750 },
+        contorno_cuello: { minMm: 200, maxMm: 400 },
+        contorno_busto: { minMm: 440, maxMm: 1000 },
+        contorno_pecho: { minMm: 440, maxMm: 1000 },
+        contorno_cintura: { minMm: 420, maxMm: 920 },
+        contorno_cadera: { minMm: 460, maxMm: 1050 },
+        contorno_cadera_alta: { minMm: 450, maxMm: 1000 },
+        ancho_hombros: { minMm: 200, maxMm: 460 },
+        ancho_pecho: { minMm: 180, maxMm: 420 },
+        ancho_espalda: { minMm: 180, maxMm: 440 },
+        largo_hombro: { minMm: 60, maxMm: 160 },
+        largo_talle_delantero: { minMm: 220, maxMm: 480 },
+        largo_talle_espalda: { minMm: 210, maxMm: 460 },
+        profundidad_sisa: { minMm: 110, maxMm: 240 },
+        largo_brazo: { minMm: 240, maxMm: 640 },
+        contorno_biceps: { minMm: 140, maxMm: 340 },
+        contorno_muneca: { minMm: 100, maxMm: 190 },
+        profundidad_tiro: { minMm: 140, maxMm: 300 },
+        largo_exterior_pierna: { minMm: 420, maxMm: 1080 },
+        largo_entrepierna: { minMm: 260, maxMm: 820 },
+    };
+    if (childOverrides[m.code]) return childOverrides[m.code];
+    return {
+        minMm: Math.max(10, Math.round(m.min_value_mm * 0.6)),
+        maxMm: m.max_value_mm,
+    };
+}
+
+function getDisplayMeasureName(m: MeasurementCatalogItem, demo?: string): string {
+    if ((demo === 'boy' || demo === 'man' || demo === 'baby') && m.code === 'contorno_busto') {
+        return 'Contorno de Pecho / Tórax';
+    }
+    return m.name;
+}
 
 const STANDARD_CATEGORY_IMAGES: Record<StandardCategoryKey, any> = {
     woman: require('../../../assets/mannequin_woman_real.jpg'),
@@ -212,14 +267,158 @@ export function MeasurementSessionModal({
         return hasCustomized ? 'standard_with_adjustments' : 'standard_only';
     }, [standardRefMeta, values, unit]);
 
+    const { width: windowWidth } = useWindowDimensions();
+    const isDesktopGuided = windowWidth >= 1024;
+    const isMobileGuided = windowWidth < 768;
+    const [captureMode, setCaptureMode] = useState<'guided' | 'grid'>(() =>
+        windowWidth < 900 ? 'guided' : 'grid'
+    );
+    const [guidedIndex, setGuidedIndex] = useState<number>(0);
+    const [showMobileMannequin, setShowMobileMannequin] = useState<boolean>(false);
+    const [confirmClearAll, setConfirmClearAll] = useState<boolean>(false);
+
+    const handleClearSingleMeasure = (code: string) => {
+        setValues((prev) => {
+            const next = { ...prev };
+            delete next[code];
+            delete next[`${code}_left`];
+            delete next[`${code}_right`];
+            return next;
+        });
+        setErrorMessage(null);
+    };
+
+    const handleClearAllMeasures = () => {
+        setValues({});
+        setStandardRefMeta(null);
+        setShowAsymmetryMap({});
+        setConfirmClearAll(false);
+        setErrorMessage(null);
+    };
+
+    // Sincronizar plantilla y categoría demográfica cuando cambia la persona o se abre el modal
+    const lastPersonSyncRef = useRef<string>('');
+    useEffect(() => {
+        if (!visible) return;
+        const personKey = `${person?.id || 'titular'}:${person?.demographic_category || 'woman'}`;
+        if (lastPersonSyncRef.current === personKey) return;
+        lastPersonSyncRef.current = personKey;
+        let cancelled = false;
+        const demo = person?.demographic_category;
+        Promise.resolve().then(() => {
+            if (cancelled) return;
+            if (demo === 'girl' || demo === 'boy' || demo === 'baby') {
+                setSelectedTemplate(getMeasurementTemplateById('infantil') || MEASUREMENT_TEMPLATES[0]);
+                setSelectedCategory(demo);
+            } else if (demo === 'man') {
+                setSelectedTemplate(getMeasurementTemplateById('sastreria_masculina') || MEASUREMENT_TEMPLATES[0]);
+                setSelectedCategory('man');
+            } else {
+                setSelectedTemplate(getMeasurementTemplateById('alta_costura_completa') || MEASUREMENT_TEMPLATES[0]);
+                setSelectedCategory('woman');
+            }
+            setGuidedIndex(0);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [visible, person?.id, person?.demographic_category]);
+
+    // Todas las medidas aplicables de la plantilla/catálogo (respetando adaptación demográfica)
+    const allApplicableMeasurements = useMemo(() => {
+        const demo = person?.demographic_category;
+        const hideFemaleBust = demo === 'boy' || demo === 'man' || demo === 'baby';
+        return MASTER_MEASUREMENT_CATALOG.filter((m) => {
+            if (filterOnlyTemplate && selectedTemplate && !selectedTemplate.measurement_codes.includes(m.code)) {
+                return false;
+            }
+            if (filterOnlyTemplate && hideFemaleBust && FEMALE_BUST_ONLY_CODES.has(m.code)) {
+                return false;
+            }
+            return true;
+        });
+    }, [filterOnlyTemplate, selectedTemplate, person?.demographic_category]);
+
     // Filtrar catálogo por pestaña activa y plantilla seleccionada
     const currentMeasurements = useMemo(() => {
-        let list = MASTER_MEASUREMENT_CATALOG.filter((m) => m.category === activeTab);
-        if (filterOnlyTemplate && selectedTemplate) {
-            list = list.filter((m) => selectedTemplate.measurement_codes.includes(m.code));
+        return allApplicableMeasurements.filter((m) => m.category === activeTab);
+    }, [allApplicableMeasurements, activeTab]);
+
+    // Validación biométrica en tiempo real para prevenir errores de digitación (ej. 12 cm estatura o 123 cm cuello)
+    const outOfRangeMap = useMemo(() => {
+        const map: Record<string, { min: number; max: number; entered: number; name: string }> = {};
+        const demo = person?.demographic_category;
+        for (const m of MASTER_MEASUREMENT_CATALOG) {
+            const rawStr = values[m.code];
+            if (!rawStr || !rawStr.trim()) continue;
+            const num = parseFloat(rawStr.replace(',', '.'));
+            if (isNaN(num) || num <= 0) continue;
+            const { minMm, maxMm } = getBiometricRangeMm(m, demo);
+            const minConv = unit === 'cm' ? mmToCm(minMm) : unit === 'in' ? mmToInch(minMm) : minMm;
+            const maxConv = unit === 'cm' ? mmToCm(maxMm) : unit === 'in' ? mmToInch(maxMm) : maxMm;
+            if (num < minConv || num > maxConv) {
+                map[m.code] = {
+                    min: roundTo(minConv, 1),
+                    max: roundTo(maxConv, 1),
+                    entered: num,
+                    name: getDisplayMeasureName(m, demo),
+                };
+            }
         }
-        return list;
-    }, [activeTab, filterOnlyTemplate, selectedTemplate]);
+        return map;
+    }, [values, unit, person?.demographic_category]);
+
+    const outOfRangeList = useMemo(() => Object.entries(outOfRangeMap), [outOfRangeMap]);
+    const liveMeasurementsMm = useMemo(() => {
+        const res: Record<string, number> = {};
+        for (const [k, rawStr] of Object.entries(values)) {
+            const num = parseFloat((rawStr || '').replace(',', '.'));
+            if (isNaN(num) || num <= 0) continue;
+            const mm = unit === 'cm' ? cmToMm(num) : unit === 'in' ? inchToMm(num) : num;
+            res[k] = Math.round(mm);
+            if (k.endsWith('_left') || k.endsWith('_right')) {
+                const base = k.replace(/_(left|right)$/, '');
+                if (!res[base]) res[base] = Math.round(mm);
+            }
+        }
+        return res;
+    }, [values, unit]);
+
+    const { guidedZones, orderedGuidedMeasures } = useMemo(() => {
+        const applicableByCode = new Map(allApplicableMeasurements.map((m) => [m.code, m]));
+        const ordered: MeasurementCatalogItem[] = [];
+        const zones: {
+            zone: (typeof MEASURE_CATEGORIES_DEFINITION)[number];
+            entries: { item: MeasurementCatalogItem; idx: number }[];
+        }[] = [];
+
+        for (const z of MEASURE_CATEGORIES_DEFINITION) {
+            if (z.groupSection === 'Parámetros de taller') continue;
+            const entries: { item: MeasurementCatalogItem; idx: number }[] = [];
+            for (const code of z.codes) {
+                const item = applicableByCode.get(code);
+                if (item) {
+                    entries.push({ item, idx: ordered.length });
+                    ordered.push(item);
+                }
+            }
+            if (entries.length > 0) {
+                zones.push({ zone: z, entries });
+            }
+        }
+        return { guidedZones: zones, orderedGuidedMeasures: ordered };
+    }, [allApplicableMeasurements]);
+
+    const totalCapturedCount = useMemo(
+        () =>
+            allApplicableMeasurements.filter((m) => {
+                const v = parseFloat((values[m.code] || '').replace(',', '.'));
+                const vL = parseFloat((values[`${m.code}_left`] || '').replace(',', '.'));
+                const vR = parseFloat((values[`${m.code}_right`] || '').replace(',', '.'));
+                return (!isNaN(v) && v > 0) || (!isNaN(vL) && vL > 0) || (!isNaN(vR) && vR > 0);
+            }).length,
+        [allApplicableMeasurements, values]
+    );
 
     const handleUnitChange = (newUnit: MeasurementUnit) => {
         if (newUnit === unit) return;
@@ -346,6 +545,17 @@ export function MeasurementSessionModal({
             return;
         }
 
+        if (targetStatus === 'completed' && outOfRangeList.length > 0) {
+            const firstItems = outOfRangeList
+                .slice(0, 3)
+                .map(([, info]) => `${info.name} (${info.entered} ${unit}, esperado ${info.min}–${info.max} ${unit})`)
+                .join(' · ');
+            setErrorMessage(
+                `⚠ Hay ${outOfRangeList.length} medida(s) fuera de rango biométrico: ${firstItems}. Corrige antes de finalizar o usa "Guardar Borrador".`
+            );
+            return;
+        }
+
         setSaving(true);
         setErrorMessage(null);
 
@@ -399,7 +609,7 @@ export function MeasurementSessionModal({
     return (
         <Modal visible={visible} animationType="slide" transparent>
             <View style={styles.modalOverlay}>
-                <View style={styles.modalContainer}>
+                <View style={[styles.modalContainer, captureMode === 'guided' && { maxWidth: 1220 }]}>
                     {/* Header */}
                     <View style={styles.modalHeader}>
                         <View>
@@ -413,7 +623,9 @@ export function MeasurementSessionModal({
                                 {person ? (
                                     <>
                                         Persona: <Text style={styles.clientName}>{person.full_name}</Text>
-                                        <Text style={{ color: colors.champagneGold, fontWeight: '700' }}> ({person.demographic_category.toUpperCase()})</Text>
+                                        <Text style={{ color: '#C8A870', fontWeight: '700' }}>
+                                            {' '}({(DEMOGRAPHIC_LABELS[person.demographic_category] || person.demographic_category).toUpperCase()})
+                                        </Text>
                                         <Text> · Responsable: {client?.full_name || 'Sin seleccionar'}</Text>
                                     </>
                                 ) : (
@@ -449,6 +661,27 @@ export function MeasurementSessionModal({
                         </View>
 
                         <View style={styles.toolbarRightActions}>
+                            {/* Selector Modo Dual: Captura Guiada (Móvil/Tableta) vs Planilla */}
+                            <View style={styles.modeSwitchWrap}>
+                                <TouchableOpacity
+                                    style={[styles.modeSwitchBtn, captureMode === 'guided' && styles.modeSwitchBtnActive]}
+                                    onPress={() => setCaptureMode('guided')}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={[styles.modeSwitchText, captureMode === 'guided' && styles.modeSwitchTextActive]}>
+                                        📱 Guiada ({totalCapturedCount}/{allApplicableMeasurements.length})
+                                    </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={[styles.modeSwitchBtn, captureMode === 'grid' && styles.modeSwitchBtnActive]}
+                                    onPress={() => setCaptureMode('grid')}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={[styles.modeSwitchText, captureMode === 'grid' && styles.modeSwitchTextActive]}>
+                                        📋 Planilla
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
                             {standardRefMeta && (
                                 <View style={styles.activeStandardBadge}>
                                     <Text style={styles.activeStandardBadgeText}>
@@ -463,6 +696,35 @@ export function MeasurementSessionModal({
                             >
                                 <Text style={styles.sampleDataText}>📐 Guía de Medidas y Tallas</Text>
                             </TouchableOpacity>
+                            {totalCapturedCount > 0 && (
+                                confirmClearAll ? (
+                                    <View style={styles.clearAllConfirmRow}>
+                                        <Text style={styles.clearAllConfirmText}>¿Limpiar ({totalCapturedCount})?</Text>
+                                        <TouchableOpacity
+                                            style={styles.clearAllConfirmYesBtn}
+                                            onPress={handleClearAllMeasures}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={styles.clearAllConfirmYesText}>Sí, borrar</Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={styles.clearAllConfirmNoBtn}
+                                            onPress={() => setConfirmClearAll(false)}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={styles.clearAllConfirmNoText}>No</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                ) : (
+                                    <TouchableOpacity
+                                        style={styles.clearAllBtn}
+                                        onPress={() => setConfirmClearAll(true)}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text style={styles.clearAllBtnText}>🗑 Limpiar todo</Text>
+                                    </TouchableOpacity>
+                                )
+                            )}
                         </View>
                     </View>
 
@@ -522,27 +784,36 @@ export function MeasurementSessionModal({
                         </View>
                     </View>
 
-                    {/* Pestañas de categorías anatómicas */}
-                    <View style={styles.tabsContainer}>
-                        {[
-                            { key: 'torso_body', label: 'Torso y Busto' },
-                            { key: 'arms_sleeves', label: 'Brazos y Mangas' },
-                            { key: 'legs_pants', label: 'Piernas y Pantalón' },
-                            { key: 'garment_design', label: 'Diseño y Ajustes' },
-                        ].map((t) => (
-                            <TouchableOpacity
-                                key={t.key}
-                                style={[styles.tabBtn, activeTab === t.key && styles.tabBtnActive]}
-                                onPress={() => setActiveTab(t.key as MeasurementCategory)}
-                            >
-                                <Text style={[styles.tabText, activeTab === t.key && styles.tabTextActive]}>
-                                    {t.label}
-                                </Text>
-                            </TouchableOpacity>
-                        ))}
-                    </View>
+                    {/* Pestañas de categorías anatómicas (solo en modo Planilla) */}
+                    {captureMode === 'grid' && (
+                        <View style={styles.tabsContainer}>
+                            {[
+                                { key: 'torso_body', label: 'Torso y Pecho' },
+                                { key: 'arms_sleeves', label: 'Brazos y Mangas' },
+                                { key: 'legs_pants', label: 'Piernas y Pantalón' },
+                                { key: 'garment_design', label: 'Diseño y Ajustes' },
+                            ].map((t) => {
+                                const catMeasures = allApplicableMeasurements.filter((m) => m.category === t.key);
+                                const filledCount = catMeasures.filter((m) => {
+                                    const v = parseFloat((values[m.code] || '').replace(',', '.'));
+                                    return !isNaN(v) && v > 0;
+                                }).length;
+                                return (
+                                    <TouchableOpacity
+                                        key={t.key}
+                                        style={[styles.tabBtn, activeTab === t.key && styles.tabBtnActive]}
+                                        onPress={() => setActiveTab(t.key as MeasurementCategory)}
+                                    >
+                                        <Text style={[styles.tabText, activeTab === t.key && styles.tabTextActive]}>
+                                            {t.label} ({filledCount}/{catMeasures.length})
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                    )}
 
-                    {/* Formulario de campos */}
+                    {/* Formulario de campos o Estación Guiada Táctil */}
                     <ScrollView style={styles.fieldsScroll} contentContainerStyle={styles.fieldsContainer}>
                         {errorMessage && (
                             <View style={styles.errorBox}>
@@ -550,6 +821,294 @@ export function MeasurementSessionModal({
                             </View>
                         )}
 
+                        {outOfRangeList.length > 0 && (
+                            <View style={styles.biometricAlertBanner}>
+                                <Text style={styles.biometricAlertTitle}>
+                                    ⚠ {outOfRangeList.length} medida(s) fuera de rango biométrico
+                                </Text>
+                                <Text style={styles.biometricAlertSub}>
+                                    {outOfRangeList
+                                        .slice(0, 3)
+                                        .map(([, info]) => `${info.name}: ${info.entered} ${unit} (sugerido ${info.min}–${info.max} ${unit})`)
+                                        .join('  ·  ')}
+                                </Text>
+                            </View>
+                        )}
+
+                        {captureMode === 'guided' ? (() => {
+                            const safeIdx = Math.min(guidedIndex, Math.max(0, orderedGuidedMeasures.length - 1));
+                            const activeM = orderedGuidedMeasures[safeIdx];
+                            if (!activeM) {
+                                return (
+                                    <View style={styles.emptyCategoryInTemplate}>
+                                        <Text style={styles.emptyCategoryInTemplateTitle}>
+                                            No hay cotas en la plantilla seleccionada.
+                                        </Text>
+                                    </View>
+                                );
+                            }
+                            const { minMm, maxMm } = getBiometricRangeMm(activeM, person?.demographic_category);
+                            const displayName = getDisplayMeasureName(activeM, person?.demographic_category);
+                            const rawVal = parseFloat((values[activeM.code] || '').replace(',', '.'));
+                            const valInCm = !isNaN(rawVal) && rawVal > 0
+                                ? (unit === 'cm' ? rawVal : unit === 'in' ? roundTo(rawVal * 2.54, 1) : roundTo(rawVal / 10, 1))
+                                : null;
+                            const activeOutOfRange = outOfRangeMap[activeM.code];
+                            const completionPct =
+                                orderedGuidedMeasures.length > 0
+                                    ? Math.round((totalCapturedCount / orderedGuidedMeasures.length) * 100)
+                                    : 0;
+
+                            const activeZoneGroup =
+                                guidedZones.find((g) => g.entries.some((e) => e.item.code === activeM.code)) ||
+                                guidedZones[0];
+                            const zoneEntries = activeZoneGroup ? activeZoneGroup.entries : [];
+                            const jumpToCode = (code: string) => {
+                                const targetIdx = orderedGuidedMeasures.findIndex((m) => m.code === code);
+                                if (targetIdx >= 0) setGuidedIndex(targetIdx);
+                            };
+
+                            return (
+                                <View style={styles.guidedWrapper}>
+                                    {/* Barra superior: Progreso + Zonas anatómicas de Captura Rápida */}
+                                    <View style={styles.guidedTopControlsBar}>
+                                        <View style={styles.guidedProgressMetaRow}>
+                                            <View style={styles.guidedProgressTrack}>
+                                                <View
+                                                    style={[
+                                                        styles.guidedProgressFill,
+                                                        { width: `${completionPct}%` },
+                                                    ]}
+                                                />
+                                            </View>
+                                            <Text style={styles.guidedProgressText}>
+                                                {totalCapturedCount} de {orderedGuidedMeasures.length} medidas capturadas ({completionPct}%)
+                                            </Text>
+                                        </View>
+
+                                        <View style={styles.guidedCatTabsRow}>
+                                            {guidedZones.map(({ zone, entries }) => {
+                                                const isZoneActive = activeZoneGroup?.zone.id === zone.id;
+                                                const filledInZone = entries.filter(({ item }) => {
+                                                    const n = parseFloat((values[item.code] || '').replace(',', '.'));
+                                                    return !isNaN(n) && n > 0;
+                                                }).length;
+                                                return (
+                                                    <TouchableOpacity
+                                                        key={zone.id}
+                                                        style={[
+                                                            styles.guidedCatPill,
+                                                            isZoneActive && styles.guidedCatPillActive,
+                                                        ]}
+                                                        onPress={() => setGuidedIndex(entries[0].idx)}
+                                                        activeOpacity={0.8}
+                                                    >
+                                                        <Text
+                                                            style={[
+                                                                styles.guidedCatPillText,
+                                                                isZoneActive && styles.guidedCatPillTextActive,
+                                                            ]}
+                                                        >
+                                                            {zone.icon} {zone.title} ({filledInZone}/{entries.length})
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                );
+                                            })}
+
+                                            {!isDesktopGuided && (
+                                                <TouchableOpacity
+                                                    style={[
+                                                        styles.guidedCatPill,
+                                                        showMobileMannequin && styles.guidedCatPillActive,
+                                                    ]}
+                                                    onPress={() => setShowMobileMannequin((v) => !v)}
+                                                    activeOpacity={0.8}
+                                                >
+                                                    <Text
+                                                        style={[
+                                                            styles.guidedCatPillText,
+                                                            showMobileMannequin && styles.guidedCatPillTextActive,
+                                                        ]}
+                                                    >
+                                                        {showMobileMannequin ? '▲ Ocultar Maniquí' : '👁️ Ver Maniquí'}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )}
+                                        </View>
+                                    </View>
+
+                                    {/* ESTACIÓN DE 3 COLUMNAS SINCRONIZADAS (Maniquí Interactivo | Lista Vertical de Zona | Teclado Numérico) */}
+                                    <View
+                                        style={[
+                                            styles.guidedThreeColRow,
+                                            isMobileGuided && { flexDirection: 'column' },
+                                        ]}
+                                    >
+                                        {/* COLUMNA 1: MANIQUÍ ANATÓMICO INTERACTIVO EN VIVO */}
+                                        {(isDesktopGuided || showMobileMannequin) && (
+                                            <View
+                                                style={[
+                                                    styles.guidedMannequinCol,
+                                                    !isDesktopGuided && { width: '100%', maxWidth: 380, alignSelf: 'center' },
+                                                ]}
+                                            >
+                                                <AtelierMannequinDisplay
+                                                    measurementsMm={liveMeasurementsMm}
+                                                    session={previousSession || null}
+                                                    clientName={person ? person.full_name : (client?.full_name || 'Clienta')}
+                                                    referenceProfileLabel={
+                                                        person
+                                                            ? DEMOGRAPHIC_LABELS[person.demographic_category] || person.demographic_category
+                                                            : 'Titular'
+                                                    }
+                                                    isMeasurementOnly={true}
+                                                    compact={true}
+                                                    selectedMeasureCode={activeM.code}
+                                                    onSelectMeasureCode={jumpToCode}
+                                                />
+                                            </View>
+                                        )}
+
+                                        {/* COLUMNA 2: LISTA VERTICAL DE MEDIDAS DE LA ZONA ACTIVA (CON REFERENCIAS ANATÓMICAS) */}
+                                        <View style={styles.guidedMeasuresListCol}>
+                                            <View style={styles.guidedZoneHeaderRow}>
+                                                <Text style={styles.guidedZoneHeaderTitle}>
+                                                    {activeZoneGroup
+                                                        ? `${activeZoneGroup.zone.icon} ${activeZoneGroup.zone.title} (${zoneEntries.length})`
+                                                        : `COTAS (${orderedGuidedMeasures.length})`}
+                                                </Text>
+                                                <Text style={styles.guidedZoneHeaderSub}>
+                                                    Cota {safeIdx + 1}/{orderedGuidedMeasures.length}
+                                                </Text>
+                                            </View>
+
+                                            <ScrollView
+                                                style={styles.guidedZoneScrollList}
+                                                nestedScrollEnabled={true}
+                                                showsVerticalScrollIndicator={true}
+                                            >
+                                                {zoneEntries.map(({ item, idx }) => {
+                                                    const isSelected = idx === safeIdx;
+                                                    const rawN = parseFloat((values[item.code] || '').replace(',', '.'));
+                                                    const isCaptured = !isNaN(rawN) && rawN > 0;
+                                                    const hasWarn = Boolean(outOfRangeMap[item.code]);
+                                                    const itemLabel = getDisplayMeasureName(item, person?.demographic_category);
+                                                    return (
+                                                        <TouchableOpacity
+                                                            key={item.code}
+                                                            style={[
+                                                                styles.guidedMeasureListItem,
+                                                                isSelected && styles.guidedMeasureListItemSelected,
+                                                                hasWarn && styles.guidedMeasureListItemWarn,
+                                                            ]}
+                                                            onPress={() => setGuidedIndex(idx)}
+                                                            activeOpacity={0.8}
+                                                        >
+                                                            <View style={styles.guidedMeasureItemLeft}>
+                                                                <View
+                                                                    style={[
+                                                                        styles.guidedMeasureRadio,
+                                                                        isCaptured && styles.guidedMeasureRadioDone,
+                                                                        isSelected && styles.guidedMeasureRadioSelected,
+                                                                        hasWarn && styles.guidedMeasureRadioWarn,
+                                                                    ]}
+                                                                >
+                                                                    {isCaptured && !hasWarn ? (
+                                                                        <Text style={styles.guidedMeasureRadioCheck}>✓</Text>
+                                                                    ) : hasWarn ? (
+                                                                        <Text style={styles.guidedMeasureRadioCheck}>!</Text>
+                                                                    ) : null}
+                                                                </View>
+                                                                <View style={{ flex: 1, minWidth: 0 }}>
+                                                                    <Text
+                                                                        style={[
+                                                                            styles.guidedMeasureItemName,
+                                                                            isSelected && styles.guidedMeasureItemNameSelected,
+                                                                        ]}
+                                                                        numberOfLines={1}
+                                                                    >
+                                                                        {itemLabel}
+                                                                    </Text>
+                                                                    <Text style={styles.guidedMeasureItemLandmark} numberOfLines={1}>
+                                                                        {item.anatomical_landmarks || item.instructions}
+                                                                    </Text>
+                                                                </View>
+                                                            </View>
+                                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                                                <Text
+                                                                    style={[
+                                                                        styles.guidedMeasureItemValue,
+                                                                        isCaptured && styles.guidedMeasureItemValueCaptured,
+                                                                        hasWarn && { color: '#CF1322' },
+                                                                    ]}
+                                                                >
+                                                                    {isCaptured ? `${rawN} ${unit}` : 'Pendiente'}
+                                                                </Text>
+                                                                {isCaptured && (
+                                                                    <TouchableOpacity
+                                                                        style={styles.clearMeasureMiniBtn}
+                                                                        onPress={() => handleClearSingleMeasure(item.code)}
+                                                                        accessibilityLabel={`Limpiar ${itemLabel}`}
+                                                                    >
+                                                                        <Text style={styles.clearMeasureMiniBtnText}>✕</Text>
+                                                                    </TouchableOpacity>
+                                                                )}
+                                                            </View>
+                                                        </TouchableOpacity>
+                                                    );
+                                                })}
+                                            </ScrollView>
+
+                                            {/* Guía concisa de la cota activa */}
+                                            <View style={styles.guidedInstructionBox}>
+                                                <Text style={styles.instructionsText}>
+                                                    <Text style={styles.boldText}>Cómo medir ({displayName}): </Text>
+                                                    {activeM.instructions}
+                                                </Text>
+                                                {activeOutOfRange && (
+                                                    <Text style={[styles.outOfRangeInlineText, { marginTop: 4 }]}>
+                                                        ⚠ Fuera de rango esperado ({activeOutOfRange.min}–{activeOutOfRange.max} {unit}).
+                                                    </Text>
+                                                )}
+                                            </View>
+                                        </View>
+
+                                        {/* COLUMNA 3: TECLADO NUMÉRICO TÁCTIL ERGONÓMICO */}
+                                        <View style={[styles.guidedKeypadCol, isMobileGuided && { width: '100%', maxWidth: '100%' }]}>
+                                            <AtelierNumericKeypad
+                                                key={`${activeM.code}-${safeIdx}`}
+                                                measureCode={activeM.code}
+                                                measureLabel={displayName}
+                                                currentValueCm={valInCm}
+                                                unit={unit === 'in' ? 'in' : 'cm'}
+                                                minMm={minMm}
+                                                maxMm={maxMm}
+                                                hasPrev={safeIdx > 0}
+                                                hasNext={safeIdx < orderedGuidedMeasures.length - 1}
+                                                onPrevMeasure={() => setGuidedIndex((i) => Math.max(0, i - 1))}
+                                                onNextMeasure={() =>
+                                                    setGuidedIndex((i) => Math.min(orderedGuidedMeasures.length - 1, i + 1))
+                                                }
+                                                onClearValue={() => handleClearSingleMeasure(activeM.code)}
+                                                onConfirmValue={(valCm) => {
+                                                    const storedVal =
+                                                        unit === 'mm'
+                                                            ? String(Math.round(valCm * 10))
+                                                            : unit === 'in'
+                                                            ? String(roundTo(valCm / 2.54, 1))
+                                                            : String(roundTo(valCm, 1));
+                                                    setValues((prev) => ({ ...prev, [activeM.code]: storedVal }));
+                                                    setErrorMessage(null);
+                                                    if (safeIdx < orderedGuidedMeasures.length - 1) {
+                                                        setGuidedIndex(safeIdx + 1);
+                                                    }
+                                                }}
+                                            />
+                                        </View>
+                                    </View>
+                                </View>
+                            );
+                        })() : (
                         <View style={styles.measurementsGrid}>
                             {currentMeasurements.length === 0 ? (
                                 <View style={styles.emptyCategoryInTemplate}>
@@ -574,19 +1133,22 @@ export function MeasurementSessionModal({
                                 const currentVal = values[m.code] || '';
                                 const isExpanded = expandedInfoCode === m.code;
 
-                                // Convertir min y max a la unidad activa para guiar a la diseñadora
+                                // Convertir min y max adaptados al arquetipo (Infantil vs Adulto) para guiar a la diseñadora
+                                const { minMm, maxMm } = getBiometricRangeMm(m, person?.demographic_category);
+                                const displayMeasureName = getDisplayMeasureName(m, person?.demographic_category);
                                 const minConverted =
                                     unit === 'cm'
-                                        ? mmToCm(m.min_value_mm)
+                                        ? mmToCm(minMm)
                                         : unit === 'in'
-                                        ? mmToInch(m.min_value_mm)
-                                        : m.min_value_mm;
+                                        ? mmToInch(minMm)
+                                        : minMm;
                                 const maxConverted =
                                     unit === 'cm'
-                                        ? mmToCm(m.max_value_mm)
+                                        ? mmToCm(maxMm)
                                         : unit === 'in'
-                                        ? mmToInch(m.max_value_mm)
-                                        : m.max_value_mm;
+                                        ? mmToInch(maxMm)
+                                        : maxMm;
+                                const outOfRangeInfo = outOfRangeMap[m.code];
 
                                 const isBilateral = m.laterality === 'bilateral';
                                 const hasBilateral = Boolean(values[`${m.code}_left`] || values[`${m.code}_right`]);
@@ -615,10 +1177,16 @@ export function MeasurementSessionModal({
                                 }
 
                                 return (
-                                    <View key={m.code} style={styles.measurementCard}>
+                                    <View
+                                        key={m.code}
+                                        style={[
+                                            styles.measurementCard,
+                                            outOfRangeInfo && styles.measurementCardWarn,
+                                        ]}
+                                    >
                                         <View style={styles.measurementHeader}>
                                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1 }}>
-                                                <Text style={styles.measurementName}>{m.name}</Text>
+                                                <Text style={styles.measurementName}>{displayMeasureName}</Text>
                                                 {isBilateral && (
                                                     <View style={styles.bilateralBadge}>
                                                         <Text style={styles.bilateralBadgeText}>Bilateral</Text>
@@ -740,6 +1308,15 @@ export function MeasurementSessionModal({
                                             </View>
                                         )}
 
+                                        {/* Alerta biométrica en vivo si está fuera de rango */}
+                                        {outOfRangeInfo && (
+                                            <View style={styles.outOfRangeInlineBox}>
+                                                <Text style={styles.outOfRangeInlineText}>
+                                                    ⚠ Fuera de rango sugerido ({outOfRangeInfo.min}–{outOfRangeInfo.max} {unit}). Verifica que no falte o sobre un dígito.
+                                                </Text>
+                                            </View>
+                                        )}
+
                                         {/* Instrucciones anatómicas expandibles */}
                                         {isExpanded && (
                                             <View style={styles.instructionsBox}>
@@ -757,6 +1334,7 @@ export function MeasurementSessionModal({
                                 );
                             }))}
                         </View>
+                        )}
 
                         {/* Observaciones técnicas */}
                         <View style={styles.notesSection}>
@@ -1070,11 +1648,11 @@ const styles = StyleSheet.create({
     },
     modalContainer: {
         backgroundColor: colors.surface,
-        borderRadius: 8,
+        borderRadius: 16,
         borderWidth: 1,
-        borderColor: colors.border,
+        borderColor: '#D6C2A3',
         width: '100%',
-        maxWidth: 820,
+        maxWidth: 1040,
         maxHeight: '92%',
         display: 'flex',
         flexDirection: 'column',
@@ -1083,9 +1661,9 @@ const styles = StyleSheet.create({
     },
     modalHeader: {
         padding: 20,
-        backgroundColor: colors.surfaceSubtle,
+        backgroundColor: '#171411',
         borderBottomWidth: 1,
-        borderBottomColor: colors.border,
+        borderBottomColor: '#362D24',
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'flex-start',
@@ -1093,36 +1671,44 @@ const styles = StyleSheet.create({
     modalSuperTitle: {
         fontSize: 10,
         letterSpacing: 2,
-        fontWeight: '700',
-        color: colors.accent,
+        fontWeight: '800',
+        color: '#C8A870',
         marginBottom: 2,
     },
     modalTitle: {
-        fontSize: 18,
-        fontWeight: '600',
-        color: colors.textPrimary,
+        fontSize: 21,
+        fontWeight: '700',
+        color: '#FAF6EE',
         fontFamily: typography.serif,
     },
     clientSubtitle: {
         fontSize: 13,
-        color: colors.textSecondary,
+        color: '#D7CBB8',
         marginTop: 4,
     },
     clientName: {
-        color: colors.textPrimary,
-        fontWeight: '600',
+        color: '#FAF6EE',
+        fontWeight: '700',
     },
     closeButton: {
-        padding: 6,
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: 'rgba(255, 255, 255, 0.1)',
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     closeButtonText: {
-        fontSize: 18,
-        color: colors.textSecondary,
+        fontSize: 16,
+        fontWeight: '700',
+        color: '#FAF6EE',
     },
     toolbar: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         justifyContent: 'space-between',
         alignItems: 'center',
+        gap: 10,
         paddingHorizontal: 20,
         paddingVertical: 10,
         borderBottomWidth: 1,
@@ -1368,14 +1954,19 @@ const styles = StyleSheet.create({
         fontSize: 12,
     },
     measurementsGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
         gap: 12,
     },
     measurementCard: {
         backgroundColor: '#FFFFFF',
-        borderRadius: 6,
+        borderRadius: 10,
         borderWidth: 1,
         borderColor: colors.border,
-        padding: 12,
+        padding: 14,
+        flexBasis: 340,
+        flexGrow: 1,
+        minWidth: 270,
     },
     measurementHeader: {
         flexDirection: 'row',
@@ -1384,8 +1975,8 @@ const styles = StyleSheet.create({
         marginBottom: 6,
     },
     measurementName: {
-        fontSize: 13,
-        fontWeight: '600',
+        fontSize: 14,
+        fontWeight: '700',
         color: colors.textPrimary,
     },
     infoIconBtn: {
@@ -2013,5 +2604,463 @@ const styles = StyleSheet.create({
         fontSize: 13,
         fontWeight: '700',
         color: '#D4AF37',
+    },
+    modeSwitchWrap: {
+        flexDirection: 'row',
+        backgroundColor: '#F3ECE0',
+        borderRadius: 9,
+        padding: 3,
+        gap: 3,
+        borderWidth: 1,
+        borderColor: '#E2D6C3',
+    },
+    modeSwitchBtn: {
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: 7,
+    },
+    modeSwitchBtnActive: {
+        backgroundColor: '#171411',
+    },
+    modeSwitchText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#5B5147',
+    },
+    modeSwitchTextActive: {
+        color: '#FAF6EE',
+    },
+    biometricAlertBanner: {
+        backgroundColor: '#FFF2F0',
+        borderWidth: 1,
+        borderColor: '#FFCCC7',
+        borderRadius: 10,
+        padding: 12,
+        marginBottom: 12,
+        gap: 3,
+    },
+    biometricAlertTitle: {
+        fontSize: 12.5,
+        fontWeight: '800',
+        color: '#CF1322',
+    },
+    biometricAlertSub: {
+        fontSize: 11.5,
+        color: '#820014',
+        lineHeight: 16,
+    },
+    measurementCardWarn: {
+        borderColor: '#CF1322',
+        borderWidth: 1.5,
+        backgroundColor: '#FFF9F8',
+    },
+    outOfRangeInlineBox: {
+        marginTop: 8,
+        paddingVertical: 6,
+        paddingHorizontal: 9,
+        borderRadius: 7,
+        backgroundColor: '#FFF2F0',
+        borderWidth: 1,
+        borderColor: '#FFA39E',
+    },
+    outOfRangeInlineText: {
+        fontSize: 11.5,
+        fontWeight: '600',
+        color: '#CF1322',
+    },
+    guidedWrapper: {
+        gap: 14,
+        marginBottom: 14,
+    },
+    guidedTopControlsBar: {
+        backgroundColor: '#FAF7F2',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#E5DCCB',
+        padding: 10,
+        gap: 8,
+    },
+    guidedCatTabsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 6,
+    },
+    guidedCatPill: {
+        paddingHorizontal: 11,
+        paddingVertical: 6,
+        borderRadius: 999,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#DFD4C3',
+    },
+    guidedCatPillActive: {
+        backgroundColor: '#171411',
+        borderColor: '#C8A870',
+    },
+    guidedCatPillText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#4F453B',
+    },
+    guidedCatPillTextActive: {
+        color: '#FAF6EE',
+    },
+    guidedProgressMetaRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    guidedProgressTrack: {
+        flex: 1,
+        height: 6,
+        borderRadius: 999,
+        backgroundColor: '#EAE1D2',
+        overflow: 'hidden',
+    },
+    guidedProgressFill: {
+        height: '100%',
+        backgroundColor: '#C8A870',
+        borderRadius: 999,
+    },
+    guidedProgressText: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#7A5B32',
+    },
+    guidedStageRow: {
+        flexDirection: 'row',
+        gap: 16,
+        alignItems: 'flex-start',
+        paddingTop: 2,
+    },
+    guidedGuideCard: {
+        flex: 1.25,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#E2D6C3',
+        padding: 16,
+        gap: 12,
+    },
+    guidedHeaderSplit: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 14,
+    },
+    guidedMannequinThumb: {
+        width: 96,
+        height: 124,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#D6C2A3',
+        backgroundColor: '#F8F2E9',
+    },
+    guidedLiveValueStrip: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginTop: 6,
+    },
+    guidedLiveMetric: {
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E5DCCB',
+        borderRadius: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+    },
+    guidedLiveMetricLabel: {
+        fontSize: 9,
+        fontWeight: '800',
+        letterSpacing: 0.7,
+        color: '#996B1F',
+    },
+    guidedLiveMetricVal: {
+        fontSize: 15,
+        fontWeight: '800',
+        color: '#171411',
+    },
+    guidedLiveMetricSub: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#4F453B',
+    },
+    guidedStepEyebrow: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 1,
+        color: '#996B1F',
+    },
+    guidedMeasureTitle: {
+        fontSize: 20,
+        fontWeight: '700',
+        color: '#171411',
+        fontFamily: typography.serif,
+    },
+    guidedRangeHint: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#6E6359',
+    },
+    guidedInstructionBox: {
+        backgroundColor: '#FAF7F2',
+        borderRadius: 10,
+        padding: 11,
+        borderWidth: 1,
+        borderColor: '#EFE6D7',
+    },
+    guidedZoneListWrap: {
+        borderTopWidth: 1,
+        borderTopColor: '#EFE6D7',
+        paddingTop: 10,
+        gap: 8,
+    },
+    guidedZoneListTitle: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 0.8,
+        color: '#8A6A4A',
+    },
+    guidedZoneGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 6,
+    },
+    guidedZoneChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 6,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 8,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E5DCCB',
+        minWidth: 155,
+        flexGrow: 1,
+    },
+    guidedZoneChipActive: {
+        backgroundColor: '#171411',
+        borderColor: '#C8A870',
+    },
+    guidedZoneChipDone: {
+        backgroundColor: '#EDF5EE',
+        borderColor: '#B7DFC1',
+    },
+    guidedZoneChipWarn: {
+        backgroundColor: '#FFF2F0',
+        borderColor: '#CF1322',
+    },
+    guidedZoneChipName: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#3B322B',
+        flexShrink: 1,
+    },
+    guidedZoneChipTextActive: {
+        color: '#FAF6EE',
+    },
+    guidedZoneChipVal: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#7A5B32',
+    },
+    guidedZoneChipValActive: {
+        color: '#F3D299',
+    },
+    guidedThreeColRow: {
+        flexDirection: 'row',
+        gap: 14,
+        alignItems: 'flex-start',
+        paddingTop: 2,
+    },
+    guidedMannequinCol: {
+        width: 315,
+        flexShrink: 0,
+    },
+    guidedMeasuresListCol: {
+        flex: 1,
+        minWidth: 260,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#E2D6C3',
+        padding: 12,
+        gap: 10,
+    },
+    guidedZoneHeaderRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        borderBottomWidth: 1,
+        borderBottomColor: '#EFE6D7',
+        paddingBottom: 8,
+    },
+    guidedZoneHeaderTitle: {
+        fontSize: 13,
+        fontWeight: '800',
+        color: '#171411',
+        letterSpacing: 0.4,
+    },
+    guidedZoneHeaderSub: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#8A6A4A',
+    },
+    guidedZoneScrollList: {
+        maxHeight: 365,
+    },
+    guidedMeasureListItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        paddingVertical: 9,
+        paddingHorizontal: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#EFE6D7',
+        backgroundColor: '#FFFFFF',
+        marginBottom: 6,
+    },
+    guidedMeasureListItemSelected: {
+        backgroundColor: '#FFFBF2',
+        borderColor: '#C8A870',
+        borderWidth: 1.5,
+    },
+    guidedMeasureListItemWarn: {
+        backgroundColor: '#FFF2F0',
+        borderColor: '#CF1322',
+    },
+    guidedMeasureItemLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 9,
+        flex: 1,
+        minWidth: 0,
+    },
+    guidedMeasureRadio: {
+        width: 18,
+        height: 18,
+        borderRadius: 9,
+        borderWidth: 1.5,
+        borderColor: '#D6C2A3',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#FFFFFF',
+    },
+    guidedMeasureRadioDone: {
+        backgroundColor: '#2B5E35',
+        borderColor: '#2B5E35',
+    },
+    guidedMeasureRadioSelected: {
+        borderColor: '#C8A870',
+        borderWidth: 2,
+    },
+    guidedMeasureRadioWarn: {
+        backgroundColor: '#CF1322',
+        borderColor: '#CF1322',
+    },
+    guidedMeasureRadioCheck: {
+        fontSize: 10,
+        fontWeight: '800',
+        color: '#FFFFFF',
+    },
+    guidedMeasureItemName: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#171411',
+    },
+    guidedMeasureItemNameSelected: {
+        color: '#8A6220',
+    },
+    guidedMeasureItemLandmark: {
+        fontSize: 11,
+        color: '#766B62',
+        marginTop: 1,
+    },
+    guidedMeasureItemValue: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#8C827A',
+    },
+    guidedMeasureItemValueCaptured: {
+        fontSize: 13.5,
+        fontWeight: '800',
+        color: '#171411',
+    },
+    guidedKeypadCol: {
+        width: 345,
+        maxWidth: '38%',
+        flexShrink: 0,
+    },
+    clearAllBtn: {
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 7,
+        backgroundColor: '#FFF2F0',
+        borderWidth: 1,
+        borderColor: '#FFCCC7',
+    },
+    clearAllBtnText: {
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#CF1322',
+    },
+    clearAllConfirmRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 8,
+        backgroundColor: '#FFF2F0',
+        borderWidth: 1,
+        borderColor: '#FFA39E',
+    },
+    clearAllConfirmText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#820014',
+    },
+    clearAllConfirmYesBtn: {
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 6,
+        backgroundColor: '#CF1322',
+    },
+    clearAllConfirmYesText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#FFFFFF',
+    },
+    clearAllConfirmNoBtn: {
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 6,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#D6C2A3',
+    },
+    clearAllConfirmNoText: {
+        fontSize: 11,
+        fontWeight: '700',
+        color: '#4F453B',
+    },
+    clearMeasureMiniBtn: {
+        width: 22,
+        height: 22,
+        borderRadius: 11,
+        backgroundColor: '#FFF2F0',
+        borderWidth: 1,
+        borderColor: '#FFA39E',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    clearMeasureMiniBtnText: {
+        fontSize: 11,
+        fontWeight: '800',
+        color: '#CF1322',
     },
 });

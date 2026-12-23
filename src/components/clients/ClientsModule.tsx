@@ -122,6 +122,10 @@ export function ClientsModule({
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [statusFilter, setStatusFilter] = useState<ClientStatus | 'all'>('all');
     const [hideTestClients, setHideTestClients] = useState<boolean>(true);
+    const [viewMode, setViewMode] = useState<'cards' | 'compact'>('cards');
+    const [sortBy, setSortBy] = useState<'recent' | 'alpha'>('recent');
+    const [currentPage, setCurrentPage] = useState<number>(1);
+    const [showAll, setShowAll] = useState<boolean>(false);
 
     // Estados de notificaciones
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -247,6 +251,27 @@ export function ClientsModule({
             return nameMatch || emailMatch || phoneMatch || cityMatch || styleMatch;
         });
     }, [visibleBaseClients, searchQuery]);
+
+    const sortedFilteredClients = useMemo(() => {
+        const list = [...filteredClients];
+        if (sortBy === 'alpha') {
+            return list.sort((a, b) =>
+                (a.full_name || '').localeCompare(b.full_name || '', 'es', { sensitivity: 'base' })
+            );
+        }
+        return list.sort(
+            (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+    }, [filteredClients, sortBy]);
+
+    const PAGE_SIZE = 18;
+    const totalPages = Math.max(1, Math.ceil(sortedFilteredClients.length / PAGE_SIZE));
+    const safePage = Math.min(currentPage, totalPages);
+    const pagedClients = useMemo(() => {
+        if (showAll) return sortedFilteredClients;
+        const start = (safePage - 1) * PAGE_SIZE;
+        return sortedFilteredClients.slice(start, start + PAGE_SIZE);
+    }, [sortedFilteredClients, showAll, safePage]);
 
     // Contadores para pestañas
     const counts = useMemo(() => {
@@ -666,6 +691,50 @@ export function ClientsModule({
         }
     };
 
+    const handleOpenEmail = (client: Client) => {
+        if (!client.email?.trim()) return;
+        void Linking.openURL(`mailto:${client.email.trim()}`);
+    };
+
+    const handleExportCsv = () => {
+        if (sortedFilteredClients.length === 0) {
+            setErrorMessage('No hay clientas visibles para exportar en CSV.');
+            return;
+        }
+        const escapeCell = (val: string | null | undefined) => {
+            const raw = (val ?? '').replace(/\r?\n/g, ' ');
+            return `"${raw.replace(/"/g, '""')}"`;
+        };
+        const headers = ['Nombre', 'Estado', 'Correo', 'Teléfono', 'Ciudad', 'Estilo', 'Registro'];
+        const rows = sortedFilteredClients.map((c) =>
+            [
+                escapeCell(c.full_name),
+                escapeCell(c.status === 'archived' ? 'Archivada' : 'Activa'),
+                escapeCell(c.email),
+                escapeCell(c.phone),
+                escapeCell(c.city),
+                escapeCell(c.style_preferences),
+                escapeCell(c.created_at?.slice(0, 10)),
+            ].join(',')
+        );
+        const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+
+        if (Platform.OS === 'web' && typeof document !== 'undefined') {
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `clientas-atelier-${new Date().toISOString().slice(0, 10)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            setSuccessMessage(`Directorio exportado (${sortedFilteredClients.length} clienta(s)) en CSV.`);
+        } else {
+            setSuccessMessage(`CSV preparado con ${sortedFilteredClients.length} clienta(s) (disponible en versión Web).`);
+        }
+    };
+
     const formatDate = (dateStr: string): string => {
         try {
             const d = new Date(dateStr);
@@ -742,34 +811,119 @@ export function ClientsModule({
             contentContainerStyle={styles.content}
             showsVerticalScrollIndicator={false}
         >
-            <StatusBar style="dark" />
+            <StatusBar style="light" />
 
-            {/* Fila superior de navegación de Alta Costura */}
-            <View style={styles.topNavRow}>
-                <TouchableOpacity onPress={onBack} style={styles.backButton} activeOpacity={0.8}>
-                    <Text style={styles.backButtonText}>{titleBack}</Text>
-                </TouchableOpacity>
+            {/* Cabecera Editorial Obsidian & Champagne Gold */}
+            <View style={styles.heroCard}>
+                <View style={styles.heroTopBar}>
+                    <TouchableOpacity
+                        onPress={onReturnToOrigin || onBack}
+                        style={styles.heroBackBtn}
+                        activeOpacity={0.8}
+                    >
+                        <Text style={styles.heroBackBtnText}>
+                            {onReturnToOrigin && returnOriginLabel ? returnOriginLabel : titleBack}
+                        </Text>
+                    </TouchableOpacity>
 
-                <TouchableOpacity
-                    onPress={handleOpenCreate}
-                    style={styles.newClientButton}
-                    activeOpacity={0.85}
-                >
-                    <Text style={styles.newClientButtonText}>+ Nueva Clienta</Text>
-                </TouchableOpacity>
-            </View>
-
-            {/* Cabecera Editorial "By Katherine Carroll · Atelier Digital" */}
-            <View style={styles.header}>
-                <View style={styles.brandRow}>
-                    <Text style={styles.brand}>ATELIER DIGITAL</Text>
-                    <Text style={styles.brandDot}>·</Text>
-                    <Text style={styles.brandAuthor}>BY KATHERINE CARROLL</Text>
+                    <View style={styles.heroRightActions}>
+                        <TouchableOpacity
+                            onPress={handleExportCsv}
+                            style={styles.heroSecondaryBtn}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={styles.heroSecondaryBtnText}>
+                                ⬇ Exportar CSV ({sortedFilteredClients.length})
+                            </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={handleOpenCreate}
+                            style={styles.heroPrimaryBtn}
+                            activeOpacity={0.85}
+                        >
+                            <Text style={styles.heroPrimaryBtnText}>+ Nueva Clienta</Text>
+                        </TouchableOpacity>
+                    </View>
                 </View>
-                <Text style={styles.title}>Directorio de Clientas</Text>
-                <Text style={styles.subtitle}>
+
+                <Text style={styles.heroEyebrow}>ATELIER DIGITAL · MÓDULO 01 · BY KATHERINE CARROLL</Text>
+                <Text style={styles.heroTitle}>Directorio de Clientas</Text>
+                <Text style={styles.heroSubtitle}>
                     El universo de clientas del Atelier: identidad, estilo, medidas y trayectoria de cada creación.
                 </Text>
+
+                {/* KPIs clicables */}
+                <View style={styles.heroKpiGrid}>
+                    <TouchableOpacity
+                        onPress={() => {
+                            setActiveSection('directory');
+                            setStatusFilter('all');
+                            setCurrentPage(1);
+                        }}
+                        style={styles.heroKpiCard}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.heroKpiValue}>{counts.total}</Text>
+                        <Text style={styles.heroKpiLabel}>CLIENTAS VISIBLES</Text>
+                        <Text style={styles.heroKpiHint}>Ver todas →</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => {
+                            setActiveSection('directory');
+                            setStatusFilter('active');
+                            setCurrentPage(1);
+                        }}
+                        style={styles.heroKpiCard}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.heroKpiValue}>{counts.active}</Text>
+                        <Text style={styles.heroKpiLabel}>ACTIVAS EN ATELIER</Text>
+                        <Text style={styles.heroKpiHint}>Filtrar activas →</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => setActiveSection('pending_registrations')}
+                        style={[styles.heroKpiCard, pendingCount > 0 && styles.heroKpiCardHighlight]}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={[styles.heroKpiValue, pendingCount > 0 && styles.heroKpiValueGold]}>
+                            {pendingCount}
+                        </Text>
+                        <Text style={styles.heroKpiLabel}>SOLICITUDES M09</Text>
+                        <Text style={styles.heroKpiHint}>Revisar bandeja →</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => {
+                            if (testDemoCount > 0) {
+                                setHideTestClients((v) => !v);
+                                setCurrentPage(1);
+                            } else {
+                                setActiveSection('directory');
+                                setStatusFilter('archived');
+                                setCurrentPage(1);
+                            }
+                        }}
+                        style={styles.heroKpiCard}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.heroKpiValue}>
+                            {counts.archived}
+                            {testDemoCount > 0 ? ` · ${testDemoCount}` : ''}
+                        </Text>
+                        <Text style={styles.heroKpiLabel}>
+                            {testDemoCount > 0 ? 'ARCHIVADAS · PRUEBAS' : 'ARCHIVADAS'}
+                        </Text>
+                        <Text style={styles.heroKpiHint}>
+                            {testDemoCount > 0
+                                ? hideTestClients
+                                    ? 'Pruebas ocultas ✓ · Mostrar'
+                                    : 'Pruebas visibles · Ocultar'
+                                : 'Ver archivadas →'}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
             </View>
 
             {/* Banners de notificación */}
@@ -843,23 +997,67 @@ export function ClientsModule({
                 />
             ) : (
                 <>
-            {/* Barra Editorial de Búsqueda y Filtros de Estado */}
+            {/* Barra Editorial de Búsqueda, Vista, Orden y Filtros de Estado */}
             <View style={styles.controlsCard}>
-                <View style={styles.searchBox}>
-                    <Text style={styles.searchIcon}>🔎</Text>
-                    <TextInput
-                        style={styles.searchInput}
-                        placeholder="Buscar clienta por nombre, correo, teléfono o ciudad..."
-                        placeholderTextColor="#8C827A"
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                        autoCapitalize="none"
-                    />
-                    {searchQuery.length > 0 && (
-                        <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearSearchBtn}>
-                            <Text style={styles.clearSearchText}>✕</Text>
+                <View style={styles.searchAndViewRow}>
+                    <View style={[styles.searchBox, { flex: 1, minWidth: isMobile ? '100%' : 280 }]}>
+                        <Text style={styles.searchIcon}>🔎</Text>
+                        <TextInput
+                            style={styles.searchInput}
+                            placeholder="Buscar clienta por nombre, correo, teléfono o ciudad..."
+                            placeholderTextColor="#8C827A"
+                            value={searchQuery}
+                            onChangeText={(txt) => {
+                                setSearchQuery(txt);
+                                setCurrentPage(1);
+                            }}
+                            autoCapitalize="none"
+                        />
+                        {searchQuery.length > 0 && (
+                            <TouchableOpacity
+                                onPress={() => {
+                                    setSearchQuery('');
+                                    setCurrentPage(1);
+                                }}
+                                style={styles.clearSearchBtn}
+                            >
+                                <Text style={styles.clearSearchText}>✕</Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
+
+                    <View style={styles.viewSortGroup}>
+                        <TouchableOpacity
+                            onPress={() => setViewMode('cards')}
+                            style={[styles.modeBtn, viewMode === 'cards' && styles.modeBtnActive]}
+                            activeOpacity={0.8}
+                        >
+                            <Text style={[styles.modeBtnText, viewMode === 'cards' && styles.modeBtnTextActive]}>
+                                ◫ Tarjetas
+                            </Text>
                         </TouchableOpacity>
-                    )}
+                        <TouchableOpacity
+                            onPress={() => setViewMode('compact')}
+                            style={[styles.modeBtn, viewMode === 'compact' && styles.modeBtnActive]}
+                            activeOpacity={0.8}
+                        >
+                            <Text style={[styles.modeBtnText, viewMode === 'compact' && styles.modeBtnTextActive]}>
+                                ☰ Compacto
+                            </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={() => {
+                                setSortBy((s) => (s === 'recent' ? 'alpha' : 'recent'));
+                                setCurrentPage(1);
+                            }}
+                            style={styles.sortBtn}
+                            activeOpacity={0.8}
+                        >
+                            <Text style={styles.sortBtnText}>
+                                {sortBy === 'recent' ? '↓ Recientes' : 'A–Z Alfabético'}
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
                 </View>
 
                 <View style={styles.filterPillsRow}>
@@ -918,7 +1116,7 @@ export function ClientsModule({
                     <ActivityIndicator size="large" color="#A78350" />
                     <Text style={styles.loadingText}>Accediendo al universo de clientas del Atelier...</Text>
                 </View>
-            ) : filteredClients.length === 0 ? (
+            ) : sortedFilteredClients.length === 0 ? (
                 <View style={styles.emptyCard}>
                     <Image
                         source={CLIENTS_EMPTY_STATE_IMAGE}
@@ -963,9 +1161,112 @@ export function ClientsModule({
                         </View>
                     </View>
                 </View>
+            ) : viewMode === 'compact' ? (
+                <View style={styles.compactListContainer}>
+                    {pagedClients.map((client) => {
+                        const isArchived = client.status === 'archived';
+                        const isTestRecord = isTestOrDemoClientRecord(client);
+                        const imageSource = client.photo_url
+                            ? { uri: client.photo_url }
+                            : getEditorialAvatarSource(client.id || client.full_name);
+                        return (
+                            <View
+                                key={client.id}
+                                style={[
+                                    styles.compactRow,
+                                    isArchived && { opacity: 0.78, backgroundColor: '#FAF7F2' },
+                                    isMobile && styles.compactRowMobile,
+                                ]}
+                            >
+                                <TouchableOpacity
+                                    onPress={() => setDossierClient(client)}
+                                    style={styles.compactMainTouch}
+                                    activeOpacity={0.85}
+                                >
+                                    <Image
+                                        source={imageSource}
+                                        style={styles.compactAvatar}
+                                        resizeMode="cover"
+                                    />
+                                    <View style={styles.compactInfoCol}>
+                                        <View style={styles.compactTitleRow}>
+                                            <Text style={styles.compactName} numberOfLines={1}>
+                                                {client.full_name}
+                                            </Text>
+                                            <View
+                                                style={[
+                                                    styles.statusBadge,
+                                                    isArchived ? styles.badgeArchived : styles.badgeActive,
+                                                ]}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.statusBadgeText,
+                                                        isArchived ? styles.badgeArchivedText : styles.badgeActiveText,
+                                                    ]}
+                                                >
+                                                    {isArchived ? 'ARCHIVADA' : 'ACTIVA'}
+                                                </Text>
+                                            </View>
+                                            {isTestRecord && (
+                                                <View style={styles.testRecordBadge}>
+                                                    <Text style={styles.testRecordBadgeText}>PRUEBA</Text>
+                                                </View>
+                                            )}
+                                        </View>
+                                        <Text style={styles.compactMetaText} numberOfLines={1}>
+                                            {[
+                                                client.city ? `📍 ${client.city}` : null,
+                                                client.phone ? `📞 ${client.phone}` : null,
+                                                client.email ? `✉️ ${client.email}` : null,
+                                            ]
+                                                .filter(Boolean)
+                                                .join('  ·  ') || `Registrada ${formatDate(client.created_at)}`}
+                                        </Text>
+                                    </View>
+                                </TouchableOpacity>
+
+                                <View style={styles.compactActionsRow}>
+                                    <TouchableOpacity
+                                        onPress={() => setDossierClient(client)}
+                                        style={styles.compactPrimaryBtn}
+                                        activeOpacity={0.85}
+                                    >
+                                        <Text style={styles.compactPrimaryBtnText}>Expediente →</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        onPress={() => handleOpenEdit(client)}
+                                        style={styles.viewDetailButton}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text style={styles.viewDetailButtonText}>Editar</Text>
+                                    </TouchableOpacity>
+                                    {buildClientWhatsAppUrl(client.phone, client.full_name) ? (
+                                        <TouchableOpacity
+                                            onPress={() => handleOpenWhatsApp(client)}
+                                            style={styles.whatsAppQuickBtn}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={styles.whatsAppQuickBtnText}>💬</Text>
+                                        </TouchableOpacity>
+                                    ) : null}
+                                    {client.email ? (
+                                        <TouchableOpacity
+                                            onPress={() => handleOpenEmail(client)}
+                                            style={styles.emailQuickBtn}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={styles.emailQuickBtnText}>✉</Text>
+                                        </TouchableOpacity>
+                                    ) : null}
+                                </View>
+                            </View>
+                        );
+                    })}
+                </View>
             ) : (
                 <View style={styles.galleryGrid}>
-                    {filteredClients.map((client) => {
+                    {pagedClients.map((client) => {
                         const isArchived = client.status === 'archived';
                         const imageSource = client.photo_url
                             ? { uri: client.photo_url }
@@ -1056,13 +1357,7 @@ export function ClientsModule({
                                             «{client.style_preferences}»
                                         </Text>
                                     </View>
-                                ) : (
-                                    <View style={styles.stylePreferencesPlaceholder}>
-                                        <Text style={styles.placeholderText}>
-                                            ✦ Sin preferencias de estilo registradas
-                                        </Text>
-                                    </View>
-                                )}
+                                ) : null}
 
                                 {/* 3. NOTAS PRIVADAS DEL ATELIER */}
                                 {client.internal_notes ? (
@@ -1106,6 +1401,17 @@ export function ClientsModule({
                                                 <Text style={styles.whatsAppQuickBtnText}>💬 WhatsApp</Text>
                                             </TouchableOpacity>
                                         ) : null}
+
+                                        {client.email ? (
+                                            <TouchableOpacity
+                                                onPress={() => handleOpenEmail(client)}
+                                                style={styles.emailQuickBtn}
+                                                activeOpacity={0.8}
+                                                accessibilityLabel={`Enviar correo a ${client.full_name}`}
+                                            >
+                                                <Text style={styles.emailQuickBtnText}>✉ Correo</Text>
+                                            </TouchableOpacity>
+                                        ) : null}
                                     </View>
 
                                     <View style={styles.rightSecondaryButtons}>
@@ -1133,6 +1439,56 @@ export function ClientsModule({
                             </View>
                         );
                     })}
+                </View>
+            )}
+
+            {/* Barra de paginación */}
+            {!loading && sortedFilteredClients.length > 0 && (
+                <View style={styles.paginationBar}>
+                    <Text style={styles.paginationInfo}>
+                        {showAll
+                            ? `Mostrando todas (${sortedFilteredClients.length}) las clientas`
+                            : `Mostrando ${(safePage - 1) * PAGE_SIZE + 1}–${Math.min(
+                                  safePage * PAGE_SIZE,
+                                  sortedFilteredClients.length
+                              )} de ${sortedFilteredClients.length} · Página ${safePage} / ${totalPages}`}
+                    </Text>
+                    <View style={styles.paginationButtons}>
+                        {!showAll && totalPages > 1 && (
+                            <>
+                                <TouchableOpacity
+                                    onPress={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                    disabled={safePage <= 1}
+                                    style={[styles.pageBtn, safePage <= 1 && styles.pageBtnDisabled]}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={styles.pageBtnText}>← Anterior</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                    disabled={safePage >= totalPages}
+                                    style={[styles.pageBtn, safePage >= totalPages && styles.pageBtnDisabled]}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={styles.pageBtnText}>Siguiente →</Text>
+                                </TouchableOpacity>
+                            </>
+                        )}
+                        {sortedFilteredClients.length > PAGE_SIZE && (
+                            <TouchableOpacity
+                                onPress={() => {
+                                    setShowAll((v) => !v);
+                                    setCurrentPage(1);
+                                }}
+                                style={styles.pageBtnSecondary}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={styles.pageBtnSecondaryText}>
+                                    {showAll ? `Paginar (${PAGE_SIZE})` : `Ver todas (${sortedFilteredClients.length})`}
+                                </Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
                 </View>
             )}
                 </>
@@ -1756,7 +2112,7 @@ const styles = StyleSheet.create({
     content: {
         padding: 24,
         paddingBottom: 80,
-        maxWidth: 1380,
+        maxWidth: 1440,
         alignSelf: 'center',
         width: '100%',
     },
@@ -2041,8 +2397,8 @@ const styles = StyleSheet.create({
         }),
     },
     clientCardDesktop: {
-        width: '31.8%',
-        minWidth: 340,
+        width: '32%',
+        minWidth: 320,
     },
     clientCardTablet: {
         width: '48.4%',
@@ -2860,5 +3216,323 @@ const styles = StyleSheet.create({
     },
     sectionSwitchTextActive: {
         color: '#F8F2E9',
+    },
+    heroCard: {
+        backgroundColor: '#171411',
+        borderRadius: 20,
+        padding: 22,
+        marginBottom: 18,
+        borderWidth: 1,
+        borderColor: '#362D24',
+        ...Platform.select({
+            web: { boxShadow: '0 10px 30px rgba(23, 20, 17, 0.14)' },
+            default: { elevation: 4 },
+        }),
+    },
+    heroTopBar: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 10,
+        marginBottom: 18,
+    },
+    heroBackBtn: {
+        paddingVertical: 8,
+        paddingHorizontal: 14,
+        borderRadius: 999,
+        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.32)',
+    },
+    heroBackBtnText: {
+        color: '#F6F0E4',
+        fontSize: 12.5,
+        fontWeight: '700',
+    },
+    heroRightActions: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 10,
+    },
+    heroSecondaryBtn: {
+        paddingVertical: 8,
+        paddingHorizontal: 14,
+        borderRadius: 999,
+        backgroundColor: 'rgba(200, 168, 112, 0.14)',
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.45)',
+    },
+    heroSecondaryBtnText: {
+        color: '#EFE1C6',
+        fontSize: 12.5,
+        fontWeight: '700',
+    },
+    heroPrimaryBtn: {
+        paddingVertical: 9,
+        paddingHorizontal: 18,
+        borderRadius: 999,
+        backgroundColor: '#C8A870',
+    },
+    heroPrimaryBtnText: {
+        color: '#171411',
+        fontSize: 13,
+        fontWeight: '800',
+    },
+    heroEyebrow: {
+        fontSize: 10.5,
+        fontWeight: '800',
+        letterSpacing: 1.8,
+        color: '#C8A870',
+        marginBottom: 6,
+    },
+    heroTitle: {
+        fontSize: 30,
+        fontWeight: '700',
+        color: '#FAF6EE',
+        fontFamily: typography.serif,
+        marginBottom: 6,
+    },
+    heroSubtitle: {
+        fontSize: 13.5,
+        color: '#D7CBB8',
+        lineHeight: 20,
+        marginBottom: 18,
+        maxWidth: 780,
+    },
+    heroKpiGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 12,
+    },
+    heroKpiCard: {
+        flex: 1,
+        minWidth: 180,
+        backgroundColor: 'rgba(255, 255, 255, 0.05)',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.24)',
+        paddingVertical: 12,
+        paddingHorizontal: 14,
+    },
+    heroKpiCardHighlight: {
+        borderColor: '#C8A870',
+        backgroundColor: 'rgba(200, 168, 112, 0.11)',
+    },
+    heroKpiValue: {
+        fontSize: 24,
+        fontWeight: '800',
+        color: '#FAF6EE',
+        fontFamily: typography.serif,
+    },
+    heroKpiValueGold: {
+        color: '#F3D299',
+    },
+    heroKpiLabel: {
+        fontSize: 10,
+        fontWeight: '800',
+        letterSpacing: 1,
+        color: '#C8A870',
+        marginTop: 2,
+    },
+    heroKpiHint: {
+        fontSize: 11,
+        color: '#BEB19E',
+        marginTop: 4,
+    },
+    searchAndViewRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 10,
+    },
+    viewSortGroup: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 6,
+    },
+    modeBtn: {
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        backgroundColor: '#FAF7F2',
+    },
+    modeBtnActive: {
+        backgroundColor: '#171411',
+        borderColor: '#171411',
+    },
+    modeBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#5B5147',
+    },
+    modeBtnTextActive: {
+        color: '#FAF6EE',
+    },
+    sortBtn: {
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#D6C2A3',
+        backgroundColor: '#FBF6EC',
+    },
+    sortBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#7A5B32',
+    },
+    emailQuickBtn: {
+        paddingVertical: 6,
+        paddingHorizontal: 10,
+        borderRadius: 8,
+        backgroundColor: '#FAF5EB',
+        borderWidth: 1,
+        borderColor: '#DECBA8',
+    },
+    emailQuickBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#7A5B32',
+    },
+    compactListContainer: {
+        gap: 10,
+    },
+    compactRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        paddingVertical: 12,
+        paddingHorizontal: 14,
+    },
+    compactRowMobile: {
+        flexDirection: 'column',
+        alignItems: 'stretch',
+    },
+    compactMainTouch: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+    compactAvatar: {
+        width: 46,
+        height: 46,
+        borderRadius: 10,
+        backgroundColor: '#F8F2E9',
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+    },
+    compactInfoCol: {
+        flex: 1,
+        gap: 3,
+    },
+    compactTitleRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    compactName: {
+        fontSize: 15.5,
+        fontWeight: '700',
+        color: '#171411',
+        fontFamily: typography.serif,
+    },
+    compactMetaText: {
+        fontSize: 12.5,
+        color: '#6A5F55',
+    },
+    testRecordBadge: {
+        paddingVertical: 2,
+        paddingHorizontal: 7,
+        borderRadius: 6,
+        backgroundColor: '#F3ECE0',
+        borderWidth: 1,
+        borderColor: '#D6C2A3',
+    },
+    testRecordBadgeText: {
+        fontSize: 9.5,
+        fontWeight: '800',
+        color: '#8A6A4A',
+        letterSpacing: 0.6,
+    },
+    compactActionsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    compactPrimaryBtn: {
+        paddingVertical: 7,
+        paddingHorizontal: 12,
+        borderRadius: 9,
+        backgroundColor: '#171411',
+    },
+    compactPrimaryBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#FAF6EE',
+    },
+    paginationBar: {
+        marginTop: 22,
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        borderRadius: 14,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    paginationInfo: {
+        fontSize: 12.5,
+        fontWeight: '600',
+        color: '#6A5F55',
+    },
+    paginationButtons: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    pageBtn: {
+        paddingVertical: 7,
+        paddingHorizontal: 12,
+        borderRadius: 9,
+        backgroundColor: '#171411',
+    },
+    pageBtnDisabled: {
+        opacity: 0.4,
+    },
+    pageBtnText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#FAF6EE',
+    },
+    pageBtnSecondary: {
+        paddingVertical: 7,
+        paddingHorizontal: 12,
+        borderRadius: 9,
+        backgroundColor: '#FAF5EB',
+        borderWidth: 1,
+        borderColor: '#DECBA8',
+    },
+    pageBtnSecondaryText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#7A5B32',
     },
 });

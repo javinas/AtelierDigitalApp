@@ -40,6 +40,10 @@ export const PatternStudioWorkspace: React.FC<PatternStudioWorkspaceProps> = ({
         selectedReferenceDemographic,
         selectedClient,
         setSelectedClient,
+        clientPersons,
+        loadingClientPersons,
+        selectedPerson,
+        setSelectedPerson,
         freePatternShortSubtitle,
         freeMeasurements,
         setFreeMeasurements,
@@ -229,6 +233,10 @@ export const PatternStudioWorkspace: React.FC<PatternStudioWorkspaceProps> = ({
                         formatSessionDate={formatSessionDate}
                         clients={clients}
                         setSelectedClient={setSelectedClient}
+                        clientPersons={clientPersons}
+                        loadingClientPersons={loadingClientPersons}
+                        selectedPerson={selectedPerson}
+                        setSelectedPerson={setSelectedPerson}
                         loadingClients={loadingClients}
                         sessions={sessions}
                         setSelectedSession={setSelectedSession}
@@ -344,6 +352,10 @@ export const PatternStudioWorkspace: React.FC<PatternStudioWorkspaceProps> = ({
                         activeCreationStage={activeCreationStage}
                         selectedClient={selectedClient}
                         setSelectedClient={setSelectedClient}
+                        clientPersons={clientPersons}
+                        loadingClientPersons={loadingClientPersons}
+                        selectedPerson={selectedPerson}
+                        setSelectedPerson={setSelectedPerson}
                         selectedCreation={selectedCreation}
                         garmentType={garmentType}
                         selectedSession={selectedSession}

@@ -9,6 +9,7 @@
 // 4. Matriz de Cobertura del Catálogo Antropométrico en formato CSV.
 // ==============================================================================
 
+import * as XLSX from 'xlsx';
 import { MeasurementSession } from '../../../types/pattern/measurement';
 import {
     MASTER_MEASUREMENT_CATALOG,
@@ -44,6 +45,8 @@ export interface MeasurementExportOptions {
     perspective: AnatomicalPerspective;
     demographic?: 'woman' | 'man' | 'girl' | 'boy';
     showMmEquivalencies?: boolean;
+    includeMannequin?: boolean;
+    measuresScope?: 'all' | 'existing';
 }
 
 /**
@@ -56,6 +59,8 @@ export function generateAnatomicalDossierHtml(options: MeasurementExportOptions)
         viewMode,
         perspective,
         demographic = 'woman',
+        includeMannequin = true,
+        measuresScope = 'all',
     } = options;
     const activeMeasurementsMm = options.activeMeasurementsMm || options.measurementsMm || {};
 
@@ -75,11 +80,19 @@ export function generateAnatomicalDossierHtml(options: MeasurementExportOptions)
             ? 'HISTÓRICA ARCHIVADA'
             : 'BORRADOR DE TALLER';
 
-    // Generar SVG del maniquí para incrustarlo en la ficha
-    const mannequinSvg = generateStandaloneMannequinSvg(options, 420, 590);
+    // Generar SVG del maniquí para incrustarlo en la ficha (opcional)
+    const mannequinSvg = includeMannequin ? generateStandaloneMannequinSvg(options, 420, 590) : '';
+
+    const visibleBodyCodes =
+        measuresScope === 'existing'
+            ? BODY_MEASUREMENT_CODES.filter((code) => {
+                  const valMm = activeMeasurementsMm[code];
+                  return typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0;
+              })
+            : BODY_MEASUREMENT_CODES;
 
     // Tablas de medidas corporales
-    const bodyRows = BODY_MEASUREMENT_CODES.map((code) => {
+    const bodyRows = visibleBodyCodes.map((code) => {
         const item = MASTER_MEASUREMENT_CATALOG.find((m) => m.code === code);
         const valMm = activeMeasurementsMm[code];
         const hasVal = typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0;
@@ -98,8 +111,16 @@ export function generateAnatomicalDossierHtml(options: MeasurementExportOptions)
         `;
     }).join('');
 
+    const visibleDesignCodes =
+        measuresScope === 'existing'
+            ? DESIGN_PARAMETER_CODES.filter((code) => {
+                  const valMm = activeMeasurementsMm[code];
+                  return typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0;
+              })
+            : DESIGN_PARAMETER_CODES;
+
     // Tablas de medidas de diseño
-    const designRows = DESIGN_PARAMETER_CODES.map((code) => {
+    const designRows = visibleDesignCodes.map((code) => {
         const item = MASTER_MEASUREMENT_CATALOG.find((m) => m.code === code);
         const valMm = activeMeasurementsMm[code];
         const hasVal = typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0;
@@ -372,13 +393,15 @@ export function generateAnatomicalDossierHtml(options: MeasurementExportOptions)
     </div>
 
     <div class="visual-section">
+        ${includeMannequin ? `
         <div class="mannequin-col">
             ${mannequinSvg}
             <div class="mannequin-caption">
                 ${viewMode === 'torso' ? 'Torso Stockman' : 'Cuerpo Completo'} · Vista ${perspective === 'front' ? 'Frontal' : 'Posterior'} (${demographic.toUpperCase()})
             </div>
         </div>
-        <div class="summary-col">
+        ` : ''}
+        <div class="summary-col" ${!includeMannequin ? 'style="width: 100%;"' : ''}>
             <div class="hero-metric-card">
                 <div class="hero-label">Contorno de Busto</div>
                 <div class="hero-val">${activeMeasurementsMm.contorno_busto ? `${roundTo(activeMeasurementsMm.contorno_busto / 10, 1)} cm` : 'No reg.'}</div>
@@ -401,7 +424,9 @@ export function generateAnatomicalDossierHtml(options: MeasurementExportOptions)
     </div>
 
     <div class="table-section">
-        <div class="section-title">Medidas Corporales de la Clienta (33 Parámetros Antropométricos)</div>
+        <div class="section-title">
+            Medidas Corporales de la Clienta (${measuresScope === 'existing' ? `${visibleBodyCodes.length} Existentes` : `${visibleBodyCodes.length} Parámetros Antropométricos`})
+        </div>
         <table>
             <thead>
                 <tr>
@@ -668,6 +693,225 @@ export function generateMeasurementsCsv(options: MeasurementExportOptions): stri
     }
 
     return [headers.join(','), ...rows].join('\r\n');
+}
+
+/**
+ * Genera un libro Excel (.xlsx) multi-hoja inteligente con el listado de medidas de la sesión
+ */
+export function generateMeasurementsXlsx(options: MeasurementExportOptions): Uint8Array {
+    const {
+        clientName = 'Clienta de Alta Costura',
+        session,
+        viewMode,
+        perspective,
+        measuresScope = 'all',
+    } = options;
+    const activeMeasurementsMm = options.activeMeasurementsMm || options.measurementsMm || {};
+    const versionStr = session ? `v${session.version_number || 1}` : 'v1';
+    const dateStr = session?.session_date
+        ? new Date(session.session_date).toLocaleDateString('es-CO')
+        : 'Sin fecha';
+
+    const registeredBodyCount = BODY_MEASUREMENT_CODES.filter((c) => {
+        const v = activeMeasurementsMm[c];
+        return typeof v === 'number' && Number.isFinite(v) && v > 0;
+    }).length;
+
+    const summaryRows = [
+        { Campo: 'Clienta', Valor: clientName },
+        { Campo: 'Sesión', Valor: versionStr },
+        { Campo: 'Fecha', Valor: dateStr },
+        { Campo: 'Estado', Valor: session?.status || 'draft' },
+        { Campo: 'Alcance exportado', Valor: measuresScope === 'existing' ? 'Solo medidas registradas' : 'Catálogo completo' },
+        { Campo: 'Medidas corporales registradas', Valor: `${registeredBodyCount} de ${BODY_MEASUREMENT_CODES.length}` },
+        {
+            Campo: 'Contorno de Busto (cm)',
+            Valor: activeMeasurementsMm.contorno_busto ? roundTo(activeMeasurementsMm.contorno_busto / 10, 1) : 'No registrada',
+        },
+        {
+            Campo: 'Contorno de Cintura (cm)',
+            Valor: activeMeasurementsMm.contorno_cintura ? roundTo(activeMeasurementsMm.contorno_cintura / 10, 1) : 'No registrada',
+        },
+        {
+            Campo: 'Contorno de Cadera (cm)',
+            Valor: activeMeasurementsMm.contorno_cadera ? roundTo(activeMeasurementsMm.contorno_cadera / 10, 1) : 'No registrada',
+        },
+    ];
+
+    const bodyCodes =
+        measuresScope === 'existing'
+            ? BODY_MEASUREMENT_CODES.filter((c) => {
+                  const v = activeMeasurementsMm[c];
+                  return typeof v === 'number' && Number.isFinite(v) && v > 0;
+              })
+            : BODY_MEASUREMENT_CODES;
+
+    const bodySheetRows = bodyCodes.map((code) => {
+        const item = MASTER_MEASUREMENT_CATALOG.find((m) => m.code === code);
+        const valMm = activeMeasurementsMm[code];
+        const hasVal = typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0;
+        const coverage = getMeasurementCoverageDetail(code, viewMode, perspective);
+        return {
+            Categoría: item?.category || 'Corporales',
+            Código: code,
+            Medida: item?.name || code,
+            'Valor (cm)': hasVal ? roundTo(valMm / 10, 1) : '',
+            'Valor (mm)': hasVal ? Math.round(valMm) : '',
+            'Valor (in)': hasVal ? roundTo(valMm / 25.4, 2) : '',
+            Estado: hasVal ? 'Registrada' : 'Pendiente',
+            Representación: coverage.badgeLabel,
+        };
+    });
+
+    const designWorkshopRows: Record<string, string | number>[] = [];
+    DESIGN_PARAMETER_CODES.forEach((code) => {
+        const item = MASTER_MEASUREMENT_CATALOG.find((m) => m.code === code);
+        const valMm = activeMeasurementsMm[code];
+        const hasVal = typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0;
+        if (measuresScope === 'existing' && !hasVal) return;
+        designWorkshopRows.push({
+            Tipo: 'Diseño',
+            Código: code,
+            Parámetro: item?.name || code,
+            'Valor (cm)': hasVal ? roundTo(valMm / 10, 1) : '',
+            'Valor (mm)': hasVal ? Math.round(valMm) : '',
+            Estado: hasVal ? 'Registrada' : 'Pendiente',
+        });
+    });
+
+    WORKSHOP_PARAMETER_CODES.forEach((code) => {
+        const def = WORKSHOP_PARAMETER_DEFINITIONS[code];
+        const rawVal = activeMeasurementsMm[code];
+        const valMm = rawVal ?? def?.defaultValMm;
+        const hasVal = typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0;
+        designWorkshopRows.push({
+            Tipo: 'Taller',
+            Código: code,
+            Parámetro: def?.name || code,
+            'Valor (cm)': hasVal ? roundTo(valMm / 10, 2) : '',
+            'Valor (mm)': hasVal ? Math.round(valMm) : '',
+            Estado: rawVal !== undefined ? 'Personalizada' : 'Base taller',
+        });
+    });
+
+    const wb = XLSX.utils.book_new();
+    const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+    wsSummary['!cols'] = [{ wch: 32 }, { wch: 36 }];
+    XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen Sesión');
+
+    const wsBody = XLSX.utils.json_to_sheet(bodySheetRows);
+    wsBody['!cols'] = [
+        { wch: 20 },
+        { wch: 26 },
+        { wch: 32 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 14 },
+        { wch: 22 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsBody, 'Medidas Corporales');
+
+    const wsWorkshop = XLSX.utils.json_to_sheet(designWorkshopRows);
+    wsWorkshop['!cols'] = [{ wch: 12 }, { wch: 26 }, { wch: 34 }, { wch: 12 }, { wch: 12 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, wsWorkshop, 'Diseño y Taller');
+
+    const arr = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+    return new Uint8Array(arr);
+}
+
+/**
+ * Genera un libro Excel (.xlsx) con la Matriz de Cobertura Antropométrica y resumen por categoría
+ */
+export function generateCoverageMatrixXlsx(
+    activeMeasurementsMm: Record<string, number> = {},
+    viewMode: 'full_body' | 'torso' = 'torso',
+    perspective: AnatomicalPerspective = 'front'
+): Uint8Array {
+    const matrixRows = MASTER_MEASUREMENT_CATALOG.map((item) => {
+        const valMm = activeMeasurementsMm[item.code];
+        const hasVal = typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0;
+        const cov = getMeasurementCoverageDetail(item.code, viewMode, perspective);
+        return {
+            Categoría: item.category,
+            Código: item.code,
+            Medida: item.name,
+            'Registrada en Sesión': hasVal ? 'Sí' : 'No',
+            'Valor (cm)': hasVal ? roundTo(valMm / 10, 1) : '',
+            'Estado Vista Actual': cov.badgeLabel,
+            'Detalle Cobertura': cov.reasonNotVisible || cov.badgeLabel,
+        };
+    });
+
+    const catStatsMap: Record<string, { total: number; registered: number }> = {};
+    MASTER_MEASUREMENT_CATALOG.forEach((item) => {
+        if (!catStatsMap[item.category]) {
+            catStatsMap[item.category] = { total: 0, registered: 0 };
+        }
+        catStatsMap[item.category].total += 1;
+        const valMm = activeMeasurementsMm[item.code];
+        if (typeof valMm === 'number' && Number.isFinite(valMm) && valMm > 0) {
+            catStatsMap[item.category].registered += 1;
+        }
+    });
+
+    const summaryCatRows = Object.entries(catStatsMap).map(([category, st]) => ({
+        Categoría: category,
+        'Total Cotas': st.total,
+        Registradas: st.registered,
+        Pendientes: st.total - st.registered,
+        'Cobertura (%)': st.total > 0 ? Math.round((st.registered / st.total) * 100) : 0,
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const wsMatrix = XLSX.utils.json_to_sheet(matrixRows);
+    wsMatrix['!cols'] = [
+        { wch: 20 },
+        { wch: 26 },
+        { wch: 32 },
+        { wch: 18 },
+        { wch: 12 },
+        { wch: 22 },
+        { wch: 44 },
+    ];
+    XLSX.utils.book_append_sheet(wb, wsMatrix, 'Matriz Completa');
+
+    const wsSummary = XLSX.utils.json_to_sheet(summaryCatRows);
+    wsSummary['!cols'] = [{ wch: 24 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }];
+    XLSX.utils.book_append_sheet(wb, wsSummary, 'Resumen Cobertura');
+
+    const arr = XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+    return new Uint8Array(arr);
+}
+
+/**
+ * Disparador de descarga binaria (Excel .xlsx) para Web
+ */
+export function downloadBinaryFileInBrowser(
+    bytes: Uint8Array,
+    filename: string,
+    mimeType: string = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+): boolean {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+        return false;
+    }
+
+    try {
+        const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+        const blob = new Blob([buffer], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        return true;
+    } catch (err) {
+        console.warn('[SessionExporter] Error descargando archivo binario:', err);
+        return false;
+    }
 }
 
 /**

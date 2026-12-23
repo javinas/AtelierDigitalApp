@@ -95,7 +95,9 @@ export interface PatternStudioWorkflowSubHeaderProps {
     selectedCreation: Creation | null;
     sessions: MeasurementSession[];
     freePatternProfileLabel: string;
+    backLabel?: string;
     onBackToHub: () => void;
+    onSwitchFlow?: () => void;
 }
 
 export const PatternStudioWorkflowSubHeader: React.FC<PatternStudioWorkflowSubHeaderProps> = ({
@@ -106,7 +108,9 @@ export const PatternStudioWorkflowSubHeader: React.FC<PatternStudioWorkflowSubHe
     selectedCreation,
     sessions,
     freePatternProfileLabel,
+    backLabel,
     onBackToHub,
+    onSwitchFlow,
 }) => {
     if (activeWorkflow === 'hub') return null;
 
@@ -117,7 +121,9 @@ export const PatternStudioWorkflowSubHeader: React.FC<PatternStudioWorkflowSubHe
                 onPress={onBackToHub}
                 activeOpacity={0.8}
             >
-                <Text style={styles.workflowBackToHubBtnText}>← Menú Módulo 02</Text>
+                <Text style={styles.workflowBackToHubBtnText}>
+                    {backLabel || '← Menú Módulo 02'}
+                </Text>
             </TouchableOpacity>
 
             <View style={styles.workflowBadgeContainer}>
@@ -148,7 +154,7 @@ export const PatternStudioWorkflowSubHeader: React.FC<PatternStudioWorkflowSubHe
 
             <TouchableOpacity
                 style={styles.switchFlowHeaderBtn}
-                onPress={onBackToHub}
+                onPress={onSwitchFlow || onBackToHub}
                 activeOpacity={0.8}
             >
                 <Text style={styles.switchFlowHeaderBtnText}>Cambiar Flujo ▾</Text>

@@ -1070,6 +1070,25 @@ const BOY_PROFILES: ReferenceProfile[] = [
     },
 ];
 
+function enrichProfileWithCanonicalLegMeasures(profile: ReferenceProfile): ReferenceProfile {
+    const m = profile.measurementsMm;
+    const alturaTiro = m.altura_tiro ?? 270;
+    const largoPantalon = m.largo_pantalon ?? 1030;
+    const cadera = m.contorno_cadera ?? 980;
+    return {
+        ...profile,
+        measurementsMm: {
+            ...m,
+            profundidad_tiro: m.profundidad_tiro ?? alturaTiro,
+            largo_exterior_pierna: m.largo_exterior_pierna ?? largoPantalon,
+            largo_entrepierna: m.largo_entrepierna ?? Math.max(400, Math.round(largoPantalon - alturaTiro)),
+            contorno_muslo: m.contorno_muslo ?? Math.round(cadera * 0.59),
+            contorno_rodilla: m.contorno_rodilla ?? Math.round(cadera * 0.39),
+            contorno_tobillo: m.contorno_tobillo ?? Math.round(cadera * 0.24),
+        },
+    };
+}
+
 // ------------------------------------------------------------------------------
 // CATÁLOGO GENERAL Y ALIAS COMPATIBLES
 // ------------------------------------------------------------------------------
@@ -1078,7 +1097,7 @@ export const ALL_REFERENCE_PROFILES: ReferenceProfile[] = [
     ...MAN_PROFILES,
     ...GIRL_PROFILES,
     ...BOY_PROFILES,
-];
+].map(enrichProfileWithCanonicalLegMeasures);
 
 // Alias para preservar compatibilidad con HAUTE_COUTURE_REFERENCE_PROFILES histórico
 const LEGACY_ALIASES: Record<string, string> = {
@@ -1089,10 +1108,10 @@ const LEGACY_ALIASES: Record<string, string> = {
 
 export function getProfilesByCategory(category: ReferenceDemographic): ReferenceProfile[] {
     switch (category) {
-        case 'woman': return WOMAN_PROFILES;
-        case 'man': return MAN_PROFILES;
-        case 'girl': return GIRL_PROFILES;
-        case 'boy': return BOY_PROFILES;
+        case 'woman': return WOMAN_PROFILES.map(enrichProfileWithCanonicalLegMeasures);
+        case 'man': return MAN_PROFILES.map(enrichProfileWithCanonicalLegMeasures);
+        case 'girl': return GIRL_PROFILES.map(enrichProfileWithCanonicalLegMeasures);
+        case 'boy': return BOY_PROFILES.map(enrichProfileWithCanonicalLegMeasures);
         default: return [];
     }
 }
@@ -1102,4 +1121,4 @@ export function findReferenceProfile(code: string): ReferenceProfile | undefined
     return ALL_REFERENCE_PROFILES.find((p) => p.code === resolvedCode);
 }
 
-export const DEFAULT_REFERENCE_PROFILE: ReferenceProfile = WOMAN_PROFILES[2]; // woman_m (Talla 40 Base Taller)
+export const DEFAULT_REFERENCE_PROFILE: ReferenceProfile = enrichProfileWithCanonicalLegMeasures(WOMAN_PROFILES[2]); // woman_m (Talla 40 Base Taller)

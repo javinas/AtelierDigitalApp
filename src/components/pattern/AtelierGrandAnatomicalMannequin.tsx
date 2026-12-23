@@ -13,6 +13,7 @@ import {
     Image,
     Modal,
     Platform,
+    ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
@@ -565,20 +566,20 @@ export function AtelierGrandAnatomicalMannequin({
     if (isCollapsed) {
         return (
             <View style={styles.collapsedBar}>
-                <View style={styles.collapsedBarLeft}>
+                <View style={[styles.collapsedBarLeft, { flex: 1, minWidth: 0 }]}>
                     <View style={styles.collapsedGemPill}>
                         <Text style={styles.collapsedGemText}>
-                            {session ? `v${session.version_number}` : (badgeVersionText || referenceProfileLabel || 'Libre')}
+                            {session ? `v${session.version_number}` : (badgeVersionText || referenceProfileLabel || (clientName ? 'Sin sesión' : 'Libre'))}
                         </Text>
                     </View>
-                    <View>
-                        <Text style={styles.collapsedTitle}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.collapsedTitle} numberOfLines={1}>
                             {headerTitle ? headerTitle : (clientName ? `MANIQUÍ ANATÓMICO MAESTRO · ${clientName}` : 'PERFIL ANATÓMICO DE REFERENCIA')}
                         </Text>
-                        <Text style={styles.collapsedSub}>
+                        <Text style={styles.collapsedSub} numberOfLines={1}>
                             {session
                                 ? `Sesión v${session.version_number} · ${formatSessionDate(session.session_date)} · ${sessionAnalysis.bodyCount}/${sessionAnalysis.totalApplicableBody} corporales · ${sessionAnalysis.bodyCompletionPct}% completitud`
-                                : (headerSubtitle || referenceProfileLabel || 'Perfil anatómico de referencia')}
+                                : (headerSubtitle || referenceProfileLabel || (clientName ? 'Sin sesión anatómica registrada' : 'Perfil anatómico de referencia'))}
                         </Text>
                     </View>
                 </View>
@@ -597,283 +598,283 @@ export function AtelierGrandAnatomicalMannequin({
         <View style={[styles.outerContainer, embeddedInModal && styles.outerContainerEmbedded]}>
             {/* ENCABEZADO EDITORIAL DE ALTA COSTURA — SE OMITE EN MODO EMBEDDED PORQUE EL MODAL YA PROVEE CABECERA FIJA OBSIDIAN */}
             {!embeddedInModal && (
-            <>
-            <View style={styles.grandHeaderRow}>
-                <View style={styles.grandHeaderLeft}>
-                    {/* NIVEL 1: PERFIL ANATÓMICO DE REFERENCIA (O MANIQUÍ ANATÓMICO MAESTRO) */}
-                    <View style={styles.eyebrowBadge}>
-                        <Text style={styles.eyebrowText}>
-                            {headerEyebrow || (session ? '✦ MANIQUÍ ANATÓMICO MAESTRO' : '✦ PERFIL ANATÓMICO DE REFERENCIA')}
-                        </Text>
-                    </View>
-                    {/* NIVEL 2: PERFIL ACTIVO / CLIENTA / TALLA */}
-                    <Text style={styles.grandTitle}>
-                        {headerTitle || clientName || referenceProfileLabel || 'MUJER · M · TALLA 40'}
-                    </Text>
-                    {/* NIVEL 3: ESTADO / BANCO GLOBAL / FECHA / INDICADORES */}
-                    <Text style={styles.grandSubtitle}>
-                        {headerSubtitle || (session ? `Sesión de medidas v${session.version_number} · ${formatSessionDate(session.session_date)}` : (referenceProfileLabel ? `BANCO GLOBAL · ${referenceProfileLabel}` : 'BANCO GLOBAL · BASE DE TALLER'))}
-                    </Text>
-                    <View style={styles.grandIndicatorsRow}>
-                        <Text style={styles.grandMeasuresCount}>
-                            {mannequinViewMode === 'torso'
-                                ? 'TORSO STOCKMAN · VISTA FRONTAL'
-                                : `CUERPO COMPLETO · VISTA ${viewPerspective === 'front' ? 'FRONTAL' : 'POSTERIOR'}`}
-                        </Text>
-                        <Text style={styles.grandMeasuresSeparator}>•</Text>
-                        <Text style={styles.grandCotasCount} accessibilityLabel="Cotas representadas en el maniquí">
-                            {totalCompatibleCotas} cotas compatibles con esta vista ({activeCompatibleCotasCount} registradas)
-                        </Text>
-                    </View>
-                    {associatedCreationName && (
-                        <Text style={styles.associatedCreationSub}>
-                            Creación vinculada: <Text style={{ color: '#D4AF37', fontWeight: '600' }}>{associatedCreationName}</Text>
-                        </Text>
-                    )}
-                </View>
-
-                {/* Placa de Sesión, Completitud y Botón de Ocultar Maniquí */}
-                <View style={styles.headerRightCol}>
-                    <View style={styles.sessionStatusCard}>
-                        <View style={styles.sessionStatusTop}>
-                            <Text style={styles.sessionStatusVersion}>
-                                {session ? `v${session.version_number}` : (badgeVersionText || referenceProfileLabel || 'Libre')}
+                <>
+                    <View style={styles.grandHeaderRow}>
+                        <View style={styles.grandHeaderLeft}>
+                            {/* NIVEL 1: PERFIL ANATÓMICO DE REFERENCIA (O MANIQUÍ ANATÓMICO MAESTRO) */}
+                            <View style={styles.eyebrowBadge}>
+                                <Text style={styles.eyebrowText}>
+                                    {headerEyebrow || (session || clientName ? '✦ MANIQUÍ ANATÓMICO MAESTRO' : '✦ PERFIL ANATÓMICO DE REFERENCIA')}
+                                </Text>
+                            </View>
+                            {/* NIVEL 2: PERFIL ACTIVO / CLIENTA / TALLA */}
+                            <Text style={styles.grandTitle}>
+                                {headerTitle || clientName || referenceProfileLabel || 'MUJER · M · TALLA 40'}
                             </Text>
-                            <View style={[
-                                styles.sessionStatusPill,
-                                session?.status === 'completed' ? styles.pillCompleted : styles.pillVerified
-                            ]}>
-                                <Text style={styles.sessionStatusPillText}>
-                                    {session?.status === 'completed'
-                                        ? 'FINALIZADA'
-                                        : session?.status === 'verified'
-                                        ? 'VERIFICADA'
-                                        : (session ? 'ACTIVA' : 'REFERENCIA')}
+                            {/* NIVEL 3: ESTADO / BANCO GLOBAL / FECHA / INDICADORES */}
+                            <Text style={styles.grandSubtitle}>
+                                {headerSubtitle || (session ? `Sesión de medidas v${session.version_number} · ${formatSessionDate(session.session_date)}` : (referenceProfileLabel ? `BANCO GLOBAL · ${referenceProfileLabel}` : (clientName ? 'Sin sesión anatómica registrada' : 'BANCO GLOBAL · BASE DE TALLER')))}
+                            </Text>
+                            <View style={styles.grandIndicatorsRow}>
+                                <Text style={styles.grandMeasuresCount}>
+                                    {mannequinViewMode === 'torso'
+                                        ? 'TORSO STOCKMAN · VISTA FRONTAL'
+                                        : `CUERPO COMPLETO · VISTA ${viewPerspective === 'front' ? 'FRONTAL' : 'POSTERIOR'}`}
+                                </Text>
+                                <Text style={styles.grandMeasuresSeparator}>•</Text>
+                                <Text style={styles.grandCotasCount} accessibilityLabel="Cotas representadas en el maniquí">
+                                    {totalCompatibleCotas} cotas compatibles con esta vista ({activeCompatibleCotasCount} registradas)
                                 </Text>
                             </View>
+                            {associatedCreationName && (
+                                <Text style={styles.associatedCreationSub}>
+                                    Creación vinculada: <Text style={{ color: '#D4AF37', fontWeight: '600' }}>{associatedCreationName}</Text>
+                                </Text>
+                            )}
                         </View>
-                        <Text style={styles.sessionStatusDate}>
-                            {session ? `📅 ${formatSessionDate(session?.session_date)}` : '🏛️ Banco Global · Base Taller'}
-                        </Text>
-                        <View style={styles.progressRow}>
-                            <View style={styles.progressBarTrack}>
-                                <View style={[styles.progressBarFill, { width: `${sessionAnalysis.bodyCompletionPct}%` }]} />
+
+                        {/* Placa de Sesión, Completitud y Botón de Ocultar Maniquí */}
+                        <View style={styles.headerRightCol}>
+                            <View style={styles.sessionStatusCard}>
+                                <View style={styles.sessionStatusTop}>
+                                    <Text style={styles.sessionStatusVersion}>
+                                        {session ? `v${session.version_number}` : (badgeVersionText || referenceProfileLabel || (clientName ? 'Sin sesión' : 'Libre'))}
+                                    </Text>
+                                    <View style={[
+                                        styles.sessionStatusPill,
+                                        session?.status === 'completed' ? styles.pillCompleted : styles.pillVerified
+                                    ]}>
+                                        <Text style={styles.sessionStatusPillText}>
+                                            {session?.status === 'completed'
+                                                ? 'FINALIZADA'
+                                                : session?.status === 'verified'
+                                                    ? 'VERIFICADA'
+                                                    : (session ? 'ACTIVA' : (clientName ? 'SIN SESIÓN' : 'REFERENCIA'))}
+                                        </Text>
+                                    </View>
+                                </View>
+                                <Text style={styles.sessionStatusDate}>
+                                    {session ? `📅 ${formatSessionDate(session?.session_date)}` : (clientName ? '📅 Sin registro aún' : '🏛️ Banco Global · Base Taller')}
+                                </Text>
+                                <View style={styles.progressRow}>
+                                    <View style={styles.progressBarTrack}>
+                                        <View style={[styles.progressBarFill, { width: `${sessionAnalysis.bodyCompletionPct}%` }]} />
+                                    </View>
+                                    <Text style={styles.progressText}>{sessionAnalysis.bodyCompletionPct}%</Text>
+                                </View>
+                                <Text style={styles.progressCaption}>
+                                    {session || clientName
+                                        ? `Completitud de la sesión (${sessionAnalysis.bodyCount}/${sessionAnalysis.totalApplicableBody} corporales del catálogo)`
+                                        : `Medidas del perfil de referencia (${sessionAnalysis.bodyCount}/${sessionAnalysis.totalApplicableBody} corporales del catálogo)`}
+                                </Text>
                             </View>
-                            <Text style={styles.progressText}>{sessionAnalysis.bodyCompletionPct}%</Text>
-                        </View>
-                        <Text style={styles.progressCaption}>
-                            {session
-                                ? `Completitud de la sesión (${sessionAnalysis.bodyCount}/${sessionAnalysis.totalApplicableBody} corporales del catálogo)`
-                                : `Medidas del perfil de referencia (${sessionAnalysis.bodyCount}/${sessionAnalysis.totalApplicableBody} corporales del catálogo)`}
-                        </Text>
-                    </View>
 
-                    {onToggleCollapse && (
-                        <TouchableOpacity
-                            style={styles.collapseToggleBtn}
-                            onPress={onToggleCollapse}
-                            activeOpacity={0.8}
-                        >
-                            <Text style={styles.collapseToggleBtnText}>⌃ Ocultar maniquí</Text>
-                        </TouchableOpacity>
-                    )}
-                </View>
-            </View>
-
-            {/* BARRA CONTEXTUAL: SESIÓN UTILIZADA Y MEDIDAS ACTIVAS */}
-            <View style={styles.contextBanner}>
-                <View style={styles.contextBannerLeft}>
-                    <Text style={styles.contextBannerLabel}>
-                        {session ? 'SESIÓN UTILIZADA' : 'PERFIL ANATÓMICO DE REFERENCIA'}
-                    </Text>
-                    <Text style={styles.contextBannerName}>
-                        {session
-                            ? `v${session.version_number} · ${formatSessionDate(session.session_date)} · ${session.status === 'completed' ? 'FINALIZADA' : 'ACTIVA'}`
-                            : (referenceProfileLabel ? referenceProfileLabel.toUpperCase() : 'BASE DE TALLER')}
-                    </Text>
-                    <Text style={styles.contextBannerSub}>
-                        {sessionAnalysis.bodyCount > 0
-                            ? `✓ ${sessionAnalysis.bodyCount} de ${sessionAnalysis.totalApplicableBody} medidas corporales del catálogo registradas (Busto: ${proportions.bustCm} cm · Cintura: ${proportions.waistCm} cm · Cadera: ${proportions.hipCm} cm)`
-                            : 'Sin datos anatómicos suficientes'}
-                    </Text>
-                </View>
-
-                {/* SELECTORES CONTEXTUALES: VISTA ANATÓMICA, MODO VISUAL, PERSPECTIVA Y ARQUETIPO CORPORAL */}
-                <View style={styles.contextBannerRight}>
-                    {/* SELECTOR DE VISTA DEL MANIQUÍ (CUERPO COMPLETO PARAMÉTRICO VS TORSO STOCKMAN) */}
-                    <View style={styles.viewModeSelectorWrap}>
-                        <Text style={styles.archetypeLabel}>VISTA ANATÓMICA:</Text>
-                        <View style={styles.archetypeButtonsRow}>
-                            <TouchableOpacity
-                                style={[
-                                    styles.archetypeBtn,
-                                    mannequinViewMode === 'full_body' && styles.archetypeBtnActive,
-                                ]}
-                                onPress={() => setMannequinViewMode('full_body')}
-                                activeOpacity={0.8}
-                            >
-                                <Text
-                                    style={[
-                                        styles.archetypeBtnText,
-                                        mannequinViewMode === 'full_body' && styles.archetypeBtnTextActive,
-                                    ]}
-                                >
-                                    ✦ CUERPO COMPLETO
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={[
-                                    styles.archetypeBtn,
-                                    mannequinViewMode === 'torso' && styles.archetypeBtnActive,
-                                ]}
-                                onPress={() => {
-                                    if (selectedMeasureCode && TORSO_EXCLUDED_COTA_CODES.has(selectedMeasureCode)) {
-                                        onSelectMeasureCode?.(null);
-                                    }
-                                    setMannequinViewMode('torso');
-                                    setViewPerspective('front');
-                                    if (selectedCategory === 'arms' || selectedCategory === 'lower') {
-                                        setSelectedCategory('all');
-                                    }
-                                }}
-                                activeOpacity={0.8}
-                            >
-                                <Text
-                                    style={[
-                                        styles.archetypeBtnText,
-                                        mannequinViewMode === 'torso' && styles.archetypeBtnTextActive,
-                                    ]}
-                                >
-                                    ✦ TORSO (STOCKMAN)
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-
-                    {/* SELECTOR DE DENSIDAD VISUAL (VISTA RESUMEN VS TODAS LAS COTAS) */}
-                    <View style={styles.densitySelectorWrap}>
-                        <Text style={styles.archetypeLabel}>MODO VISUAL:</Text>
-                        <View style={styles.archetypeButtonsRow}>
-                            <TouchableOpacity
-                                style={[
-                                    styles.archetypeBtn,
-                                    densityMode === 'summary' && styles.archetypeBtnActive,
-                                ]}
-                                onPress={() => setDensityMode('summary')}
-                                activeOpacity={0.8}
-                            >
-                                <Text
-                                    style={[
-                                        styles.archetypeBtnText,
-                                        densityMode === 'summary' && styles.archetypeBtnTextActive,
-                                    ]}
-                                >
-                                    ✦ RESUMEN (5)
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={[
-                                    styles.archetypeBtn,
-                                    densityMode === 'all' && styles.archetypeBtnActive,
-                                ]}
-                                onPress={() => setDensityMode('all')}
-                                activeOpacity={0.8}
-                            >
-                                <Text
-                                    style={[
-                                        styles.archetypeBtnText,
-                                        densityMode === 'all' && styles.archetypeBtnTextActive,
-                                    ]}
-                                >
-                                    ✦ TODAS LAS COTAS
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-
-                    {/* SELECTOR DE PERSPECTIVA ANATÓMICA (FRONTAL VS POSTERIOR / ESPALDA) */}
-                    <View style={styles.perspectiveSelectorWrap}>
-                        <Text style={styles.archetypeLabel}>PERSPECTIVA:</Text>
-                        <View style={styles.archetypeButtonsRow}>
-                            <TouchableOpacity
-                                style={[
-                                    styles.archetypeBtn,
-                                    viewPerspective === 'front' && styles.archetypeBtnActive,
-                                ]}
-                                onPress={() => setViewPerspective('front')}
-                                activeOpacity={0.8}
-                            >
-                                <Text
-                                    style={[
-                                        styles.archetypeBtnText,
-                                        viewPerspective === 'front' && styles.archetypeBtnTextActive,
-                                    ]}
-                                >
-                                    ✦ FRONTAL
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={[
-                                    styles.archetypeBtn,
-                                    viewPerspective === 'back' && styles.archetypeBtnActive,
-                                    mannequinViewMode === 'torso' && styles.archetypeBtnDisabled,
-                                ]}
-                                onPress={() => {
-                                    if (mannequinViewMode === 'torso') {
-                                        setMannequinViewMode('full_body');
-                                    }
-                                    setViewPerspective('back');
-                                }}
-                                activeOpacity={0.8}
-                            >
-                                <Text
-                                    style={[
-                                        styles.archetypeBtnText,
-                                        viewPerspective === 'back' && styles.archetypeBtnTextActive,
-                                    ]}
-                                >
-                                    ✦ POSTERIOR
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-
-                    {/* SELECTOR DE ARQUETIPO CORPORAL (MUJER, HOMBRE, NIÑA, NIÑO) */}
-                    <View style={styles.archetypeSelectorWrap}>
-                        <Text style={styles.archetypeLabel}>ARQUETIPO CORPORAL:</Text>
-                        <View style={styles.archetypeButtonsRow}>
-                            {(
-                                [
-                                    { id: 'woman', label: 'MUJER' },
-                                    { id: 'man', label: 'HOMBRE' },
-                                    { id: 'girl', label: 'NIÑA' },
-                                    { id: 'boy', label: 'NIÑO' },
-                                ] as const
-                            ).map((arch) => (
+                            {onToggleCollapse && (
                                 <TouchableOpacity
-                                    key={arch.id}
-                                    style={[
-                                        styles.archetypeBtn,
-                                        demographic === arch.id && styles.archetypeBtnActive,
-                                    ]}
-                                    onPress={() => setDemographic(arch.id)}
+                                    style={styles.collapseToggleBtn}
+                                    onPress={onToggleCollapse}
                                     activeOpacity={0.8}
                                 >
-                                    <Text
-                                        style={[
-                                            styles.archetypeBtnText,
-                                            demographic === arch.id && styles.archetypeBtnTextActive,
-                                        ]}
-                                    >
-                                        {arch.label}
-                                    </Text>
+                                    <Text style={styles.collapseToggleBtnText}>⌃ Ocultar maniquí</Text>
                                 </TouchableOpacity>
-                            ))}
+                            )}
                         </View>
                     </View>
-                </View>
-            </View>
-            </>
+
+                    {/* BARRA CONTEXTUAL: SESIÓN UTILIZADA Y MEDIDAS ACTIVAS */}
+                    <View style={styles.contextBanner}>
+                        <View style={styles.contextBannerLeft}>
+                            <Text style={styles.contextBannerLabel}>
+                                {session || clientName ? 'SESIÓN UTILIZADA' : 'PERFIL ANATÓMICO DE REFERENCIA'}
+                            </Text>
+                            <Text style={styles.contextBannerName}>
+                                {session
+                                    ? `v${session.version_number} · ${formatSessionDate(session.session_date)} · ${session.status === 'completed' ? 'FINALIZADA' : 'ACTIVA'}`
+                                    : (referenceProfileLabel ? referenceProfileLabel.toUpperCase() : (clientName ? 'SIN SESIÓN REGISTRADA' : 'BASE DE TALLER'))}
+                            </Text>
+                            <Text style={styles.contextBannerSub}>
+                                {sessionAnalysis.bodyCount > 0
+                                    ? `✓ ${sessionAnalysis.bodyCount} de ${sessionAnalysis.totalApplicableBody} medidas corporales del catálogo registradas (Busto: ${proportions.bustCm} cm · Cintura: ${proportions.waistCm} cm · Cadera: ${proportions.hipCm} cm)`
+                                    : 'Sin datos anatómicos suficientes'}
+                            </Text>
+                        </View>
+
+                        {/* SELECTORES CONTEXTUALES: VISTA ANATÓMICA, MODO VISUAL, PERSPECTIVA Y ARQUETIPO CORPORAL */}
+                        <View style={styles.contextBannerRight}>
+                            {/* SELECTOR DE VISTA DEL MANIQUÍ (CUERPO COMPLETO PARAMÉTRICO VS TORSO STOCKMAN) */}
+                            <View style={styles.viewModeSelectorWrap}>
+                                <Text style={styles.archetypeLabel}>VISTA ANATÓMICA:</Text>
+                                <View style={styles.archetypeButtonsRow}>
+                                    <TouchableOpacity
+                                        style={[
+                                            styles.archetypeBtn,
+                                            mannequinViewMode === 'full_body' && styles.archetypeBtnActive,
+                                        ]}
+                                        onPress={() => setMannequinViewMode('full_body')}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.archetypeBtnText,
+                                                mannequinViewMode === 'full_body' && styles.archetypeBtnTextActive,
+                                            ]}
+                                        >
+                                            ✦ CUERPO COMPLETO
+                                        </Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[
+                                            styles.archetypeBtn,
+                                            mannequinViewMode === 'torso' && styles.archetypeBtnActive,
+                                        ]}
+                                        onPress={() => {
+                                            if (selectedMeasureCode && TORSO_EXCLUDED_COTA_CODES.has(selectedMeasureCode)) {
+                                                onSelectMeasureCode?.(null);
+                                            }
+                                            setMannequinViewMode('torso');
+                                            setViewPerspective('front');
+                                            if (selectedCategory === 'arms' || selectedCategory === 'lower') {
+                                                setSelectedCategory('all');
+                                            }
+                                        }}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.archetypeBtnText,
+                                                mannequinViewMode === 'torso' && styles.archetypeBtnTextActive,
+                                            ]}
+                                        >
+                                            ✦ TORSO (STOCKMAN)
+                                        </Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+
+                            {/* SELECTOR DE DENSIDAD VISUAL (VISTA RESUMEN VS TODAS LAS COTAS) */}
+                            <View style={styles.densitySelectorWrap}>
+                                <Text style={styles.archetypeLabel}>MODO VISUAL:</Text>
+                                <View style={styles.archetypeButtonsRow}>
+                                    <TouchableOpacity
+                                        style={[
+                                            styles.archetypeBtn,
+                                            densityMode === 'summary' && styles.archetypeBtnActive,
+                                        ]}
+                                        onPress={() => setDensityMode('summary')}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.archetypeBtnText,
+                                                densityMode === 'summary' && styles.archetypeBtnTextActive,
+                                            ]}
+                                        >
+                                            ✦ RESUMEN (5)
+                                        </Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[
+                                            styles.archetypeBtn,
+                                            densityMode === 'all' && styles.archetypeBtnActive,
+                                        ]}
+                                        onPress={() => setDensityMode('all')}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.archetypeBtnText,
+                                                densityMode === 'all' && styles.archetypeBtnTextActive,
+                                            ]}
+                                        >
+                                            ✦ TODAS LAS COTAS
+                                        </Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+
+                            {/* SELECTOR DE PERSPECTIVA ANATÓMICA (FRONTAL VS POSTERIOR / ESPALDA) */}
+                            <View style={styles.perspectiveSelectorWrap}>
+                                <Text style={styles.archetypeLabel}>PERSPECTIVA:</Text>
+                                <View style={styles.archetypeButtonsRow}>
+                                    <TouchableOpacity
+                                        style={[
+                                            styles.archetypeBtn,
+                                            viewPerspective === 'front' && styles.archetypeBtnActive,
+                                        ]}
+                                        onPress={() => setViewPerspective('front')}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.archetypeBtnText,
+                                                viewPerspective === 'front' && styles.archetypeBtnTextActive,
+                                            ]}
+                                        >
+                                            ✦ FRONTAL
+                                        </Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={[
+                                            styles.archetypeBtn,
+                                            viewPerspective === 'back' && styles.archetypeBtnActive,
+                                            mannequinViewMode === 'torso' && styles.archetypeBtnDisabled,
+                                        ]}
+                                        onPress={() => {
+                                            if (mannequinViewMode === 'torso') {
+                                                setMannequinViewMode('full_body');
+                                            }
+                                            setViewPerspective('back');
+                                        }}
+                                        activeOpacity={0.8}
+                                    >
+                                        <Text
+                                            style={[
+                                                styles.archetypeBtnText,
+                                                viewPerspective === 'back' && styles.archetypeBtnTextActive,
+                                            ]}
+                                        >
+                                            ✦ POSTERIOR
+                                        </Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+
+                            {/* SELECTOR DE ARQUETIPO CORPORAL (MUJER, HOMBRE, NIÑA, NIÑO) */}
+                            <View style={styles.archetypeSelectorWrap}>
+                                <Text style={styles.archetypeLabel}>ARQUETIPO CORPORAL:</Text>
+                                <View style={styles.archetypeButtonsRow}>
+                                    {(
+                                        [
+                                            { id: 'woman', label: 'MUJER' },
+                                            { id: 'man', label: 'HOMBRE' },
+                                            { id: 'girl', label: 'NIÑA' },
+                                            { id: 'boy', label: 'NIÑO' },
+                                        ] as const
+                                    ).map((arch) => (
+                                        <TouchableOpacity
+                                            key={arch.id}
+                                            style={[
+                                                styles.archetypeBtn,
+                                                demographic === arch.id && styles.archetypeBtnActive,
+                                            ]}
+                                            onPress={() => setDemographic(arch.id)}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text
+                                                style={[
+                                                    styles.archetypeBtnText,
+                                                    demographic === arch.id && styles.archetypeBtnTextActive,
+                                                ]}
+                                            >
+                                                {arch.label}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
+                            </View>
+                        </View>
+                    </View>
+                </>
             )}
 
             {/* AVISO EDITORIAL CUANDO SE SELECCIONA LA VISTA DE TORSO DE SASTRERÍA */}
@@ -887,38 +888,38 @@ export function AtelierGrandAnatomicalMannequin({
 
             {/* SELECTOR DE CATEGORÍAS ANATÓMICAS (EN EMBEDDED SE OCULTA SI EL INSPECTOR LATERAL YA LO CONTROLA) */}
             {!embeddedInModal && (
-            <View style={styles.categoryTabsRow}>
-                {(
-                    [
-                        { id: 'all', label: densityMode === 'summary' ? 'COTAS PRINCIPALES (5)' : `TODAS LAS COTAS (${mannequinViewMode === 'full_body' ? '24' : '15'})` },
-                        { id: 'bust_torso', label: 'BUSTO Y TÓRAX' },
-                        { id: 'waist_hip', label: 'CINTURA Y CADERA' },
-                        { id: 'back_neck', label: 'ESPALDA Y CUELLO' },
-                        { id: 'arms', label: 'BRAZOS Y MANGA' },
-                        { id: 'lower', label: 'INFERIOR Y LARGOS' },
-                    ] as const
-                ).map((cat) => {
-                    const isSelected = selectedCategory === cat.id;
-                    return (
-                        <TouchableOpacity
-                            key={cat.id}
-                            style={[styles.categoryTab, isSelected && styles.categoryTabActive]}
-                            onPress={() => handleSelectCategory(cat.id)}
-                            activeOpacity={0.8}
-                        >
-                            <View style={styles.categoryTabInner}>
-                                {getCategoryCoutureIcon(cat.id, {
-                                    size: 13,
-                                    color: isSelected ? '#FFFFFF' : '#A0998E',
-                                })}
-                                <Text style={[styles.categoryTabText, isSelected && styles.categoryTabTextActive]}>
-                                    {cat.label}
-                                </Text>
-                            </View>
-                        </TouchableOpacity>
-                    );
-                })}
-            </View>
+                <View style={styles.categoryTabsRow}>
+                    {(
+                        [
+                            { id: 'all', label: densityMode === 'summary' ? 'COTAS PRINCIPALES (5)' : `TODAS LAS COTAS (${mannequinViewMode === 'full_body' ? '24' : '15'})` },
+                            { id: 'bust_torso', label: 'BUSTO Y TÓRAX' },
+                            { id: 'waist_hip', label: 'CINTURA Y CADERA' },
+                            { id: 'back_neck', label: 'ESPALDA Y CUELLO' },
+                            { id: 'arms', label: 'BRAZOS Y MANGA' },
+                            { id: 'lower', label: 'INFERIOR Y LARGOS' },
+                        ] as const
+                    ).map((cat) => {
+                        const isSelected = selectedCategory === cat.id;
+                        return (
+                            <TouchableOpacity
+                                key={cat.id}
+                                style={[styles.categoryTab, isSelected && styles.categoryTabActive]}
+                                onPress={() => handleSelectCategory(cat.id)}
+                                activeOpacity={0.8}
+                            >
+                                <View style={styles.categoryTabInner}>
+                                    {getCategoryCoutureIcon(cat.id, {
+                                        size: 13,
+                                        color: isSelected ? '#FFFFFF' : '#A0998E',
+                                    })}
+                                    <Text style={[styles.categoryTabText, isSelected && styles.categoryTabTextActive]}>
+                                        {cat.label}
+                                    </Text>
+                                </View>
+                            </TouchableOpacity>
+                        );
+                    })}
+                </View>
             )}
 
             {/* AVISO DE CONMUTACIÓN AUTOMÁTICA DE VISTA */}
@@ -1652,18 +1653,18 @@ export function AtelierGrandAnatomicalMannequin({
                             const lineOpacity = isSelected || isInspected
                                 ? 1.0
                                 : isDimmed
-                                ? 0.0 // Oculta la directriz para no saturar visualmente el cuerpo
-                                : isMatchCat
-                                ? (selectedCategory === 'all' ? 0.75 : 0.95)
-                                : 0.15;
+                                    ? 0.0 // Oculta la directriz para no saturar visualmente el cuerpo
+                                    : isMatchCat
+                                        ? (selectedCategory === 'all' ? 0.75 : 0.95)
+                                        : 0.15;
 
                             const strokeColor = isInspected || isSelected
                                 ? '#D4AF37'
                                 : (item.isPrimary || isSummaryHighlight)
-                                ? '#E5C788'
-                                : item.isRegistered
-                                ? '#38BDF8'
-                                : '#64748B';
+                                    ? '#E5C788'
+                                    : item.isRegistered
+                                        ? '#38BDF8'
+                                        : '#64748B';
 
                             const strokeW = isInspected || isSelected ? 2.2 : (item.isPrimary || isSummaryHighlight) ? 1.5 : 0.9;
                             const span = isLongitudinalMeasure(item.code) ? longitudinalSpans[item.code] : undefined;
@@ -1886,57 +1887,116 @@ export function AtelierGrandAnatomicalMannequin({
                 </View>
             </View>
 
+            {/* BANDEJA TÁCTIL RESPONSIVE PARA CELULAR Y TABLETA (cuando stageScale < 0.85) */}
+            {stageScale < 0.85 && displayedLabels.length > 0 && (
+                <View style={styles.mobileCotasTray}>
+                    <Text style={styles.mobileCotasTrayEyebrow}>
+                        ✦ LECTURA TÁCTIL DE COTAS ({displayedLabels.length}) · TOCA UNA MEDIDA PARA RESALTAR EN EL MANIQUÍ
+                    </Text>
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.mobileCotasScrollContent}
+                    >
+                        {displayedLabels.map((item) => {
+                            const isSelected = selectedMeasureCode === item.code;
+                            const mmVal = measurementsMm[item.code];
+                            const cmText =
+                                typeof mmVal === 'number' && Number.isFinite(mmVal) && mmVal > 0
+                                    ? `${Math.round((mmVal / 10) * 10) / 10} cm`
+                                    : 'Pendiente';
+                            return (
+                                <TouchableOpacity
+                                    key={`tray-${item.code}`}
+                                    style={[
+                                        styles.mobileCotaChip,
+                                        isSelected && styles.mobileCotaChipActive,
+                                    ]}
+                                    onPress={() => {
+                                        onSelectMeasureCode?.(isSelected ? null : item.code);
+                                        if (!embeddedInModal) {
+                                            const originalDef = ANATOMICAL_COTAS_MAPPING.find(
+                                                (c) => c.code === item.code
+                                            );
+                                            if (originalDef) setInspectedCota(originalDef);
+                                        }
+                                    }}
+                                    activeOpacity={0.85}
+                                >
+                                    <Text
+                                        style={[
+                                            styles.mobileCotaChipLabel,
+                                            isSelected && styles.mobileCotaChipLabelActive,
+                                        ]}
+                                        numberOfLines={1}
+                                    >
+                                        {item.label}
+                                    </Text>
+                                    <Text
+                                        style={[
+                                            styles.mobileCotaChipValue,
+                                            isSelected && styles.mobileCotaChipValueActive,
+                                        ]}
+                                    >
+                                        {cmText}
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </ScrollView>
+                </View>
+            )}
 
             {/* PIE DE TALLER CON ACCIONES OPERATIVAS Y RECTIFICACIÓN HISTÓRICA (OMITIDO EN EMBEDDED) */}
             {!embeddedInModal && (
-            <View style={styles.grandFooter}>
-                <View style={styles.footerInfoBox}>
-                    <Text style={styles.footerInfoTitle}>📐 REGISTRO ANTROPOMÉTRICO OFICIAL</Text>
-                    <Text style={styles.footerInfoSub}>
-                        {activeCompatibleCotasCount} de {totalCompatibleCotas} cotas calibradas milimétricamente en este maniquí ({sessionAnalysis.totalRegistered} medidas totales registradas).
-                    </Text>
+                <View style={styles.grandFooter}>
+                    <View style={styles.footerInfoBox}>
+                        <Text style={styles.footerInfoTitle}>📐 REGISTRO ANTROPOMÉTRICO OFICIAL</Text>
+                        <Text style={styles.footerInfoSub}>
+                            {activeCompatibleCotasCount} de {totalCompatibleCotas} cotas calibradas milimétricamente en este maniquí ({sessionAnalysis.totalRegistered} medidas totales registradas).
+                        </Text>
+                    </View>
+
+                    <View style={styles.footerActionsRow}>
+                        {onOpenExport && (
+                            <TouchableOpacity
+                                style={styles.footerActionBtnExport}
+                                onPress={onOpenExport}
+                                activeOpacity={0.8}
+                                accessibilityRole="button"
+                                accessibilityLabel="Exportar expediente y maniquí"
+                            >
+                                <Text style={styles.footerActionBtnExportText}>✦ Exportar ⌄</Text>
+                            </TouchableOpacity>
+                        )}
+
+                        {onNewSession && (
+                            <TouchableOpacity
+                                style={styles.footerActionBtnSecondary}
+                                onPress={onNewSession}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={styles.footerActionBtnSecondaryText}>
+                                    {session ? '+ Nueva sesión' : '+ Nueva Medida'}
+                                </Text>
+                            </TouchableOpacity>
+                        )}
+
+                        {onRectify && (
+                            <TouchableOpacity
+                                style={styles.footerActionBtnPrimary}
+                                onPress={onRectify}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={styles.footerActionBtnPrimaryText}>
+                                    {session
+                                        ? `✏️ Rectificar sesión (v${session.version_number + 1})`
+                                        : '⚡ Rectificar / Editar'}
+                                </Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
                 </View>
-
-                <View style={styles.footerActionsRow}>
-                    {onOpenExport && (
-                        <TouchableOpacity
-                            style={styles.footerActionBtnExport}
-                            onPress={onOpenExport}
-                            activeOpacity={0.8}
-                            accessibilityRole="button"
-                            accessibilityLabel="Exportar expediente y maniquí"
-                        >
-                            <Text style={styles.footerActionBtnExportText}>✦ Exportar ⌄</Text>
-                        </TouchableOpacity>
-                    )}
-
-                    {onNewSession && (
-                        <TouchableOpacity
-                            style={styles.footerActionBtnSecondary}
-                            onPress={onNewSession}
-                            activeOpacity={0.8}
-                        >
-                            <Text style={styles.footerActionBtnSecondaryText}>
-                                {session ? '+ Nueva sesión' : '+ Nueva Medida'}
-                            </Text>
-                        </TouchableOpacity>
-                    )}
-
-                    {onRectify && (
-                        <TouchableOpacity
-                            style={styles.footerActionBtnPrimary}
-                            onPress={onRectify}
-                            activeOpacity={0.8}
-                        >
-                            <Text style={styles.footerActionBtnPrimaryText}>
-                                {session
-                                    ? `✏️ Rectificar sesión (v${session.version_number + 1})`
-                                    : '⚡ Rectificar / Editar'}
-                            </Text>
-                        </TouchableOpacity>
-                    )}
-                </View>
-            </View>
             )}
 
             {/* MODAL COMPARTIDO DE GUÍA VISUAL Y FOTOGRÁFICA DE ALTA COSTURA */}
@@ -2753,5 +2813,56 @@ const styles = StyleSheet.create({
         marginVertical: 0,
         borderWidth: 0,
         backgroundColor: 'transparent',
+    },
+    mobileCotasTray: {
+        marginTop: 8,
+        marginBottom: 4,
+        paddingVertical: 10,
+        paddingHorizontal: 10,
+        borderRadius: 12,
+        backgroundColor: 'rgba(255, 255, 255, 0.04)',
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.25)',
+        gap: 8,
+    },
+    mobileCotasTrayEyebrow: {
+        fontSize: 10,
+        fontWeight: '700',
+        letterSpacing: 0.7,
+        color: '#C8A870',
+    },
+    mobileCotasScrollContent: {
+        gap: 8,
+        paddingRight: 8,
+    },
+    mobileCotaChip: {
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+        borderRadius: 10,
+        backgroundColor: '#1E1A16',
+        borderWidth: 1,
+        borderColor: 'rgba(200, 168, 112, 0.3)',
+        minWidth: 112,
+        gap: 2,
+    },
+    mobileCotaChipActive: {
+        backgroundColor: '#C8A870',
+        borderColor: '#FAF6EE',
+    },
+    mobileCotaChipLabel: {
+        fontSize: 10.5,
+        fontWeight: '700',
+        color: '#D7CBB8',
+    },
+    mobileCotaChipLabelActive: {
+        color: '#171411',
+    },
+    mobileCotaChipValue: {
+        fontSize: 15,
+        fontWeight: '800',
+        color: '#FAF6EE',
+    },
+    mobileCotaChipValueActive: {
+        color: '#171411',
     },
 });

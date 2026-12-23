@@ -26,6 +26,7 @@ export interface AtelierNumericKeypadProps {
     minMm?: number;
     maxMm?: number;
     onConfirmValue: (valCm: number) => void;
+    onClearValue?: () => void;
     onPrevMeasure?: () => void;
     onNextMeasure?: () => void;
     hasPrev?: boolean;
@@ -40,6 +41,7 @@ export const AtelierNumericKeypad: React.FC<AtelierNumericKeypadProps> = ({
     minMm,
     maxMm,
     onConfirmValue,
+    onClearValue,
     onPrevMeasure,
     onNextMeasure,
     hasPrev = false,
@@ -99,7 +101,8 @@ export const AtelierNumericKeypad: React.FC<AtelierNumericKeypadProps> = ({
 
     const handleClear = useCallback(() => {
         setInputStr('');
-    }, []);
+        onClearValue?.();
+    }, [onClearValue]);
 
     const handleAdjustment = useCallback((delta: number) => {
         const base = isValidNumber ? parsedNum : 0;

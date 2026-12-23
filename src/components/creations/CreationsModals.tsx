@@ -3,14 +3,18 @@
 // Archivo: src/components/creations/CreationsModals.tsx
 // ==============================================================================
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    Image,
+    ImageBackground,
     Modal,
+    Platform,
     ScrollView,
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import { GARMENT_PACKAGES } from '../../engine/pattern/catalog/garmentPackages';
@@ -19,10 +23,27 @@ import { Client } from '../../types/client';
 import { Creation, CreationType } from '../../types/creation';
 import { MeasurementSession } from '../../types/pattern/measurement';
 import { GarmentType } from '../../types/pattern/pattern';
-import { MeasuredPerson } from '../../types/personGroup';
+import { DEMOGRAPHIC_LABELS, MeasuredPerson } from '../../types/personGroup';
 import { styles } from './creationsModuleStyles';
-import { TYPE_LABELS } from './creationsModel';
+import { CREATION_EDITORIAL_IMAGES, DEFAULT_CREATION_IMAGE, TYPE_LABELS } from './creationsModel';
 export { TYPE_LABELS };
+
+function addDaysIso(days: number): string {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+}
+
+function getInitials(name?: string | null): string {
+    const clean = (name || '').trim();
+    if (!clean) return 'AT';
+    const parts = clean.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    return clean.slice(0, 2).toUpperCase();
+}
 
 export interface CreationsModalsProps {
     // Modal 1: Crear
@@ -50,6 +71,11 @@ export interface CreationsModalsProps {
     setFormDescription: (val: string) => void;
     formNotes: string;
     setFormNotes: (val: string) => void;
+    formPhotoPreviewUrl: string | null;
+    uploadingPhoto: boolean;
+    photoError: string | null;
+    handlePickCreationPhoto: () => void;
+    handleRemoveCreationPhoto: () => void;
     createModalError: string | null;
     formSubmitting: boolean;
     handleCreateCreation: () => void;
@@ -93,6 +119,11 @@ export const CreationsModals: React.FC<CreationsModalsProps> = ({
     setFormDescription,
     formNotes,
     setFormNotes,
+    formPhotoPreviewUrl,
+    uploadingPhoto,
+    photoError,
+    handlePickCreationPhoto,
+    handleRemoveCreationPhoto,
     createModalError,
     formSubmitting,
     handleCreateCreation,
@@ -106,6 +137,92 @@ export const CreationsModals: React.FC<CreationsModalsProps> = ({
     clientSessions,
     handleSelectSessionToLink,
 }) => {
+    const { width: viewportWidth } = useWindowDimensions();
+    const isWideModal = viewportWidth >= 760;
+
+    const [clientSearch, setClientSearch] = useState('');
+    const [showTestClientsInModal, setShowTestClientsInModal] = useState(false);
+    const [clientPage, setClientPage] = useState(1);
+    const [personSearch, setPersonSearch] = useState('');
+    const [personPage, setPersonPage] = useState(1);
+
+    const CLIENT_MODAL_PAGE_SIZE = 8;
+    const PERSON_MODAL_PAGE_SIZE = 8;
+
+    const selectedClientObj = useMemo(
+        () => clients.find((c) => c.id === formClientId) || null,
+        [clients, formClientId]
+    );
+    const selectedPersonObj = useMemo(
+        () => (formPersonId ? clientPersons.find((p) => p.id === formPersonId) || null : null),
+        [clientPersons, formPersonId]
+    );
+
+    const livePreviewImageSource = useMemo(() => {
+        if (formPhotoPreviewUrl) return { uri: formPhotoPreviewUrl };
+        const garmentKey = (formGarmentType || 'bodice').toLowerCase();
+        return CREATION_EDITORIAL_IMAGES[garmentKey] || CREATION_EDITORIAL_IMAGES.bodice || DEFAULT_CREATION_IMAGE;
+    }, [formPhotoPreviewUrl, formGarmentType]);
+
+    const selectedGarmentName = useMemo(() => {
+        if (!formGarmentType) return 'Prenda base por definir';
+        const pkg = (GARMENT_PACKAGES as Record<string, { name: string }>)[formGarmentType];
+        return pkg?.name || formGarmentType;
+    }, [formGarmentType]);
+
+    const testClientRegex = /^\s*\[(E2E|PILOTO|TEST)/i;
+    const testClientsCount = useMemo(
+        () => clients.filter((c) => testClientRegex.test(c.full_name || '')).length,
+        [clients]
+    );
+    const filteredClients = useMemo(() => {
+        const q = clientSearch.trim().toLowerCase();
+        return clients.filter((c) => {
+            if (!showTestClientsInModal && testClientRegex.test(c.full_name || '') && c.id !== formClientId) {
+                return false;
+            }
+            if (q && !(c.full_name || '').toLowerCase().includes(q)) return false;
+            return true;
+        });
+    }, [clients, clientSearch, showTestClientsInModal, formClientId]);
+
+    const totalClientPages = Math.max(1, Math.ceil(filteredClients.length / CLIENT_MODAL_PAGE_SIZE));
+    const safeClientPage = Math.min(clientPage, totalClientPages);
+    const pagedClients = useMemo(
+        () =>
+            filteredClients.slice(
+                (safeClientPage - 1) * CLIENT_MODAL_PAGE_SIZE,
+                safeClientPage * CLIENT_MODAL_PAGE_SIZE
+            ),
+        [filteredClients, safeClientPage]
+    );
+
+    const filteredPersons = useMemo(() => {
+        const q = personSearch.trim().toLowerCase();
+        if (!q) return clientPersons;
+        return clientPersons.filter((p) => (p.full_name || '').toLowerCase().includes(q));
+    }, [clientPersons, personSearch]);
+
+    const totalPersonPages = Math.max(1, Math.ceil(filteredPersons.length / PERSON_MODAL_PAGE_SIZE));
+    const safePersonPage = Math.min(personPage, totalPersonPages);
+    const pagedPersons = useMemo(
+        () =>
+            filteredPersons.slice(
+                (safePersonPage - 1) * PERSON_MODAL_PAGE_SIZE,
+                safePersonPage * PERSON_MODAL_PAGE_SIZE
+            ),
+        [filteredPersons, safePersonPage]
+    );
+
+    const creationPersonId = selectedCreation?.person_id || null;
+    const relevantSessions = useMemo(() => {
+        if (creationPersonId) {
+            const byPerson = clientSessions.filter((s) => s.person_id === creationPersonId);
+            if (byPerson.length > 0) return byPerson;
+        }
+        return clientSessions;
+    }, [clientSessions, creationPersonId]);
+
     return (
         <>
             {/* MODAL 1: CREAR NUEVA CREACIÓN */}
@@ -118,105 +235,337 @@ export const CreationsModals: React.FC<CreationsModalsProps> = ({
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalCard}>
                         <View style={styles.modalHeader}>
-                            <Text style={styles.modalTitle}>+ Nueva Creación de Alta Costura</Text>
-                            <TouchableOpacity onPress={() => setIsCreateModalOpen(false)}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.modalEyebrow}>✦ MÓDULO 03 · NUEVO ENCARGO</Text>
+                                <Text style={styles.modalTitle}>Nueva Creación de Alta Costura</Text>
+                            </View>
+                            <TouchableOpacity
+                                onPress={() => setIsCreateModalOpen(false)}
+                                style={styles.modalCloseCircle}
+                            >
                                 <Text style={styles.modalCloseText}>✕</Text>
                             </TouchableOpacity>
                         </View>
 
                         <ScrollView contentContainerStyle={styles.modalFormContent}>
-                            {/* Selector de Clienta */}
-                            <Text style={styles.formLabel}>Clienta * (Obligatoria)</Text>
-                            <ScrollView
-                                horizontal
-                                showsHorizontalScrollIndicator={false}
-                                contentContainerStyle={styles.clientSelectorScroll}
-                            >
-                                {clients.map((cli) => (
-                                    <TouchableOpacity
-                                        key={cli.id}
-                                        style={[
-                                            styles.clientSelectChip,
-                                            formClientId === cli.id && styles.clientSelectChipActive,
-                                        ]}
-                                        onPress={() => setFormClientId(cli.id)}
-                                    >
-                                        <Text
-                                            style={[
-                                                styles.clientSelectChipText,
-                                                formClientId === cli.id && styles.clientSelectChipTextActive,
-                                            ]}
-                                        >
-                                            {cli.full_name}
+                            {/* ZONA SUPERIOR 2 COLUMNAS: Selectores de Clienta/Destinatario (izq) + Tarjeta Visual del Encargo en vivo (der) */}
+                            <View style={[styles.modalTopSplit, isWideModal && styles.modalTopSplitWide]}>
+                                <View style={isWideModal ? styles.modalTopLeftCol : undefined}>
+                                    {/* Selector de Clienta con buscador, filtro de pruebas, grilla adaptable y paginación */}
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 2, marginBottom: 8 }}>
+                                        <Text style={[styles.formLabel, { marginTop: 0, marginBottom: 0 }]}>
+                                            Clienta * (Obligatoria · {filteredClients.length})
                                         </Text>
-                                    </TouchableOpacity>
-                                ))}
-                            </ScrollView>
-
-                            {/* Selector opcional: ¿Para quién es la prenda? (Personas asociadas a la clienta) */}
-                            <View style={styles.personSelectorSection}>
-                                <Text style={styles.formLabel}>¿Para quién es la prenda? (Opcional)</Text>
-                                {loadingPersons ? (
-                                    <View style={styles.personLoadingRow}>
-                                        <ActivityIndicator size="small" color={colors.champagneGold} />
-                                        <Text style={styles.personLoadingText}>Cargando personas asociadas...</Text>
-                                    </View>
-                                ) : personsError ? (
-                                    <Text style={styles.personErrorText}>{personsError}</Text>
-                                ) : (
-                                    <ScrollView
-                                        horizontal
-                                        showsHorizontalScrollIndicator={false}
-                                        contentContainerStyle={styles.clientSelectorScroll}
-                                    >
-                                        {/* Opción 1: Clienta Titular / Sin persona específica */}
-                                        <TouchableOpacity
-                                            style={[
-                                                styles.personSelectChip,
-                                                formPersonId === null && styles.personSelectChipActive,
-                                            ]}
-                                            onPress={() => setFormPersonId(null)}
-                                        >
-                                            <Text
-                                                style={[
-                                                    styles.personSelectChipText,
-                                                    formPersonId === null && styles.personSelectChipTextActive,
-                                                ]}
+                                        {testClientsCount > 0 && (
+                                            <TouchableOpacity
+                                                onPress={() => {
+                                                    setShowTestClientsInModal((v) => !v);
+                                                    setClientPage(1);
+                                                }}
                                             >
-                                                👤 Para la Clienta Titular
-                                            </Text>
-                                        </TouchableOpacity>
-
-                                        {/* Opción 2..N: Personas físicas registradas bajo esta clienta */}
-                                        {clientPersons.map((p) => {
-                                            const isSelected = formPersonId === p.id;
-                                            return (
+                                                <Text style={{ fontSize: 11, color: '#8A6A4A', fontWeight: '700' }}>
+                                                    {showTestClientsInModal ? 'Ocultar pruebas' : `Mostrar pruebas (${testClientsCount})`}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
+                                    {clients.length > 5 && (
+                                        <TextInput
+                                            style={[styles.formInput, { marginBottom: 10 }]}
+                                            placeholder="Buscar clienta por nombre..."
+                                            placeholderTextColor={colors.textMuted}
+                                            value={clientSearch}
+                                            onChangeText={(txt) => {
+                                                setClientSearch(txt);
+                                                setClientPage(1);
+                                            }}
+                                        />
+                                    )}
+                                    {pagedClients.length === 0 ? (
+                                        <Text style={styles.personEmptyHint}>
+                                            No se encontraron clientas que coincidan con &ldquo;{clientSearch.trim()}&rdquo;.
+                                        </Text>
+                                    ) : (
+                                        <View style={styles.modalChipGrid}>
+                                            {pagedClients.map((cli) => (
                                                 <TouchableOpacity
-                                                    key={p.id}
+                                                    key={cli.id}
                                                     style={[
-                                                        styles.personSelectChip,
-                                                        isSelected && styles.personSelectChipActive,
+                                                        styles.clientSelectChip,
+                                                        formClientId === cli.id && styles.clientSelectChipActive,
                                                     ]}
-                                                    onPress={() => setFormPersonId(p.id)}
+                                                    onPress={() => {
+                                                        setFormClientId(cli.id);
+                                                        setPersonSearch('');
+                                                        setPersonPage(1);
+                                                    }}
                                                 >
                                                     <Text
                                                         style={[
-                                                            styles.personSelectChipText,
-                                                            isSelected && styles.personSelectChipTextActive,
+                                                            styles.clientSelectChipText,
+                                                            formClientId === cli.id && styles.clientSelectChipTextActive,
                                                         ]}
                                                     >
-                                                        {p.full_name} ({p.demographic_category})
+                                                        {cli.full_name}
                                                     </Text>
                                                 </TouchableOpacity>
-                                            );
-                                        })}
-                                    </ScrollView>
-                                )}
-                                {!loadingPersons && clientPersons.length === 0 && !personsError && (
-                                    <Text style={styles.personEmptyHint}>
-                                        Sin personas adicionales registradas para esta clienta. Se asignará directamente a su perfil titular.
-                                    </Text>
-                                )}
+                                            ))}
+                                        </View>
+                                    )}
+                                    {totalClientPages > 1 && (
+                                        <View style={styles.modalPagerRow}>
+                                            <TouchableOpacity
+                                                style={[
+                                                    styles.modalPagerBtn,
+                                                    safeClientPage <= 1 && styles.modalPagerBtnDisabled,
+                                                ]}
+                                                disabled={safeClientPage <= 1}
+                                                onPress={() => setClientPage((p) => Math.max(1, p - 1))}
+                                            >
+                                                <Text style={styles.modalPagerBtnText}>← Ant.</Text>
+                                            </TouchableOpacity>
+                                            <Text style={styles.modalPagerLabel}>
+                                                Pág. {safeClientPage} de {totalClientPages} · {filteredClients.length} clientas
+                                            </Text>
+                                            <TouchableOpacity
+                                                style={[
+                                                    styles.modalPagerBtn,
+                                                    safeClientPage >= totalClientPages && styles.modalPagerBtnDisabled,
+                                                ]}
+                                                disabled={safeClientPage >= totalClientPages}
+                                                onPress={() => setClientPage((p) => Math.min(totalClientPages, p + 1))}
+                                            >
+                                                <Text style={styles.modalPagerBtnText}>Sig. →</Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    )}
+
+                                    {/* Selector opcional: ¿Para quién es la prenda? (Personas asociadas a la clienta) */}
+                                    <View style={styles.personSelectorSection}>
+                                        <Text style={[styles.formLabel, { marginTop: 0 }]}>
+                                            ¿Para quién es la prenda? (Opcional{clientPersons.length > 0 ? ` · ${clientPersons.length} registrados` : ''})
+                                        </Text>
+                                        {clientPersons.length > 4 && (
+                                            <TextInput
+                                                style={[styles.formInput, { marginBottom: 10 }]}
+                                                placeholder="Buscar alumno o integrante..."
+                                                placeholderTextColor={colors.textMuted}
+                                                value={personSearch}
+                                                onChangeText={(txt) => {
+                                                    setPersonSearch(txt);
+                                                    setPersonPage(1);
+                                                }}
+                                            />
+                                        )}
+                                        {loadingPersons ? (
+                                            <View style={styles.personLoadingRow}>
+                                                <ActivityIndicator size="small" color={colors.champagneGold} />
+                                                <Text style={styles.personLoadingText}>Cargando personas asociadas...</Text>
+                                            </View>
+                                        ) : personsError ? (
+                                            <Text style={styles.personErrorText}>{personsError}</Text>
+                                        ) : (
+                                            <>
+                                                <View style={styles.modalChipGrid}>
+                                                    {/* Opción 1: Clienta Titular / Sin persona específica */}
+                                                    <TouchableOpacity
+                                                        style={[
+                                                            styles.personSelectChip,
+                                                            formPersonId === null && styles.personSelectChipActive,
+                                                        ]}
+                                                        onPress={() => setFormPersonId(null)}
+                                                    >
+                                                        <Text
+                                                            style={[
+                                                                styles.personSelectChipText,
+                                                                formPersonId === null && styles.personSelectChipTextActive,
+                                                            ]}
+                                                        >
+                                                            👤 Para la Clienta Titular
+                                                        </Text>
+                                                    </TouchableOpacity>
+
+                                                    {/* Opción 2..N: Personas físicas registradas bajo esta clienta (paginadas) */}
+                                                    {pagedPersons.map((p) => {
+                                                        const isSelected = formPersonId === p.id;
+                                                        const demoLabel = DEMOGRAPHIC_LABELS[p.demographic_category] || p.demographic_category;
+                                                        return (
+                                                            <TouchableOpacity
+                                                                key={p.id}
+                                                                style={[
+                                                                    styles.personSelectChip,
+                                                                    isSelected && styles.personSelectChipActive,
+                                                                ]}
+                                                                onPress={() => setFormPersonId(p.id)}
+                                                            >
+                                                                <Text
+                                                                    style={[
+                                                                        styles.personSelectChipText,
+                                                                        isSelected && styles.personSelectChipTextActive,
+                                                                    ]}
+                                                                >
+                                                                    {p.full_name} ({demoLabel})
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        );
+                                                    })}
+                                                </View>
+                                                {totalPersonPages > 1 && (
+                                                    <View style={styles.modalPagerRow}>
+                                                        <TouchableOpacity
+                                                            style={[
+                                                                styles.modalPagerBtn,
+                                                                safePersonPage <= 1 && styles.modalPagerBtnDisabled,
+                                                            ]}
+                                                            disabled={safePersonPage <= 1}
+                                                            onPress={() => setPersonPage((p) => Math.max(1, p - 1))}
+                                                        >
+                                                            <Text style={styles.modalPagerBtnText}>← Ant.</Text>
+                                                        </TouchableOpacity>
+                                                        <Text style={styles.modalPagerLabel}>
+                                                            Pág. {safePersonPage} de {totalPersonPages} · {filteredPersons.length} registrados
+                                                        </Text>
+                                                        <TouchableOpacity
+                                                            style={[
+                                                                styles.modalPagerBtn,
+                                                                safePersonPage >= totalPersonPages && styles.modalPagerBtnDisabled,
+                                                            ]}
+                                                            disabled={safePersonPage >= totalPersonPages}
+                                                            onPress={() => setPersonPage((p) => Math.min(totalPersonPages, p + 1))}
+                                                        >
+                                                            <Text style={styles.modalPagerBtnText}>Sig. →</Text>
+                                                        </TouchableOpacity>
+                                                    </View>
+                                                )}
+                                            </>
+                                        )}
+                                        {!loadingPersons && clientPersons.length === 0 && !personsError && (
+                                            <Text style={styles.personEmptyHint}>
+                                                Sin personas adicionales registradas para esta clienta. Se asignará directamente a su perfil titular.
+                                            </Text>
+                                        )}
+                                    </View>
+                                </View>
+
+                                {/* COLUMNA DERECHA: TARJETA VISUAL EN VIVO + CARGA DE FOTO / BOCETO */}
+                                <View style={isWideModal ? styles.modalTopRightCol : undefined}>
+                                    <View style={styles.previewCard}>
+                                        <ImageBackground
+                                            source={livePreviewImageSource}
+                                            style={styles.previewHeroPhoto}
+                                            imageStyle={styles.previewHeroPhotoImage}
+                                            resizeMode="cover"
+                                        >
+                                            <View style={styles.previewHeroScrim}>
+                                                <View style={styles.previewTopBadgesRow}>
+                                                    <View
+                                                        style={[
+                                                            styles.previewSourceBadge,
+                                                            Boolean(formPhotoPreviewUrl) && styles.previewSourceBadgeReal,
+                                                        ]}
+                                                    >
+                                                        <Text
+                                                            style={[
+                                                                styles.previewSourceBadgeText,
+                                                                Boolean(formPhotoPreviewUrl) && styles.previewSourceBadgeTextReal,
+                                                            ]}
+                                                        >
+                                                            {formPhotoPreviewUrl ? '📷 FOTO / BOCETO REAL' : '✦ REFERENCIA EDITORIAL'}
+                                                        </Text>
+                                                    </View>
+                                                    <View style={styles.previewTypeBadge}>
+                                                        <Text style={styles.previewTypeBadgeText}>
+                                                            {TYPE_LABELS[formCreationType]}
+                                                        </Text>
+                                                    </View>
+                                                </View>
+
+                                                <View style={styles.previewBottomTitleBox}>
+                                                    <Text style={styles.previewCreationTitle} numberOfLines={2}>
+                                                        {formName.trim() || 'Vista previa del encargo'}
+                                                    </Text>
+                                                    <Text style={styles.previewCreationGarment} numberOfLines={1}>
+                                                        ✦ {selectedGarmentName}
+                                                    </Text>
+                                                </View>
+                                            </View>
+                                        </ImageBackground>
+
+                                        {/* Barra Obsidian para subir / quitar fotografía o boceto */}
+                                        <View style={styles.previewActionsBar}>
+                                            <TouchableOpacity
+                                                style={styles.previewUploadBtn}
+                                                onPress={handlePickCreationPhoto}
+                                                disabled={uploadingPhoto}
+                                                activeOpacity={0.85}
+                                            >
+                                                {uploadingPhoto ? (
+                                                    <ActivityIndicator size="small" color="#171411" />
+                                                ) : (
+                                                    <Text style={styles.previewUploadBtnText}>
+                                                        {formPhotoPreviewUrl ? '📷 Cambiar foto / boceto' : '📷 Subir foto o boceto'}
+                                                    </Text>
+                                                )}
+                                            </TouchableOpacity>
+                                            {formPhotoPreviewUrl && (
+                                                <TouchableOpacity
+                                                    style={styles.previewRemoveBtn}
+                                                    onPress={handleRemoveCreationPhoto}
+                                                    disabled={uploadingPhoto}
+                                                >
+                                                    <Text style={styles.previewRemoveBtnText}>✕ Quitar</Text>
+                                                </TouchableOpacity>
+                                            )}
+                                        </View>
+                                        {photoError && (
+                                            <Text style={styles.previewErrorText}>⚠️ {photoError}</Text>
+                                        )}
+
+                                        {/* Mini-ficha de la Clienta y Destinatario en vivo */}
+                                        <View style={styles.previewMetaBody}>
+                                            <View style={styles.previewClientRow}>
+                                                <View style={styles.previewAvatar}>
+                                                    <Text style={styles.previewAvatarText}>
+                                                        {getInitials(selectedClientObj?.full_name)}
+                                                    </Text>
+                                                </View>
+                                                <View style={{ flex: 1, minWidth: 0 }}>
+                                                    <Text style={styles.previewClientLabel}>CLIENTA SELECCIONADA</Text>
+                                                    <Text style={styles.previewClientName} numberOfLines={1}>
+                                                        {selectedClientObj?.full_name || 'Sin seleccionar'}
+                                                    </Text>
+                                                    {(selectedClientObj?.city || selectedClientObj?.phone) && (
+                                                        <Text style={styles.previewClientSub} numberOfLines={1}>
+                                                            {[selectedClientObj?.city, selectedClientObj?.phone].filter(Boolean).join(' · ')}
+                                                        </Text>
+                                                    )}
+                                                </View>
+                                            </View>
+
+                                            <View style={styles.previewMetaPills}>
+                                                <View style={styles.previewMetaPill}>
+                                                    <Text style={styles.previewMetaPillText}>
+                                                        {selectedPersonObj
+                                                            ? `🎓 Para: ${selectedPersonObj.full_name} (${DEMOGRAPHIC_LABELS[selectedPersonObj.demographic_category] || selectedPersonObj.demographic_category})`
+                                                            : '👤 Para: Clienta Titular'}
+                                                    </Text>
+                                                </View>
+                                                <View style={styles.previewMetaPill}>
+                                                    <Text style={styles.previewMetaPillText}>
+                                                        📅 {formTargetDate.trim() || 'Sin fecha objetivo'}
+                                                    </Text>
+                                                </View>
+                                                {formOccasion.trim().length > 0 && (
+                                                    <View style={styles.previewMetaPill}>
+                                                        <Text style={styles.previewMetaPillText}>
+                                                            ✨ {formOccasion.trim()}
+                                                        </Text>
+                                                    </View>
+                                                )}
+                                            </View>
+                                        </View>
+                                    </View>
+                                </View>
                             </View>
 
                             {/* Nombre / Título de la creación */}
@@ -267,13 +616,51 @@ export const CreationsModals: React.FC<CreationsModalsProps> = ({
                                 </View>
                                 <View style={{ flex: 1, marginLeft: 8 }}>
                                     <Text style={styles.formLabel}>Fecha Objetivo</Text>
-                                    <TextInput
-                                        style={styles.formInput}
-                                        placeholder="AAAA-MM-DD"
-                                        placeholderTextColor={colors.textMuted}
-                                        value={formTargetDate}
-                                        onChangeText={setFormTargetDate}
-                                    />
+                                    {Platform.OS === 'web' ? (
+                                        <input
+                                            type="date"
+                                            value={formTargetDate}
+                                            onChange={(e: any) => setFormTargetDate(e.target.value)}
+                                            style={{
+                                                width: '100%',
+                                                boxSizing: 'border-box',
+                                                backgroundColor: '#FFFFFF',
+                                                border: '1px solid #E5D9C5',
+                                                borderRadius: 4,
+                                                padding: '8px 12px',
+                                                fontSize: 13,
+                                                color: '#171411',
+                                                fontFamily: 'inherit',
+                                            }}
+                                        />
+                                    ) : (
+                                        <TextInput
+                                            style={styles.formInput}
+                                            placeholder="AAAA-MM-DD"
+                                            placeholderTextColor={colors.textMuted}
+                                            value={formTargetDate}
+                                            onChangeText={setFormTargetDate}
+                                        />
+                                    )}
+                                    <View style={styles.dateShortcutsRow}>
+                                        {[15, 30, 60].map((d) => (
+                                            <TouchableOpacity
+                                                key={d}
+                                                style={styles.dateShortcutChip}
+                                                onPress={() => setFormTargetDate(addDaysIso(d))}
+                                            >
+                                                <Text style={styles.dateShortcutText}>+{d}d</Text>
+                                            </TouchableOpacity>
+                                        ))}
+                                        {formTargetDate.trim().length > 0 && (
+                                            <TouchableOpacity
+                                                style={styles.dateShortcutChip}
+                                                onPress={() => setFormTargetDate('')}
+                                            >
+                                                <Text style={styles.dateShortcutText}>✕ Limpiar</Text>
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
                                 </View>
                             </View>
 
@@ -368,13 +755,65 @@ export const CreationsModals: React.FC<CreationsModalsProps> = ({
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalCard}>
                         <View style={styles.modalHeader}>
-                            <Text style={styles.modalTitle}>✎ Editar Creación</Text>
-                            <TouchableOpacity onPress={() => setIsEditModalOpen(false)}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.modalEyebrow}>✦ MÓDULO 03 · EDICIÓN</Text>
+                                <Text style={styles.modalTitle}>Editar Creación</Text>
+                            </View>
+                            <TouchableOpacity
+                                onPress={() => setIsEditModalOpen(false)}
+                                style={styles.modalCloseCircle}
+                            >
                                 <Text style={styles.modalCloseText}>✕</Text>
                             </TouchableOpacity>
                         </View>
 
                         <ScrollView contentContainerStyle={styles.modalFormContent}>
+                            {/* Fotografía o Boceto de Referencia (Editar) */}
+                            <View style={styles.editPhotoBar}>
+                                <Image
+                                    source={livePreviewImageSource}
+                                    style={styles.editPhotoThumb}
+                                    resizeMode="cover"
+                                />
+                                <View style={{ flex: 1, gap: 6 }}>
+                                    <Text style={[styles.formLabel, { marginTop: 0, marginBottom: 0 }]}>
+                                        {formPhotoPreviewUrl ? '📷 Fotografía / Boceto de la Creación' : '✦ Referencia Editorial (sin foto propia)'}
+                                    </Text>
+                                    <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                                        JPG, PNG o WebP (máx. 10 MB). Reemplaza la imagen editorial en M03 y M02.
+                                    </Text>
+                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                                        <TouchableOpacity
+                                            style={[styles.previewUploadBtn, { flex: 0, paddingHorizontal: 12 }]}
+                                            onPress={handlePickCreationPhoto}
+                                            disabled={uploadingPhoto}
+                                        >
+                                            {uploadingPhoto ? (
+                                                <ActivityIndicator size="small" color="#171411" />
+                                            ) : (
+                                                <Text style={styles.previewUploadBtnText}>
+                                                    {formPhotoPreviewUrl ? '📷 Cambiar imagen' : '📷 Subir foto / boceto'}
+                                                </Text>
+                                            )}
+                                        </TouchableOpacity>
+                                        {formPhotoPreviewUrl && (
+                                            <TouchableOpacity
+                                                style={[styles.cancelBtn, { paddingVertical: 7, paddingHorizontal: 10 }]}
+                                                onPress={handleRemoveCreationPhoto}
+                                                disabled={uploadingPhoto}
+                                            >
+                                                <Text style={[styles.cancelBtnText, { fontSize: 11 }]}>✕ Quitar foto</Text>
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
+                                    {photoError && (
+                                        <Text style={[styles.previewErrorText, { paddingHorizontal: 0, paddingTop: 2 }]}>
+                                            ⚠️ {photoError}
+                                        </Text>
+                                    )}
+                                </View>
+                            </View>
+
                             <Text style={styles.formLabel}>Nombre de la Creación *</Text>
                             <TextInput
                                 style={styles.formInput}
@@ -416,11 +855,41 @@ export const CreationsModals: React.FC<CreationsModalsProps> = ({
                                 </View>
                                 <View style={{ flex: 1, marginLeft: 8 }}>
                                     <Text style={styles.formLabel}>Fecha Objetivo</Text>
-                                    <TextInput
-                                        style={styles.formInput}
-                                        value={formTargetDate}
-                                        onChangeText={setFormTargetDate}
-                                    />
+                                    {Platform.OS === 'web' ? (
+                                        <input
+                                            type="date"
+                                            value={formTargetDate}
+                                            onChange={(e: any) => setFormTargetDate(e.target.value)}
+                                            style={{
+                                                width: '100%',
+                                                boxSizing: 'border-box',
+                                                backgroundColor: '#FFFFFF',
+                                                border: '1px solid #E5D9C5',
+                                                borderRadius: 4,
+                                                padding: '8px 12px',
+                                                fontSize: 13,
+                                                color: '#171411',
+                                                fontFamily: 'inherit',
+                                            }}
+                                        />
+                                    ) : (
+                                        <TextInput
+                                            style={styles.formInput}
+                                            value={formTargetDate}
+                                            onChangeText={setFormTargetDate}
+                                        />
+                                    )}
+                                    <View style={styles.dateShortcutsRow}>
+                                        {[15, 30, 60].map((d) => (
+                                            <TouchableOpacity
+                                                key={d}
+                                                style={styles.dateShortcutChip}
+                                                onPress={() => setFormTargetDate(addDaysIso(d))}
+                                            >
+                                                <Text style={styles.dateShortcutText}>+{d}d</Text>
+                                            </TouchableOpacity>
+                                        ))}
+                                    </View>
                                 </View>
                             </View>
 
@@ -477,28 +946,38 @@ export const CreationsModals: React.FC<CreationsModalsProps> = ({
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalCard}>
                         <View style={styles.modalHeader}>
-                            <Text style={styles.modalTitle}>Vincular Sesión de Medidas</Text>
-                            <TouchableOpacity onPress={() => setIsLinkSessionModalOpen(false)}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.modalEyebrow}>✦ MÓDULO 03 · ANATOMÍA</Text>
+                                <Text style={styles.modalTitle}>Vincular Sesión de Medidas</Text>
+                            </View>
+                            <TouchableOpacity
+                                onPress={() => setIsLinkSessionModalOpen(false)}
+                                style={styles.modalCloseCircle}
+                            >
                                 <Text style={styles.modalCloseText}>✕</Text>
                             </TouchableOpacity>
                         </View>
 
                         <View style={{ padding: 20 }}>
                             <Text style={styles.modalSubtitle}>
-                                Seleccione la sesión de medidas de {selectedCreation?.client?.full_name} que servirá como base anatómica para este encargo.
+                                Seleccione la sesión de medidas de{' '}
+                                {selectedCreation?.person
+                                    ? `${selectedCreation.person.full_name} (${selectedCreation.client?.full_name || ''})`
+                                    : selectedCreation?.client?.full_name}{' '}
+                                que servirá como base anatómica para este encargo.
                             </Text>
 
                             {loadingSessions ? (
                                 <ActivityIndicator size="small" color={colors.champagneGold} />
-                            ) : clientSessions.length === 0 ? (
+                            ) : relevantSessions.length === 0 ? (
                                 <View style={styles.emptySessionInModal}>
                                     <Text style={styles.emptySessionInModalText}>
-                                        Esta clienta no tiene sesiones de medidas guardadas en el historial.
+                                        No hay sesiones de medidas guardadas en el historial para este sujeto.
                                     </Text>
                                 </View>
                             ) : (
-                                <ScrollView style={{ maxHeight: 300, marginTop: 12 }}>
-                                    {clientSessions.map((s) => (
+                                <ScrollView style={{ maxHeight: 320, marginTop: 12 }}>
+                                    {relevantSessions.map((s) => (
                                         <TouchableOpacity
                                             key={s.id}
                                             style={[
@@ -509,7 +988,15 @@ export const CreationsModals: React.FC<CreationsModalsProps> = ({
                                         >
                                             <View>
                                                 <Text style={styles.sessionChoiceTitle}>
-                                                    Sesión v{s.version_number} ({s.status.toUpperCase()})
+                                                    Sesión v{s.version_number} (
+                                                    {s.status === 'completed'
+                                                        ? 'FINALIZADA'
+                                                        : s.status === 'verified'
+                                                            ? 'VERIFICADA'
+                                                            : s.status === 'archived'
+                                                                ? 'ARCHIVADA'
+                                                                : 'BORRADOR'}
+                                                    )
                                                 </Text>
                                                 <Text style={styles.sessionChoiceDate}>
                                                     Fecha: {new Date(s.session_date).toLocaleDateString()} · {s.unit_system === 'in' ? 'Imperial (pulgadas)' : 'Métrico (cm)'}

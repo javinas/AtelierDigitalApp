@@ -277,7 +277,7 @@ export function AtelierMannequinDisplay({
                     <Text style={[styles.sessionActiveClientText, compact && { fontSize: 9.5, lineHeight: 12 }]} numberOfLines={1} ellipsizeMode="tail">
                         {session
                             ? `CLIENTA: ${clientName || 'Sin clienta'}`
-                            : (referenceProfileLabel ? 'PATRÓN LIBRE · BANCO GLOBAL' : (clientName ? `CLIENTA: ${clientName}` : 'Sin clienta'))}
+                            : (clientName ? `CLIENTA: ${clientName}` : (referenceProfileLabel ? 'PATRÓN LIBRE · BANCO GLOBAL' : 'Sin clienta'))}
                     </Text>
                 </View>
                 <View style={styles.sessionActiveBannerRight}>

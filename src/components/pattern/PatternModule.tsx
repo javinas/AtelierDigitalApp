@@ -6,7 +6,7 @@
 // Clienta → Sesión de Medidas → Prenda → Validación → Holguras → Motor → Geometría → Exportación
 // ==============================================================================
 
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { router } from 'expo-router';
@@ -44,6 +44,8 @@ export function PatternModule({
     initialTab,
     initialWorkflow,
 }: PatternModuleProps) {
+    const [returnToMeasuresFromDirect, setReturnToMeasuresFromDirect] = useState(false);
+
     const state = usePatternStudioState({
         initialClientId,
         initialSessionId,
@@ -110,6 +112,10 @@ export function PatternModule({
         setClients,
         selectedClient,
         setSelectedClient,
+        clientPersons,
+        loadingClientPersons,
+        selectedPerson,
+        setSelectedPerson,
         loadingClients,
         sessions,
         setSessions,
@@ -321,7 +327,24 @@ export function PatternModule({
                 selectedCreation={selectedCreation}
                 sessions={sessions}
                 freePatternProfileLabel={freePatternProfileLabel}
-                onBackToHub={() => setActiveWorkflow('hub')}
+                backLabel={
+                    returnToMeasuresFromDirect && activeWorkflow === 'direct_pattern'
+                        ? '← Volver a Medidas (Flujo A)'
+                        : undefined
+                }
+                onBackToHub={() => {
+                    if (returnToMeasuresFromDirect && activeWorkflow === 'direct_pattern') {
+                        setReturnToMeasuresFromDirect(false);
+                        setActiveWorkflow('measurements');
+                    } else {
+                        setReturnToMeasuresFromDirect(false);
+                        setActiveWorkflow('hub');
+                    }
+                }}
+                onSwitchFlow={() => {
+                    setReturnToMeasuresFromDirect(false);
+                    setActiveWorkflow('hub');
+                }}
             />
 
             <ScrollView contentContainerStyle={[styles.scrollContent, (activeWorkflow === 'free_pattern' || activeWorkflow === 'measurements') && styles.scrollContentFree]}>
@@ -330,8 +353,12 @@ export function PatternModule({
                 {/* ============================================================================== */}
                 {activeWorkflow === 'hub' && (
                     <PatternStudioHub
-                        onNavigateMeasurements={() => setActiveWorkflow('measurements')}
+                        onNavigateMeasurements={() => {
+                            setReturnToMeasuresFromDirect(false);
+                            setActiveWorkflow('measurements');
+                        }}
                         onNavigateDirectPattern={() => {
+                            setReturnToMeasuresFromDirect(false);
                             setSelectedCreation(null);
                             setActiveWorkflow('direct_pattern');
                         }}
@@ -392,6 +419,10 @@ export function PatternModule({
                         clients={clients}
                         selectedClient={selectedClient}
                         setSelectedClient={setSelectedClient}
+                        clientPersons={clientPersons}
+                        loadingClientPersons={loadingClientPersons}
+                        selectedPerson={selectedPerson}
+                        setSelectedPerson={setSelectedPerson}
                         loadingClients={loadingClients}
                         sessions={sessions}
                         selectedSession={selectedSession}
@@ -423,6 +454,7 @@ export function PatternModule({
                         activeMeasurementsMm={activeMeasurementsMm}
                         templateRequirementsCheck={templateRequirementsCheck}
                         onNavigateDirectPattern={() => {
+                            setReturnToMeasuresFromDirect(true);
                             setSelectedCreation(null);
                             setActiveWorkflow('direct_pattern');
                         }}
@@ -511,6 +543,7 @@ export function PatternModule({
                 isLinkCreationModalOpen={isLinkCreationModalOpen}
                 setIsLinkCreationModalOpen={setIsLinkCreationModalOpen}
                 selectedClient={selectedClient}
+                selectedPerson={selectedPerson}
                 setSelectedClient={setSelectedClient}
                 selectedSession={selectedSession}
                 setSelectedSession={setSelectedSession}

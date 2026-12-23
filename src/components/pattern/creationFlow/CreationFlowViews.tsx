@@ -16,6 +16,7 @@ import {
     ScrollView,
     StyleSheet,
     Text,
+    TextInput,
     TouchableOpacity,
     useWindowDimensions,
     View,
@@ -383,8 +384,46 @@ export function CreationEntrySelector(props: {
     } = props;
     const { width } = useWindowDimensions();
     const wide = width >= 900;
+    const [showTestClients, setShowTestClients] = useState(false);
+    const [isClientPickerCollapsed, setIsClientPickerCollapsed] = useState(false);
+    const [creationSearch, setCreationSearch] = useState('');
+    const [creationFilter, setCreationFilter] = useState<'all' | 'pending' | 'active_pattern'>('all');
+    const [creationPage, setCreationPage] = useState(1);
+
+    const testClientsCount = useMemo(
+        () => clients.filter((c) => /^\s*\[(E2E|PILOTO|TEST)/i.test(c.full_name || '')).length,
+        [clients]
+    );
+    const visibleClients = useMemo(() => {
+        if (showTestClients) return clients;
+        return clients.filter(
+            (c) =>
+                !/^\s*\[(E2E|PILOTO|TEST)/i.test(c.full_name || '') ||
+                (selectedClient && c.id === selectedClient.id)
+        );
+    }, [clients, showTestClients, selectedClient]);
+
     // Salvaguarda: jamás se listan creaciones de otra clienta.
-    const ownCreations = selectedClient ? clientCreations.filter((c) => c.client_id === selectedClient.id) : [];
+    const ownCreations = useMemo(
+        () => (selectedClient ? clientCreations.filter((c) => c.client_id === selectedClient.id) : []),
+        [selectedClient, clientCreations]
+    );
+    const filteredOwnCreations = useMemo(() => {
+        const q = creationSearch.trim().toLowerCase();
+        return ownCreations.filter((cr) => {
+            if (q && !(cr.name || '').toLowerCase().includes(q)) return false;
+            if (creationFilter === 'active_pattern' && !cr.active_pattern_execution_id) return false;
+            if (creationFilter === 'pending' && cr.active_pattern_execution_id) return false;
+            return true;
+        });
+    }, [ownCreations, creationSearch, creationFilter]);
+    const GATE_PAGE_SIZE = 6;
+    const totalGatePages = Math.max(1, Math.ceil(filteredOwnCreations.length / GATE_PAGE_SIZE));
+    const safeGatePage = Math.min(creationPage, totalGatePages);
+    const pagedOwnCreations = useMemo(() => {
+        const start = (safeGatePage - 1) * GATE_PAGE_SIZE;
+        return filteredOwnCreations.slice(start, start + GATE_PAGE_SIZE);
+    }, [filteredOwnCreations, safeGatePage]);
 
     const stepPill = (n: string, label: string, done: boolean, current: boolean) => (
         <View key={n} style={[s.entryPill, current && s.entryPillCurrent, done && s.entryPillDone]}>
@@ -410,13 +449,53 @@ export function CreationEntrySelector(props: {
 
             <View style={[s.entryBody, wide && { flexDirection: 'row' }]}>
                 <View style={[s.entryCol, wide && { flex: 1 }]}>
-                    <AtelierClientSelector
-                        clients={clients}
-                        selectedClient={selectedClient}
-                        onSelectClient={onSelectClient}
-                        loading={loadingClients}
-                        showSelectedSummary={false}
-                    />
+                    {!wide && selectedClient && (
+                        <TouchableOpacity
+                            style={s.mobileClientToggleBar}
+                            onPress={() => setIsClientPickerCollapsed((v) => !v)}
+                            activeOpacity={0.85}
+                        >
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text style={s.mobileClientToggleEyebrow}>PASO 1 · CLIENTA ACTIVA</Text>
+                                <Text style={s.mobileClientToggleName} numberOfLines={1}>
+                                    {selectedClient.full_name}
+                                </Text>
+                            </View>
+                            <Text style={s.mobileClientToggleAction}>
+                                {isClientPickerCollapsed ? 'Cambiar ⌄' : 'Ocultar ⌃'}
+                            </Text>
+                        </TouchableOpacity>
+                    )}
+                    {(wide || !selectedClient || !isClientPickerCollapsed) && (
+                        <>
+                            <AtelierClientSelector
+                                clients={visibleClients}
+                                selectedClient={selectedClient}
+                                onSelectClient={(c) => {
+                                    onSelectClient(c);
+                                    setCreationSearch('');
+                                    setCreationFilter('all');
+                                    setCreationPage(1);
+                                    if (!wide) setIsClientPickerCollapsed(true);
+                                }}
+                                loading={loadingClients}
+                                showSelectedSummary={false}
+                            />
+                            {testClientsCount > 0 && (
+                                <TouchableOpacity
+                                    style={s.testToggleBtn}
+                                    onPress={() => setShowTestClients((v) => !v)}
+                                    activeOpacity={0.8}
+                                >
+                                    <Text style={s.testToggleBtnText}>
+                                        {showTestClients
+                                            ? `Ocultar registros técnicos de prueba (${testClientsCount})`
+                                            : `Mostrar registros de prueba (${testClientsCount})`}
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+                        </>
+                    )}
                 </View>
                 <View style={[s.entryCol, wide && { flex: 1.5 }]}>
                     {!selectedClient ? (
@@ -447,11 +526,56 @@ export function CreationEntrySelector(props: {
                     ) : (
                         <View>
                             <View style={s.entryCreationsHeader}>
-                                <Text style={[s.sectionLabel, { flex: 1 }]}>CREACIONES DE {selectedClient.full_name.toUpperCase()}</Text>
+                                <Text style={[s.sectionLabel, { flex: 1 }]}>
+                                    CREACIONES DE {selectedClient.full_name.toUpperCase()} ({ownCreations.length})
+                                </Text>
                                 <TouchableOpacity onPress={onChangeClient} accessibilityRole="button" testID="entry-change-client" style={s.linkBtn}>
                                     <Text style={s.linkBtnText}>Elegir otra clienta</Text>
                                 </TouchableOpacity>
                             </View>
+                            {ownCreations.length > 4 && (
+                                <View style={s.creationsFilterBar}>
+                                    <TextInput
+                                        style={s.creationsSearchInput}
+                                        placeholder="Buscar creación o alumno..."
+                                        placeholderTextColor="#8C827A"
+                                        value={creationSearch}
+                                        onChangeText={(txt) => {
+                                            setCreationSearch(txt);
+                                            setCreationPage(1);
+                                        }}
+                                    />
+                                    <View style={s.creationsFilterPills}>
+                                        {([
+                                            { id: 'all', label: `Todas (${ownCreations.length})` },
+                                            {
+                                                id: 'pending',
+                                                label: `Pendientes (${ownCreations.filter((c) => !c.active_pattern_execution_id).length})`,
+                                            },
+                                            {
+                                                id: 'active_pattern',
+                                                label: `Con patrón (${ownCreations.filter((c) => !!c.active_pattern_execution_id).length})`,
+                                            },
+                                        ] as const).map((f) => {
+                                            const active = creationFilter === f.id;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={f.id}
+                                                    style={[s.creationsFilterPill, active && s.creationsFilterPillActive]}
+                                                    onPress={() => {
+                                                        setCreationFilter(f.id);
+                                                        setCreationPage(1);
+                                                    }}
+                                                >
+                                                    <Text style={[s.creationsFilterPillText, active && s.creationsFilterPillTextActive]}>
+                                                        {f.label}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
+                                </View>
+                            )}
                             {loadingCreations ? (
                                 <Text style={s.emptyHint}>Cargando creaciones…</Text>
                             ) : ownCreations.length === 0 ? (
@@ -459,11 +583,20 @@ export function CreationEntrySelector(props: {
                                     title="Esta clienta todavía no tiene creaciones"
                                     hint="Registra la creación en el módulo de Creaciones para poder trazar su patrón."
                                 />
+                            ) : filteredOwnCreations.length === 0 ? (
+                                <EmptyState
+                                    title="Sin creaciones coincidentes"
+                                    hint="Prueba otro término de búsqueda o cambia el filtro."
+                                />
                             ) : (
+                                <>
                                 <View style={s.entryGrid}>
-                                    {ownCreations.map((cr) => {
+                                    {pagedOwnCreations.map((cr) => {
                                         const known = isKnownGarmentType(cr.garment_type);
-                                        const img = known ? GARMENT_EDITORIAL[cr.garment_type as string] : null;
+                                        const hasRealPhoto = Boolean(cr.photo_url && typeof cr.photo_url === 'string');
+                                        const img = hasRealPhoto
+                                            ? { uri: cr.photo_url as string }
+                                            : (known ? GARMENT_EDITORIAL[cr.garment_type as string] : null);
                                         const garmentLabel = known ? GARMENT_PACKAGES[cr.garment_type as GarmentType].name : 'Prenda por definir';
                                         const typeLabel = CREATION_TYPE_LABELS[cr.creation_type] || cr.creation_type;
                                         const target = formatShortDateEs(cr.target_date);
@@ -481,7 +614,11 @@ export function CreationEntrySelector(props: {
                                                     <View>
                                                         <Image source={img} style={s.entryCardImg} resizeMode="cover" />
                                                         <View style={s.entryRefBadge}>
-                                                            <Text style={s.entryRefBadgeText}>REFERENCIA EDITORIAL · NO ES LA FOTO DE LA CREACIÓN</Text>
+                                                            <Text style={s.entryRefBadgeText}>
+                                                                {hasRealPhoto
+                                                                    ? '📷 FOTOGRAFÍA / BOCETO OFICIAL DE LA CREACIÓN'
+                                                                    : 'REFERENCIA EDITORIAL · NO ES LA FOTO DE LA CREACIÓN'}
+                                                            </Text>
                                                         </View>
                                                     </View>
                                                 ) : (
@@ -508,6 +645,28 @@ export function CreationEntrySelector(props: {
                                         );
                                     })}
                                 </View>
+                                {totalGatePages > 1 && (
+                                    <View style={s.paginationRow}>
+                                        <TouchableOpacity
+                                            style={[s.pageBtn, safeGatePage <= 1 && s.pageBtnDisabled]}
+                                            disabled={safeGatePage <= 1}
+                                            onPress={() => setCreationPage((p) => Math.max(1, p - 1))}
+                                        >
+                                            <Text style={s.pageBtnText}>← Anterior</Text>
+                                        </TouchableOpacity>
+                                        <Text style={s.pageInfoText}>
+                                            Pág. {safeGatePage} / {totalGatePages} ({filteredOwnCreations.length} creaciones)
+                                        </Text>
+                                        <TouchableOpacity
+                                            style={[s.pageBtn, safeGatePage >= totalGatePages && s.pageBtnDisabled]}
+                                            disabled={safeGatePage >= totalGatePages}
+                                            onPress={() => setCreationPage((p) => Math.min(totalGatePages, p + 1))}
+                                        >
+                                            <Text style={s.pageBtnText}>Siguiente →</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                )}
+                                </>
                             )}
                             <TouchableOpacity onPress={onOpenCreationsModule} style={s.linkBtn} accessibilityRole="link">
                                 <Text style={s.linkBtnText}>Gestionar creaciones en el módulo de Creaciones →</Text>
@@ -722,10 +881,15 @@ export function CreationHero(props: {
         client, creation, garmentType, session, summary, clientCreations, loadingCreations,
         onSelectCreation, onContinue, onSelectStage, onOpenInfo, onZoom, onOpenCreationsModule,
     } = props;
+    const [heroCreationSearch, setHeroCreationSearch] = useState('');
+    const [heroCreationPage, setHeroCreationPage] = useState(1);
     const { width } = useWindowDimensions();
     const wide = width >= 900;
     const garmentName = garmentType ? GARMENT_PACKAGES[garmentType]?.name : null;
-    const heroImage = garmentType ? GARMENT_EDITORIAL[garmentType] : null;
+    const hasRealHeroPhoto = Boolean(creation?.photo_url && typeof creation.photo_url === 'string');
+    const heroImage = hasRealHeroPhoto
+        ? { uri: creation!.photo_url as string }
+        : (garmentType ? GARMENT_EDITORIAL[garmentType] : null);
     const typeLabel = creation ? CREATION_TYPE_LABELS[creation.creation_type] || creation.creation_type : null;
     const subtitle = creation
         ? [typeLabel, creation.occasion].filter(Boolean).join(' · ')
@@ -735,22 +899,28 @@ export function CreationHero(props: {
     return (
         <View testID="creation-hero">
             <View style={[s.heroRow, wide && { flexDirection: 'row' }]}>
-                {/* Imagen editorial */}
+                {/* Imagen de creación o referencia editorial */}
                 <View style={[s.heroImageCol, wide && { flex: 1.15 }]}>
                     {heroImage ? (
                         <TouchableOpacity
                             activeOpacity={0.9}
                             onPress={() => onZoom({
                                 source: heroImage,
-                                title: garmentName || 'Referencia editorial',
-                                caption: 'Referencia editorial de la prenda técnica · no es la fotografía de la creación',
+                                title: hasRealHeroPhoto ? (creation?.name || 'Fotografía de la creación') : (garmentName || 'Referencia editorial'),
+                                caption: hasRealHeroPhoto
+                                    ? 'Fotografía o boceto oficial registrado en el Módulo de Creaciones'
+                                    : 'Referencia editorial de la prenda técnica · aún sin fotografía propia',
                             })}
                             accessibilityRole="button"
-                            accessibilityLabel="Ampliar imagen editorial de la prenda"
+                            accessibilityLabel={hasRealHeroPhoto ? 'Ampliar fotografía de la creación' : 'Ampliar imagen editorial de la prenda'}
                         >
                             <Image source={heroImage} style={s.heroImage} resizeMode="cover" />
                             <View style={s.heroImageBadge}>
-                                <Text style={s.heroImageBadgeText}>FOTOGRAFÍA EDITORIAL DE REFERENCIA · {garmentName?.toUpperCase()}</Text>
+                                <Text style={s.heroImageBadgeText}>
+                                    {hasRealHeroPhoto
+                                        ? `📷 FOTOGRAFÍA / BOCETO OFICIAL${garmentName ? ` · ${garmentName.toUpperCase()}` : ''}`
+                                        : `FOTOGRAFÍA EDITORIAL DE REFERENCIA · ${garmentName?.toUpperCase()}`}
+                                </Text>
                             </View>
                             <View style={s.heroZoomHint}>
                                 <Text style={s.heroZoomHintText}>⤢ Ampliar</Text>
@@ -758,11 +928,13 @@ export function CreationHero(props: {
                         </TouchableOpacity>
                     ) : (
                         <View style={[s.heroImage, s.heroImageEmpty]}>
-                            <EmptyState title="Imagen no registrada" hint="Define la prenda técnica de la creación para ver su referencia editorial." />
+                            <EmptyState title="Imagen no registrada" hint="Define la prenda técnica o sube una foto desde el Módulo de Creaciones." />
                         </View>
                     )}
                     <Text style={s.heroImageNote}>
-                        Fotografía de la creación: <Text style={{ fontStyle: 'italic' }}>no registrada.</Text> El módulo de Creaciones aún no almacena imágenes; se muestra la referencia editorial de la prenda.
+                        {hasRealHeroPhoto
+                            ? 'Fotografía / boceto oficial registrado en el Módulo de Creaciones (M03).'
+                            : <>Fotografía de la creación: <Text style={{ fontStyle: 'italic' }}>aún no cargada.</Text> Puedes subir una foto o boceto desde Creaciones (M03); mientras tanto se muestra la referencia editorial.</>}
                     </Text>
                 </View>
 
@@ -815,10 +987,39 @@ export function CreationHero(props: {
                 </View>
             </View>
 
-            {/* Selector de creación de la clienta (solo si hay varias o ninguna) */}
-            {client && (
+            {/* Selector paginado de creaciones de la clienta (sin cortes horizontales) */}
+            {client && (() => {
+                const heroPageSize = width >= 960 ? 4 : 2;
+                const heroFiltered = heroCreationSearch.trim()
+                    ? clientCreations.filter((cr) =>
+                          (cr.name || '').toLowerCase().includes(heroCreationSearch.trim().toLowerCase())
+                      )
+                    : clientCreations;
+                const heroTotalPages = Math.max(1, Math.ceil(heroFiltered.length / heroPageSize));
+                const heroSafePage = Math.min(heroCreationPage, heroTotalPages);
+                const heroSlice = heroFiltered.slice(
+                    (heroSafePage - 1) * heroPageSize,
+                    heroSafePage * heroPageSize
+                );
+                return (
                 <View style={{ marginTop: 18 }}>
-                    <Text style={s.sectionLabel}>CREACIONES DE {client.full_name.toUpperCase()}</Text>
+                    <View style={s.entryCreationsHeader}>
+                        <Text style={[s.sectionLabel, { flex: 1 }]}>
+                            CREACIONES DE {client.full_name.toUpperCase()} ({clientCreations.length})
+                        </Text>
+                        {clientCreations.length > 4 && (
+                            <TextInput
+                                style={[s.creationsSearchInput, { maxWidth: 240, flex: 0 }]}
+                                placeholder="Filtrar creación..."
+                                placeholderTextColor="#8C827A"
+                                value={heroCreationSearch}
+                                onChangeText={(txt) => {
+                                    setHeroCreationSearch(txt);
+                                    setHeroCreationPage(1);
+                                }}
+                            />
+                        )}
+                    </View>
                     {loadingCreations ? (
                         <Text style={s.emptyHint}>Cargando creaciones…</Text>
                     ) : clientCreations.length === 0 ? (
@@ -827,15 +1028,22 @@ export function CreationHero(props: {
                             hint="Registra la creación en el módulo de Creaciones para poder trazar su patrón."
                         />
                     ) : (
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 6 }}>
-                            {clientCreations.map((cr) => {
+                        <>
+                        <View style={s.heroCreationsGrid}>
+                            {heroSlice.map((cr) => {
                                 const selected = creation?.id === cr.id;
-                                const img = isKnownGarmentType(cr.garment_type) ? GARMENT_EDITORIAL[cr.garment_type] : null;
+                                const img = cr.photo_url
+                                    ? { uri: cr.photo_url }
+                                    : (isKnownGarmentType(cr.garment_type) ? GARMENT_EDITORIAL[cr.garment_type] : null);
                                 return (
                                     <TouchableOpacity
                                         key={cr.id}
                                         testID={`creation-card-${cr.id}`}
-                                        style={[s.creationCard, selected && s.creationCardActive]}
+                                        style={[
+                                            s.creationCardPaged,
+                                            { flexBasis: width >= 960 ? '23.5%' : '48%' },
+                                            selected && s.creationCardActive,
+                                        ]}
                                         onPress={() => onSelectCreation(cr)}
                                         activeOpacity={0.85}
                                         accessibilityRole="button"
@@ -854,19 +1062,42 @@ export function CreationHero(props: {
                                                 {isKnownGarmentType(cr.garment_type) ? GARMENT_PACKAGES[cr.garment_type].name : 'Prenda no definida'}
                                             </Text>
                                             <Text style={[s.creationCardMeta, selected && { color: colors.champagneGold }]}>
-                                                {cr.active_pattern_execution_id ? 'Patrón activo' : 'Patronaje pendiente'}
+                                                {cr.active_pattern_execution_id ? '✓ Patrón activo' : '○ Patronaje pendiente'}
                                             </Text>
                                         </View>
                                     </TouchableOpacity>
                                 );
                             })}
-                        </ScrollView>
+                        </View>
+                        {heroTotalPages > 1 && (
+                            <View style={s.paginationRow}>
+                                <TouchableOpacity
+                                    style={[s.pageBtn, heroSafePage <= 1 && s.pageBtnDisabled]}
+                                    disabled={heroSafePage <= 1}
+                                    onPress={() => setHeroCreationPage((p) => Math.max(1, p - 1))}
+                                >
+                                    <Text style={s.pageBtnText}>← Ant.</Text>
+                                </TouchableOpacity>
+                                <Text style={s.pageInfoText}>
+                                    Pág. {heroSafePage} / {heroTotalPages} ({heroFiltered.length})
+                                </Text>
+                                <TouchableOpacity
+                                    style={[s.pageBtn, heroSafePage >= heroTotalPages && s.pageBtnDisabled]}
+                                    disabled={heroSafePage >= heroTotalPages}
+                                    onPress={() => setHeroCreationPage((p) => Math.min(heroTotalPages, p + 1))}
+                                >
+                                    <Text style={s.pageBtnText}>Sig. →</Text>
+                                </TouchableOpacity>
+                            </View>
+                        )}
+                        </>
                     )}
                     <TouchableOpacity onPress={onOpenCreationsModule} style={s.linkBtn} accessibilityRole="link">
                         <Text style={s.linkBtnText}>Gestionar creaciones en el módulo de Creaciones →</Text>
                     </TouchableOpacity>
                 </View>
-            )}
+                );
+            })()}
         </View>
     );
 }
@@ -1101,21 +1332,25 @@ export function AnatomyDiagnosisCard(props: {
                 <EmptyState title="Prenda o sesión sin definir" hint="Se necesita una prenda técnica y una sesión de medidas para calcular qué falta." />
             ) : (
                 <>
-                    {/* Banner de alerta si faltan cotas obligatorias */}
+                    {/* Banner compacto ejecutivo si faltan cotas obligatorias (sin duplicar la lista de abajo) */}
                     {diagnosis.missing.length > 0 && selectedTab === 'required' && (
-                        <View style={s.missingBanner} testID="missing-banner">
-                            <Text style={s.missingBannerTitle}>⚠ FALTAN COTAS OBLIGATORIAS PARA ESTA PRENDA</Text>
-                            {diagnosis.missing.map((m) => (
-                                <View key={m.code} style={s.missingRow}>
-                                    <Text style={s.missingName}>{m.name}</Text>
-                                    <Text style={s.missingMeta}>
-                                        Código: {m.code} · Valor: No registrada · {m.canCalculate ? 'Puede calcularse por fórmula C10' : 'Requiere medición directa en la clienta'}
-                                    </Text>
-                                </View>
-                            ))}
-                            <TouchableOpacity style={s.missingAction} onPress={onGoGarment}>
-                                <Text style={s.missingActionText}>Ver prenda y plantilla →</Text>
-                            </TouchableOpacity>
+                        <View style={s.missingBannerCompact} testID="missing-banner">
+                            <View style={{ flex: 1, minWidth: 220 }}>
+                                <Text style={s.missingBannerTitle}>
+                                    ⚠ FALTAN {diagnosis.missing.length} COTAS OBLIGATORIAS PARA ESTA PRENDA
+                                </Text>
+                                <Text style={s.missingMeta}>
+                                    Revisa las tarjetas visuales de abajo o registra/rectifica las medidas directamente ahora.
+                                </Text>
+                            </View>
+                            <View style={s.missingBannerActions}>
+                                <TouchableOpacity style={s.missingPrimaryBtn} onPress={onOpenSession} activeOpacity={0.85}>
+                                    <Text style={s.missingPrimaryBtnText}>+ Tomar / Completar Medidas →</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={s.missingAction} onPress={onGoGarment}>
+                                    <Text style={s.missingActionText}>Ver prenda y plantilla →</Text>
+                                </TouchableOpacity>
+                            </View>
                         </View>
                     )}
 
@@ -1589,7 +1824,9 @@ export function CreationDossierOverview(props: {
     const cols = width >= 1100 ? 3 : width >= 700 ? 2 : 1;
     const cell = { width: cols === 1 ? '100%' : cols === 2 ? '49%' : '32.4%' } as const;
     const garmentName = garmentType ? GARMENT_PACKAGES[garmentType]?.name : null;
-    const gImg = garmentType ? GARMENT_EDITORIAL[garmentType] : null;
+    const gImg = creation?.photo_url
+        ? { uri: creation.photo_url }
+        : (garmentType ? GARMENT_EDITORIAL[garmentType] : null);
     const vals = session?.values || {};
     const pick = (code: string) => {
         const item: any = (vals as any)[code];
@@ -1934,12 +2171,12 @@ const s = StyleSheet.create({
     entryOpenBtnText: { fontFamily: sans, fontSize: 12, fontWeight: '800', letterSpacing: 1.4, color: '#FFFFFF' },
     // Hoja de info
     sheetOverlay: { flex: 1, backgroundColor: 'rgba(23,20,17,0.55)', alignItems: 'center', justifyContent: 'center', padding: 18 },
-    sheet: { width: '100%', maxWidth: 560, backgroundColor: colors.ivoryWarm, borderRadius: 16, padding: 20, borderWidth: 1, borderColor: colors.sand },
-    sheetHeader: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 12 },
-    sheetTitle: { fontFamily: serif, fontSize: 24, color: colors.atelierBlack, marginTop: 4 },
+    sheet: { width: '100%', maxWidth: 580, backgroundColor: colors.ivoryWarm, borderRadius: 16, padding: 20, borderWidth: 1, borderColor: '#D6C2A3', overflow: 'hidden' },
+    sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#171411', marginHorizontal: -20, marginTop: -20, paddingHorizontal: 20, paddingVertical: 16, marginBottom: 16, borderBottomWidth: 1, borderBottomColor: '#362D24' },
+    sheetTitle: { fontFamily: serif, fontSize: 22, color: '#FAF6EE', marginTop: 3 },
     sheetImage: { width: '100%', height: 220, borderRadius: 12, marginBottom: 12 },
-    closeBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-    closeBtnText: { fontSize: 18, color: colors.atelierBlack },
+    closeBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(200,168,112,0.45)', alignItems: 'center', justifyContent: 'center' },
+    closeBtnText: { fontSize: 16, fontWeight: '700', color: '#FAF6EE' },
     infoRow: { paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: colors.sand },
     infoLine: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: colors.sand },
     infoLabel: { fontFamily: sans, fontSize: 11, letterSpacing: 1.2, color: colors.textSecondary, fontWeight: '700', textTransform: 'uppercase' },
@@ -2257,6 +2494,178 @@ const s = StyleSheet.create({
         fontWeight: '700',
         color: colors.ivoryWarm,
         letterSpacing: 0.8,
+    },
+    mobileClientToggleBar: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: '#171411',
+        borderRadius: 12,
+        paddingVertical: 11,
+        paddingHorizontal: 14,
+        marginBottom: 8,
+        borderWidth: 1,
+        borderColor: '#362D24',
+        gap: 8,
+    },
+    mobileClientToggleEyebrow: {
+        fontFamily: sans,
+        fontSize: 9.5,
+        fontWeight: '800',
+        letterSpacing: 1,
+        color: '#C8A870',
+    },
+    mobileClientToggleName: {
+        fontFamily: serif,
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#FAF6EE',
+    },
+    mobileClientToggleAction: {
+        fontFamily: sans,
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#EFE1C6',
+    },
+    testToggleBtn: {
+        alignSelf: 'flex-start',
+        marginTop: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 8,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#E5DCCB',
+    },
+    testToggleBtnText: {
+        fontFamily: sans,
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#6E6359',
+    },
+    creationsFilterBar: {
+        gap: 8,
+        marginBottom: 12,
+    },
+    creationsSearchInput: {
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#E2D6C3',
+        borderRadius: 10,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        fontSize: 13,
+        color: '#171411',
+        flex: 1,
+    },
+    creationsFilterPills: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 6,
+    },
+    creationsFilterPill: {
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: 999,
+        backgroundColor: '#FAF7F2',
+        borderWidth: 1,
+        borderColor: '#DFD4C3',
+    },
+    creationsFilterPillActive: {
+        backgroundColor: '#171411',
+        borderColor: '#C8A870',
+    },
+    creationsFilterPillText: {
+        fontFamily: sans,
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#5B5147',
+    },
+    creationsFilterPillTextActive: {
+        color: '#FAF6EE',
+    },
+    paginationRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginTop: 12,
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+        borderRadius: 10,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#E5DCCB',
+    },
+    pageBtn: {
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
+        backgroundColor: '#171411',
+    },
+    pageBtnDisabled: {
+        opacity: 0.35,
+    },
+    pageBtnText: {
+        fontFamily: sans,
+        fontSize: 11.5,
+        fontWeight: '700',
+        color: '#FAF6EE',
+    },
+    pageInfoText: {
+        fontFamily: sans,
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#6E6359',
+    },
+    heroCreationsGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+        marginTop: 6,
+    },
+    creationCardPaged: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: colors.sand,
+        overflow: 'hidden',
+        flexGrow: 1,
+        minWidth: 165,
+    },
+    missingBannerCompact: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        backgroundColor: '#FFF5F5',
+        borderWidth: 1,
+        borderColor: '#F5C2C7',
+        borderRadius: 12,
+        padding: 14,
+        marginBottom: 14,
+    },
+    missingBannerActions: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+    },
+    missingPrimaryBtn: {
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+        borderRadius: 9,
+        backgroundColor: '#171411',
+        borderWidth: 1,
+        borderColor: '#C8A870',
+    },
+    missingPrimaryBtnText: {
+        fontFamily: sans,
+        fontSize: 12,
+        fontWeight: '800',
+        color: '#FAF6EE',
     },
 });
 

@@ -9,17 +9,41 @@
 
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Mannequin3DStudioSandbox } from '../src/components/mannequin3d/Mannequin3DStudioSandbox';
 import { colors } from '../src/theme/colors';
 
 export default function MannequinPreviewScreen() {
+    const params = useLocalSearchParams<{
+        returnTo?: string;
+        returnLabel?: string;
+    }>();
+
+    const safeReturnTo =
+        typeof params.returnTo === 'string' &&
+        (params.returnTo.startsWith('/(designer)/') || params.returnTo.startsWith('/(admin)/'))
+            ? params.returnTo
+            : null;
+    const safeReturnLabel =
+        safeReturnTo && typeof params.returnLabel === 'string' && params.returnLabel.trim()
+            ? params.returnLabel.trim()
+            : undefined;
+
     return (
         <View style={styles.container}>
             <StatusBar style="dark" />
             <Mannequin3DStudioSandbox
-                onClose={() => router.replace('/')}
+                closeLabel={safeReturnLabel}
+                onClose={() => {
+                    if (safeReturnTo) {
+                        router.replace(safeReturnTo as any);
+                    } else if (router.canGoBack()) {
+                        router.back();
+                    } else {
+                        router.replace('/');
+                    }
+                }}
             />
         </View>
     );

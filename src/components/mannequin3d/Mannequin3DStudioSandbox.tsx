@@ -25,9 +25,13 @@ import { Mannequin3DViewer } from './Mannequin3DViewer';
 
 export interface Mannequin3DStudioSandboxProps {
     onClose?: () => void;
+    closeLabel?: string;
 }
 
-export const Mannequin3DStudioSandbox: React.FC<Mannequin3DStudioSandboxProps> = ({ onClose }) => {
+export const Mannequin3DStudioSandbox: React.FC<Mannequin3DStudioSandboxProps> = ({
+    onClose,
+    closeLabel,
+}) => {
     const [measurements, setMeasurements] = useState<Mannequin3DMeasurements>({
         ...DEFAULT_FEMALE_MEASUREMENTS,
     });
@@ -84,7 +88,7 @@ export const Mannequin3DStudioSandbox: React.FC<Mannequin3DStudioSandboxProps> =
 
                 {onClose && (
                     <TouchableOpacity style={styles.closeBtn} onPress={onClose} activeOpacity={0.8}>
-                        <Text style={styles.closeBtnText}>✕ Cerrar</Text>
+                        <Text style={styles.closeBtnText}>{closeLabel || '✕ Cerrar'}</Text>
                     </TouchableOpacity>
                 )}
             </View>

@@ -29,6 +29,7 @@ import {
     PatternAdjustment,
 } from '../../types/pattern/pattern';
 import { Client } from '../../types/client';
+import { MeasuredPerson } from '../../types/personGroup';
 import { Creation } from '../../types/creation';
 import { MeasurementSession } from '../../types/pattern/measurement';
 import { PatternGeometryResult } from '../../engine/pattern/geometry/types';
@@ -98,6 +99,7 @@ export interface PatternStudioModalsProps {
     setIsLinkCreationModalOpen: (open: boolean) => void;
 
     selectedClient: Client | null;
+    selectedPerson?: MeasuredPerson | null;
     setSelectedClient: (c: Client | null) => void;
     selectedSession: MeasurementSession | null;
     setSelectedSession: (s: MeasurementSession | null) => void;
@@ -208,6 +210,7 @@ export const PatternStudioModals: React.FC<PatternStudioModalsProps> = ({
     isReturnModalOpen,
     setIsReturnModalOpen,
     isAddAdjustmentModalOpen,
+    selectedPerson,
     setIsAddAdjustmentModalOpen,
     isRegenerateConfirmOpen,
     setIsRegenerateConfirmOpen,
@@ -436,6 +439,7 @@ export const PatternStudioModals: React.FC<PatternStudioModalsProps> = ({
             <MeasurementSessionModal
                 visible={isMeasurementModalOpen}
                 client={selectedClient}
+                person={selectedPerson || null}
                 initialValuesMm={activeMeasurementsMm}
                 previousSession={modalPreviousSession}
                 onClose={() => {
@@ -1320,9 +1324,16 @@ export const PatternStudioModals: React.FC<PatternStudioModalsProps> = ({
                             </View>
                             <TouchableOpacity
                                 onPress={() => setIsCustomMeasurementsOpen(false)}
-                                style={styles.closeBtn}
+                                style={{
+                                    width: 32,
+                                    height: 32,
+                                    borderRadius: 16,
+                                    backgroundColor: 'rgba(255,255,255,0.12)',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                }}
                             >
-                                <Text style={styles.closeBtnText}>✕</Text>
+                                <Text style={{ fontSize: 16, fontWeight: '700', color: '#FAF6EE' }}>✕</Text>
                             </TouchableOpacity>
                         </View>
 
@@ -1354,6 +1365,12 @@ export const PatternStudioModals: React.FC<PatternStudioModalsProps> = ({
                                     { code: 'profundidad_sisa', label: 'Profundidad de Sisa' },
                                     { code: 'altura_cadera', label: 'Altura de Cadera' },
                                     { code: 'altura_tiro', label: 'Altura de Tiro' },
+                                    { code: 'profundidad_tiro', label: 'Profundidad Corporal de Tiro' },
+                                    { code: 'largo_exterior_pierna', label: 'Largo Exterior de Pierna' },
+                                    { code: 'largo_entrepierna', label: 'Largo de Entrepierna' },
+                                    { code: 'contorno_muslo', label: 'Contorno de Muslo' },
+                                    { code: 'contorno_rodilla', label: 'Contorno de Rodilla' },
+                                    { code: 'contorno_tobillo', label: 'Contorno de Tobillo' },
                                     { code: 'largo_falda', label: 'Largo de Falda' },
                                     { code: 'largo_pantalon', label: 'Largo de Pantalón' },
                                     { code: 'largo_chaqueta', label: 'Largo de Chaqueta' },

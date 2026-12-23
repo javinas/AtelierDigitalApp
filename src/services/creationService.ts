@@ -6,6 +6,7 @@
 // las clientas, garantizando su total independencia del patronaje CAD paramétrico.
 // ==============================================================================
 
+import { Platform } from 'react-native';
 import { supabase } from '../supabase';
 import {
     Creation,
@@ -19,6 +20,66 @@ import { Client } from '../types/client';
 import { MeasuredPerson } from '../types/personGroup';
 import { MeasurementSession } from '../types/pattern/measurement';
 import { PatternExecution } from '../types/pattern/pattern';
+
+const CREATION_PHOTOS_BUCKET = 'creation-photos';
+const MAX_CREATION_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MB
+const ALLOWED_CREATION_PHOTO_MIMES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+
+function isRelativeStoragePath(url?: string | null): boolean {
+    if (!url || typeof url !== 'string') return false;
+    const trimmed = url.trim();
+    if (!trimmed) return false;
+    return !/^(https?:\/\/|data:|blob:)/i.test(trimmed);
+}
+
+function decodeBase64ToUint8Array(base64: string): Uint8Array {
+    const clean = base64.replace(/^data:[^;]+;base64,/, '');
+    const binaryStr = typeof atob === 'function' ? atob(clean) : '';
+    const bytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+    }
+    return bytes;
+}
+
+async function resolveCreationPhotosBatch(creations: Creation[]): Promise<Creation[]> {
+    const pathsToSign = Array.from(
+        new Set(
+            creations
+                .map((c) => c.photo_url)
+                .filter((u): u is string => isRelativeStoragePath(u))
+        )
+    );
+    if (pathsToSign.length === 0) return creations;
+
+    try {
+        const { data: signedList } = await supabase.storage
+            .from(CREATION_PHOTOS_BUCKET)
+            .createSignedUrls(pathsToSign, 60 * 60 * 24);
+        if (!signedList || signedList.length === 0) return creations;
+
+        const signedMap = new Map<string, string>();
+        signedList.forEach((item) => {
+            if (item.path && item.signedUrl) {
+                signedMap.set(item.path, item.signedUrl);
+            }
+        });
+
+        return creations.map((c) => {
+            if (c.photo_url && signedMap.has(c.photo_url)) {
+                return {
+                    ...c,
+                    photo_storage_path: c.photo_url,
+                    photo_url: signedMap.get(c.photo_url) || c.photo_url,
+                };
+            }
+            return c;
+        });
+    } catch (signErr) {
+        console.warn('[CreationService] Error no bloqueante firmando fotos de creaciones:', signErr);
+        return creations;
+    }
+}
 
 /**
  * Valida los datos esenciales de una Creación de Atelier.
@@ -204,6 +265,11 @@ export async function fetchCreations(
             }
         }
 
+        // Firmar URLs privadas del bucket creation-photos en lote
+        if (creations.length > 0) {
+            creations = await resolveCreationPhotosBatch(creations);
+        }
+
         // Filtrado en memoria de búsqueda rápida
         if (filter?.searchQuery && filter.searchQuery.trim().length > 0) {
             const term = filter.searchQuery.toLowerCase().trim();
@@ -302,8 +368,27 @@ export async function fetchCreationById(
             }
         }
 
+        // 5. Firmar foto privada de creación si existe
+        let resolvedPhotoUrl: string | null | undefined = creation.photo_url;
+        let photoStoragePath: string | null = null;
+        if (isRelativeStoragePath(creation.photo_url)) {
+            photoStoragePath = creation.photo_url;
+            try {
+                const { data: signed } = await supabase.storage
+                    .from(CREATION_PHOTOS_BUCKET)
+                    .createSignedUrl(creation.photo_url, 60 * 60 * 24);
+                if (signed?.signedUrl) {
+                    resolvedPhotoUrl = signed.signedUrl;
+                }
+            } catch (signErr) {
+                console.warn('[CreationService] Error firmando foto individual de creación:', signErr);
+            }
+        }
+
         const fullCreation: Creation = {
             ...creation,
+            photo_url: resolvedPhotoUrl,
+            photo_storage_path: photoStoragePath,
             client: clientData,
             person: personData,
             session: sessionData,
@@ -352,6 +437,7 @@ export async function createCreation(
             session_id: dto.session_id || null,
             active_pattern_execution_id: null,
             notes: dto.notes?.trim() || null,
+            photo_url: dto.photo_url?.trim() || null,
         };
 
         if (userData?.user?.id) {
@@ -399,6 +485,7 @@ export async function updateCreation(
         if (dto.session_id !== undefined) updatePayload.session_id = dto.session_id || null;
         if (dto.active_pattern_execution_id !== undefined) updatePayload.active_pattern_execution_id = dto.active_pattern_execution_id || null;
         if (dto.notes !== undefined) updatePayload.notes = dto.notes?.trim() || null;
+        if (dto.photo_url !== undefined) updatePayload.photo_url = dto.photo_url ? dto.photo_url.trim() : null;
 
         const { data, error } = await supabase
             .from('creations')
@@ -493,6 +580,115 @@ export async function linkPatternExecutionToCreation(
         return { success: true, error: null };
     } catch (err: any) {
         return { success: false, error: err.message || 'Error al vincular patrón a la creación.' };
+    }
+}
+
+/**
+ * Sube una fotografía o boceto de referencia para una creación al bucket privado
+ * 'creation-photos' (JPG, PNG, WebP hasta 10 MB) y devuelve storagePath + signedUrl.
+ */
+export async function uploadCreationPhoto(
+    ownerFolderId: string,
+    fileUri: string,
+    options?: {
+        mimeType?: string;
+        fileSize?: number;
+        base64Data?: string;
+        fileBlob?: Blob;
+    }
+): Promise<{ photoUrl: string | null; storagePath: string | null; error: string | null }> {
+    try {
+        const mimeType = (options?.mimeType || 'image/jpeg').toLowerCase();
+        if (mimeType.includes('svg')) {
+            return {
+                photoUrl: null,
+                storagePath: null,
+                error: 'El formato SVG no está permitido por seguridad. Usa JPG, PNG o WebP.',
+            };
+        }
+        const isMimeValid = ALLOWED_CREATION_PHOTO_MIMES.some((m) =>
+            mimeType.includes(m.replace('image/', ''))
+        );
+        if (!isMimeValid) {
+            return {
+                photoUrl: null,
+                storagePath: null,
+                error: 'Formato no compatible. Utiliza una imagen JPG, PNG o WebP.',
+            };
+        }
+
+        if (options?.fileSize && options.fileSize > MAX_CREATION_PHOTO_BYTES) {
+            return {
+                photoUrl: null,
+                storagePath: null,
+                error: 'La imagen supera el límite máximo de 10 MB.',
+            };
+        }
+
+        let extension = 'jpg';
+        if (mimeType.includes('png')) extension = 'png';
+        else if (mimeType.includes('webp')) extension = 'webp';
+
+        const safeFolder = (ownerFolderId || 'general').replace(/[^a-zA-Z0-9_-]/g, '');
+        const storagePath = `${safeFolder}/creation_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${extension}`;
+
+        let fileBody: Blob | Uint8Array;
+        if (options?.fileBlob) {
+            fileBody = options.fileBlob;
+        } else if (Platform.OS === 'web') {
+            const res = await fetch(fileUri);
+            fileBody = await res.blob();
+        } else if (options?.base64Data) {
+            fileBody = decodeBase64ToUint8Array(options.base64Data);
+        } else {
+            const res = await fetch(fileUri);
+            fileBody = await res.blob();
+        }
+
+        const { error: uploadError } = await supabase.storage
+            .from(CREATION_PHOTOS_BUCKET)
+            .upload(storagePath, fileBody, {
+                contentType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
+                upsert: true,
+            });
+
+        if (uploadError) {
+            console.error('[CreationService] Error subiendo foto de creación:', uploadError.message);
+            return {
+                photoUrl: null,
+                storagePath: null,
+                error: `No se pudo subir la imagen (${uploadError.message}).`,
+            };
+        }
+
+        const { data: signedData } = await supabase.storage
+            .from(CREATION_PHOTOS_BUCKET)
+            .createSignedUrl(storagePath, 60 * 60 * 24);
+
+        return {
+            photoUrl: signedData?.signedUrl || fileUri,
+            storagePath,
+            error: null,
+        };
+    } catch (err: any) {
+        console.error('[CreationService] Error inesperado en uploadCreationPhoto:', err);
+        return {
+            photoUrl: null,
+            storagePath: null,
+            error: err?.message || 'No fue posible subir la fotografía o boceto.',
+        };
+    }
+}
+
+/**
+ * Elimina una fotografía de creación del bucket 'creation-photos' si existe ruta relativa.
+ */
+export async function deleteCreationPhoto(storagePath?: string | null): Promise<void> {
+    if (!isRelativeStoragePath(storagePath)) return;
+    try {
+        await supabase.storage.from(CREATION_PHOTOS_BUCKET).remove([storagePath!]);
+    } catch (err) {
+        console.warn('[CreationService] Error no bloqueante borrando foto anterior:', err);
     }
 }
 

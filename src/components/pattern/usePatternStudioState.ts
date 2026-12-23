@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { Client } from '../../types/client';
+import { MeasuredPerson } from '../../types/personGroup';
+import { fetchClientPersons } from '../../services/personGroupService';
 import { MeasurementSession } from '../../types/pattern/measurement';
 import { Creation } from '../../types/creation';
 import {
@@ -273,6 +275,9 @@ export function usePatternStudioState({
     }, [initialTab, initialWorkflow]);
     const [showChecklistDetails, setShowChecklistDetails] = useState<boolean>(false);
     const [showMeasurementsBreakdown, setShowMeasurementsBreakdown] = useState<boolean>(false);
+    const [clientPersons, setClientPersons] = useState<MeasuredPerson[]>([]);
+    const [loadingClientPersons, setLoadingClientPersons] = useState<boolean>(false);
+    const [selectedPerson, setSelectedPerson] = useState<MeasuredPerson | null>(null);
     const [isMannequinCollapsed, setIsMannequinCollapsed] = useState<boolean>(false);
     const [mannequinViewMode, setMannequinViewMode] = useState<'full_body' | 'torso'>('torso');
     const [mannequinPerspective, setMannequinPerspective] = useState<AnatomicalPerspective>('front');
@@ -991,6 +996,8 @@ export function usePatternStudioState({
         setValidationResult(null);
         setClientCreations([]);
         setSelectedCreation(null);
+        setClientPersons([]);
+        setSelectedPerson(null);
         setStagedAdjustments([]);
         if (activeWorkflow === 'creation_pattern') {
             setGarmentType(null as any);
@@ -1001,6 +1008,30 @@ export function usePatternStudioState({
         }
 
         const clientId = selectedClient.id;
+
+        setLoadingClientPersons(true);
+        fetchClientPersons(clientId)
+            .then((list) => {
+                if (clientSwitchRequestIdRef.current !== requestId) return;
+                setClientPersons(list);
+                if (list.length > 0) {
+                    setSelectedPerson((prev) =>
+                        prev && list.some((p) => p.id === prev.id) ? prev : list[0]
+                    );
+                } else {
+                    setSelectedPerson(null);
+                }
+            })
+            .catch(() => {
+                if (clientSwitchRequestIdRef.current !== requestId) return;
+                setClientPersons([]);
+                setSelectedPerson(null);
+            })
+            .finally(() => {
+                if (clientSwitchRequestIdRef.current === requestId) {
+                    setLoadingClientPersons(false);
+                }
+            });
 
         loadClientCreations(clientId, requestId);
         loadClientSessions(clientId, undefined, requestId);
@@ -1407,6 +1438,12 @@ export function usePatternStudioState({
     const handleOpenCreation = (cr: Creation) => {
         creationContextConfirmedRef.current = true;
         setSelectedCreation(cr);
+        if (cr.person_id) {
+            const matchedPerson = clientPersons.find((p) => p.id === cr.person_id) || null;
+            if (matchedPerson) {
+                setSelectedPerson(matchedPerson);
+            }
+        }
         if (cr.garment_type && isKnownGarmentType(cr.garment_type)) {
             setGarmentType(cr.garment_type);
         } else {
@@ -1415,6 +1452,9 @@ export function usePatternStudioState({
         if (cr.session_id) {
             const linkedSession = sessions.find((ses: any) => ses.id === cr.session_id);
             if (linkedSession) setSelectedSession(linkedSession);
+        } else if (cr.person_id) {
+            const personSession = sessions.find((ses: any) => ses.person_id === cr.person_id) || null;
+            setSelectedSession(personSession);
         }
         setActiveCreationStage('creation');
     };
@@ -1663,6 +1703,10 @@ export function usePatternStudioState({
         setClients,
         selectedClient,
         setSelectedClient,
+        clientPersons,
+        loadingClientPersons,
+        selectedPerson,
+        setSelectedPerson,
         loadingClients,
         sessions,
         setSessions,

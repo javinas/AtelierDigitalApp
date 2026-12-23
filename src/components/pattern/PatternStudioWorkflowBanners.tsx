@@ -1,12 +1,13 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Image } from 'react-native';
 import { Client } from '../../types/client';
+import { MeasuredPerson } from '../../types/personGroup';
 import { MeasurementSession } from '../../types/pattern/measurement';
 import { Creation } from '../../types/creation';
 import { PatternTemplate, PatternExecution, GarmentType } from '../../types/pattern/pattern';
 import { GARMENT_PACKAGES, TemplateMeasurementDiagnostic } from '../../engine/pattern/catalog/garmentPackages';
 import { PatternGeometryResult } from '../../engine/pattern/geometry/types';
-import { AtelierClientAnatomyWorkspace } from './AtelierClientAnatomyWorkspace';
+import { PatternStudioMeasuresFlow } from './PatternStudioMeasuresFlow';
 import { AnatomicalPerspective } from '../../engine/pattern/catalog/anatomicalMapping';
 
 const PATTERN_FREE_HERO_IMAGE = require('../../../assets/patterns/pattern_free_hero.jpg');
@@ -39,9 +40,13 @@ export interface PatternStudioDirectWorkflowBannerProps {
     templateMeasurementDiagnostic: TemplateMeasurementDiagnostic;
     lastGeneratedSessionId: string | null;
     formatSessionDate: (date?: string | null) => string;
-    // AtelierClientAnatomyWorkspace props
+    // AtelierClientAnatomyWorkspace / PatternStudioMeasuresFlow props
     clients: Client[];
     setSelectedClient: (client: Client | null) => void;
+    clientPersons?: MeasuredPerson[];
+    loadingClientPersons?: boolean;
+    selectedPerson?: MeasuredPerson | null;
+    setSelectedPerson?: (person: MeasuredPerson | null) => void;
     loadingClients: boolean;
     sessions: MeasurementSession[];
     setSelectedSession: (session: MeasurementSession | null) => void;
@@ -86,6 +91,10 @@ export const PatternStudioDirectWorkflowBanner: React.FC<PatternStudioDirectWork
     formatSessionDate,
     clients,
     setSelectedClient,
+    clientPersons = [],
+    loadingClientPersons = false,
+    selectedPerson = null,
+    setSelectedPerson,
     loadingClients,
     sessions,
     setSelectedSession,
@@ -140,9 +149,13 @@ export const PatternStudioDirectWorkflowBanner: React.FC<PatternStudioDirectWork
             </View>
             <View style={styles.persistentWorkflowDetailsGrid}>
                 <View style={styles.persistentWorkflowDetailCol}>
-                    <Text style={styles.persistentWorkflowLabel}>CLIENTA</Text>
+                    <Text style={styles.persistentWorkflowLabel}>
+                        {selectedPerson ? 'SUJETO / CLIENTA' : 'CLIENTA'}
+                    </Text>
                     <Text style={styles.persistentWorkflowVal} numberOfLines={1}>
-                        {selectedClient?.full_name || 'No seleccionada'}
+                        {selectedPerson
+                            ? `${selectedPerson.full_name} (${selectedClient?.full_name || ''})`
+                            : (selectedClient?.full_name || 'No seleccionada')}
                     </Text>
                 </View>
                 <View style={styles.persistentWorkflowDetailCol}>
@@ -203,50 +216,46 @@ export const PatternStudioDirectWorkflowBanner: React.FC<PatternStudioDirectWork
                 </View>
             )}
 
-            {/* ZONA DE CLIENTA Y ANATOMÍA COMPLETA CANÓNICA */}
+            {/* ZONA DE CLIENTA Y ANATOMÍA COMPLETA CANÓNICA (UNIFICADA CON FLUJO A) */}
             {!isDirectAnatomyCollapsed && (
                 <View style={styles.directAnatomyWorkspaceWrapper}>
-                    <AtelierClientAnatomyWorkspace
+                    <PatternStudioMeasuresFlow
                         clients={clients}
                         selectedClient={selectedClient}
-                        onSelectClient={(c) => setSelectedClient(c)}
+                        setSelectedClient={setSelectedClient}
+                        clientPersons={clientPersons}
+                        loadingClientPersons={loadingClientPersons}
+                        selectedPerson={selectedPerson}
+                        setSelectedPerson={setSelectedPerson}
                         loadingClients={loadingClients}
                         sessions={sessions}
                         selectedSession={selectedSession}
-                        onSelectSession={(s) => setSelectedSession(s)}
-                        activeMeasurementsMm={activeMeasurementsMm}
-                        executionHistory={executionHistory}
+                        setSelectedSession={setSelectedSession}
                         clientCreations={clientCreations}
-                        isMannequinCollapsed={isMannequinCollapsed}
-                        onToggleMannequinCollapse={() => setIsMannequinCollapsed((prev) => !prev)}
-                        onRectifySession={(prevSession) => {
-                            setModalPreviousSession(prevSession);
-                            setIsMeasurementModalOpen(true);
-                        }}
-                        onNewSession={() => {
-                            setModalPreviousSession(null);
-                            setIsMeasurementModalOpen(true);
-                        }}
-                        selectedMeasureCode={selectedMeasureCode}
-                        onSelectMeasureCode={(code) => setSelectedMeasureCode(code)}
-                        mannequinViewMode={mannequinViewMode}
-                        onViewModeChange={(mode) => setMannequinViewMode(mode)}
-                        mannequinPerspective={mannequinPerspective}
-                        onPerspectiveChange={(persp) => setMannequinPerspective(persp)}
+                        setViewingDerivedSessionId={setViewingDerivedSessionId}
+                        setModalPreviousSession={setModalPreviousSession}
+                        setIsMeasurementModalOpen={setIsMeasurementModalOpen}
                         selectedTemplate={selectedTemplate}
-                        templateRequirementsCheck={templateRequirementsCheck}
-                        showMmEquivalencies={showMmEquivalencies}
-                        onToggleShowMm={() => setShowMmEquivalencies((prev) => !prev)}
-                        isMeasuresTableCollapsed={isMeasuresTableCollapsed}
-                        onToggleCollapseMeasuresTable={() => setIsMeasuresTableCollapsed((prev) => !prev)}
-                        expandedMeasureCategories={expandedMeasureCategories}
-                        onToggleMeasureCategory={toggleMeasureCategory}
-                        onOpenMeasureGuide={handleOpenMeasureGuide}
-                        onViewDerivedPatterns={(sessionId) => setViewingDerivedSessionId(sessionId)}
+                        isMannequinCollapsed={isMannequinCollapsed}
+                        setIsMannequinCollapsed={setIsMannequinCollapsed}
+                        mannequinViewMode={mannequinViewMode}
+                        setMannequinViewMode={setMannequinViewMode}
+                        mannequinPerspective={mannequinPerspective}
+                        setMannequinPerspective={setMannequinPerspective}
+                        selectedMeasureCode={selectedMeasureCode}
+                        setSelectedMeasureCode={setSelectedMeasureCode}
                         isExportMenuOpen={isExportMenuOpen}
-                        onToggleExportMenu={() => setIsExportMenuOpen((prev) => !prev)}
-                        onCloseExportMenu={() => setIsExportMenuOpen(false)}
-                        formatDateFn={formatDate}
+                        setIsExportMenuOpen={setIsExportMenuOpen}
+                        isMeasuresTableCollapsed={isMeasuresTableCollapsed}
+                        setIsMeasuresTableCollapsed={setIsMeasuresTableCollapsed}
+                        showMmEquivalencies={showMmEquivalencies}
+                        setShowMmEquivalencies={setShowMmEquivalencies}
+                        handleOpenMeasureGuide={handleOpenMeasureGuide}
+                        expandedMeasureCategories={expandedMeasureCategories}
+                        toggleMeasureCategory={toggleMeasureCategory}
+                        executionHistory={executionHistory}
+                        activeMeasurementsMm={activeMeasurementsMm}
+                        templateRequirementsCheck={templateRequirementsCheck}
                     />
                 </View>
             )}

@@ -500,12 +500,12 @@ export const PatternStudioHub: React.FC<PatternStudioHubProps> = ({
                     <View style={styles.hubCoProtagonistCardBody}>
                         <View>
                             <View style={styles.hubProtagonistEyebrowRow}>
-                                <Text style={styles.hubPrimaryCardEyebrow}>01 · MIS CLIENTAS</Text>
+                                <Text style={styles.hubPrimaryCardEyebrow}>01 · MEDIDAS & SESIONES</Text>
                                 <View style={styles.hubCoutureTag}>
                                     <Text style={styles.hubCoutureTagText}>MEDIDAS</Text>
                                 </View>
                             </View>
-                            <Text style={styles.hubCoProtagonistCardTitle}>Mis Clientas</Text>
+                            <Text style={styles.hubCoProtagonistCardTitle}>Gestión de Medidas y Sesiones Corporales</Text>
                             <Text style={styles.hubCoProtagonistCardSub}>
                                 Gestiona medidas y sesiones corporales.
                             </Text>

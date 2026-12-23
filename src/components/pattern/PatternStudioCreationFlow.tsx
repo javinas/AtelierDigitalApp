@@ -18,7 +18,8 @@ import {
     ContextInfoKind,
 } from './creationFlow/CreationFlowViews';
 import { CreationStageId } from './creationFlow/creationFlowModel';
-import { AtelierClientAnatomyWorkspace } from './AtelierClientAnatomyWorkspace';
+import { PatternStudioMeasuresFlow } from './PatternStudioMeasuresFlow';
+import { MeasuredPerson } from '../../types/personGroup';
 import { Client } from '../../types/client';
 import { Creation } from '../../types/creation';
 import { GarmentType, PatternExecution, PatternTemplate } from '../../types/pattern/pattern';
@@ -92,7 +93,11 @@ export const PatternStudioCreationHeader: React.FC<PatternStudioCreationHeaderPr
                 onOpenCreationsModule={() => {
                     router.push({
                         pathname: '/(designer)/creations',
-                        params: { client_id: selectedClient?.id },
+                        params: {
+                            client_id: selectedClient?.id,
+                            returnTo: '/(designer)/patterns?workflow=creation_pattern',
+                            returnLabel: '← Volver a Flujo C M02',
+                        },
                     });
                 }}
                 onChangeClient={handleChangeCreationClient}
@@ -134,6 +139,10 @@ export interface PatternStudioCreationStageViewsProps {
     activeCreationStage: CreationStageId;
     selectedClient: Client | null;
     setSelectedClient: (client: Client | null) => void;
+    clientPersons?: MeasuredPerson[];
+    loadingClientPersons?: boolean;
+    selectedPerson?: MeasuredPerson | null;
+    setSelectedPerson?: (p: MeasuredPerson | null) => void;
     selectedCreation: Creation | null;
     garmentType: GarmentType;
     selectedSession: MeasurementSession | null;
@@ -181,6 +190,10 @@ export const PatternStudioCreationStageViews: React.FC<PatternStudioCreationStag
     activeCreationStage,
     selectedClient,
     setSelectedClient,
+    clientPersons = [],
+    loadingClientPersons = false,
+    selectedPerson = null,
+    setSelectedPerson,
     selectedCreation,
     garmentType,
     selectedSession,
@@ -247,7 +260,11 @@ export const PatternStudioCreationStageViews: React.FC<PatternStudioCreationStag
                         onOpenCreationsModule={() => {
                             router.push({
                                 pathname: '/(designer)/creations',
-                                params: { client_id: selectedClient?.id },
+                                params: {
+                                    client_id: selectedClient?.id,
+                                    returnTo: '/(designer)/patterns?workflow=creation_pattern',
+                                    returnLabel: '← Volver a Flujo C M02',
+                                },
                             });
                         }}
                     />
@@ -275,47 +292,44 @@ export const PatternStudioCreationStageViews: React.FC<PatternStudioCreationStag
                         }}
                     />
                     <View style={{ marginTop: 16 }}>
-                        <AtelierClientAnatomyWorkspace
+                        <PatternStudioMeasuresFlow
                             clients={clients}
                             selectedClient={selectedClient}
-                            onSelectClient={(c) => setSelectedClient(c)}
+                            setSelectedClient={setSelectedClient}
+                            clientPersons={clientPersons}
+                            loadingClientPersons={loadingClientPersons}
+                            selectedPerson={selectedPerson}
+                            setSelectedPerson={setSelectedPerson}
                             loadingClients={loadingClients}
                             sessions={sessions}
                             selectedSession={selectedSession}
-                            onSelectSession={(s) => setSelectedSession(s)}
-                            activeMeasurementsMm={activeMeasurementsMm}
-                            executionHistory={executionHistory}
+                            setSelectedSession={setSelectedSession}
                             clientCreations={clientCreations}
-                            isMannequinCollapsed={isMannequinCollapsed}
-                            onToggleMannequinCollapse={() => setIsMannequinCollapsed((prev) => !prev)}
-                            onRectifySession={(prevSession) => {
-                                setModalPreviousSession(prevSession);
-                                setIsMeasurementModalOpen(true);
-                            }}
-                            onNewSession={() => {
-                                setModalPreviousSession(null);
-                                setIsMeasurementModalOpen(true);
-                            }}
-                            selectedMeasureCode={selectedMeasureCode}
-                            onSelectMeasureCode={(code) => setSelectedMeasureCode(code)}
-                            mannequinViewMode={mannequinViewMode}
-                            onViewModeChange={(mode) => setMannequinViewMode(mode)}
-                            mannequinPerspective={mannequinPerspective}
-                            onPerspectiveChange={(persp) => setMannequinPerspective(persp)}
+                            associatedCreationName={selectedCreation?.name}
+                            setViewingDerivedSessionId={setViewingDerivedSessionId}
+                            setModalPreviousSession={setModalPreviousSession}
+                            setIsMeasurementModalOpen={setIsMeasurementModalOpen}
                             selectedTemplate={selectedTemplate}
-                            templateRequirementsCheck={templateRequirementsCheck}
-                            showMmEquivalencies={showMmEquivalencies}
-                            onToggleShowMm={() => setShowMmEquivalencies((prev) => !prev)}
-                            isMeasuresTableCollapsed={isMeasuresTableCollapsed}
-                            onToggleCollapseMeasuresTable={() => setIsMeasuresTableCollapsed((prev) => !prev)}
-                            expandedMeasureCategories={expandedMeasureCategories}
-                            onToggleMeasureCategory={toggleMeasureCategory}
-                            onOpenMeasureGuide={handleOpenMeasureGuide}
-                            onViewDerivedPatterns={(sessionId) => setViewingDerivedSessionId(sessionId)}
+                            isMannequinCollapsed={isMannequinCollapsed}
+                            setIsMannequinCollapsed={setIsMannequinCollapsed}
+                            mannequinViewMode={mannequinViewMode}
+                            setMannequinViewMode={setMannequinViewMode}
+                            mannequinPerspective={mannequinPerspective}
+                            setMannequinPerspective={setMannequinPerspective}
+                            selectedMeasureCode={selectedMeasureCode}
+                            setSelectedMeasureCode={setSelectedMeasureCode}
                             isExportMenuOpen={isExportMenuOpen}
-                            onToggleExportMenu={() => setIsExportMenuOpen((prev) => !prev)}
-                            onCloseExportMenu={() => setIsExportMenuOpen(false)}
-                            formatDateFn={formatDateFn}
+                            setIsExportMenuOpen={setIsExportMenuOpen}
+                            isMeasuresTableCollapsed={isMeasuresTableCollapsed}
+                            setIsMeasuresTableCollapsed={setIsMeasuresTableCollapsed}
+                            showMmEquivalencies={showMmEquivalencies}
+                            setShowMmEquivalencies={setShowMmEquivalencies}
+                            handleOpenMeasureGuide={handleOpenMeasureGuide}
+                            expandedMeasureCategories={expandedMeasureCategories}
+                            toggleMeasureCategory={toggleMeasureCategory}
+                            executionHistory={executionHistory}
+                            activeMeasurementsMm={activeMeasurementsMm}
+                            templateRequirementsCheck={templateRequirementsCheck}
                         />
                     </View>
                 </View>

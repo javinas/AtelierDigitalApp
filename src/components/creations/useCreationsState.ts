@@ -4,17 +4,20 @@
 // ==============================================================================
 
 import { useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../context/AuthContext';
 import { fetchClients } from '../../services/clientService';
 import {
     createCreation,
     deleteCreation,
+    deleteCreationPhoto,
     fetchCreationById,
     fetchCreations,
     linkSessionToCreation,
     updateCreation,
     updateCreationStatus,
+    uploadCreationPhoto,
 } from '../../services/creationService';
 import { fetchClientMeasurementSessions } from '../../services/measurementService';
 import { fetchClientPersons } from '../../services/personGroupService';
@@ -83,43 +86,52 @@ export function useCreationsState({
     const [formTargetDate, setFormTargetDate] = useState<string>('');
     const [formNotes, setFormNotes] = useState<string>('');
     const [formStatus, setFormStatus] = useState<CreationStatus>('draft');
+    const [formPhotoPreviewUrl, setFormPhotoPreviewUrl] = useState<string | null>(null);
+    const [formPhotoStoragePath, setFormPhotoStoragePath] = useState<string | null>(null);
+    const [photoTouched, setPhotoTouched] = useState<boolean>(false);
+    const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
+    const [photoError, setPhotoError] = useState<string | null>(null);
     const [formSubmitting, setFormSubmitting] = useState<boolean>(false);
     const [createModalError, setCreateModalError] = useState<string | null>(null);
 
     // Cargar personas asociadas al cambiar la clienta seleccionada en el formulario
     useEffect(() => {
         if (!isCreateModalOpen) return;
-        if (!formClientId) {
-            setClientPersons([]);
-            setFormPersonId(null);
-            setPersonsError(null);
-            setLoadingPersons(false);
-            return;
-        }
-
         let isMounted = true;
-        setLoadingPersons(true);
-        setPersonsError(null);
-        setFormPersonId(null); // Limpiar selección previa obligatoriamente al cambiar de clienta
 
-        fetchClientPersons(formClientId)
-            .then((persons) => {
-                if (isMounted) {
-                    setClientPersons(persons || []);
-                }
-            })
-            .catch((err: any) => {
-                if (isMounted) {
-                    console.warn('[CreationsModule] Error cargando personas de clienta:', err);
-                    setPersonsError('No se pudieron cargar las personas asociadas.');
-                    setClientPersons([]);
-                }
-            })
-            .finally(() => {
-                if (isMounted) {
-                    setLoadingPersons(false);
-                }
-            });
+        Promise.resolve().then(() => {
+            if (!isMounted) return;
+            if (!formClientId) {
+                setClientPersons([]);
+                setFormPersonId(null);
+                setPersonsError(null);
+                setLoadingPersons(false);
+                return;
+            }
+
+            setLoadingPersons(true);
+            setPersonsError(null);
+            setFormPersonId(null); // Limpiar selección previa obligatoriamente al cambiar de clienta
+
+            fetchClientPersons(formClientId)
+                .then((persons) => {
+                    if (isMounted) {
+                        setClientPersons(persons || []);
+                    }
+                })
+                .catch((err: any) => {
+                    if (isMounted) {
+                        console.warn('[CreationsModule] Error cargando personas de clienta:', err);
+                        setPersonsError('No se pudieron cargar las personas asociadas.');
+                        setClientPersons([]);
+                    }
+                })
+                .finally(() => {
+                    if (isMounted) {
+                        setLoadingPersons(false);
+                    }
+                });
+        });
 
         return () => {
             isMounted = false;
@@ -133,28 +145,6 @@ export function useCreationsState({
             return () => clearTimeout(timer);
         }
     }, [statusMessage]);
-
-    // Cargar creaciones y clientes
-    useEffect(() => {
-        loadData();
-    }, [statusFilter]);
-
-    // Apertura inicial si viene parametrizada por URL / navegación
-    useEffect(() => {
-        if (!initialCreationId) return;
-        let cancelled = false;
-        Promise.resolve().then(() => {
-            if (cancelled) return;
-            if (initialTab) {
-                setDetailActiveTab(initialTab);
-            }
-            void openCreationDetail(initialCreationId);
-        });
-        return () => {
-            cancelled = true;
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [initialCreationId, initialTab]);
 
     const loadData = async () => {
         setLoading(true);
@@ -186,6 +176,66 @@ export function useCreationsState({
         }
     };
 
+    const loadClientSessionsForLink = async (clientId: string) => {
+        setLoadingSessions(true);
+        try {
+            const sessions = await fetchClientMeasurementSessions(clientId);
+            setClientSessions(sessions);
+        } catch {
+            setClientSessions([]);
+        } finally {
+            setLoadingSessions(false);
+        }
+    };
+
+    const openCreationDetail = async (creationId: string) => {
+        setLoadingDetail(true);
+        try {
+            const res = await fetchCreationById(creationId);
+            if (res.data) {
+                setSelectedCreation(res.data);
+                loadClientSessionsForLink(res.data.client_id);
+            } else {
+                const sampleMatch = SAMPLE_CREATIONS.find((c) => c.id === creationId) || SAMPLE_CREATIONS[0];
+                setSelectedCreation(sampleMatch);
+            }
+        } catch {
+            const sampleMatch = SAMPLE_CREATIONS.find((c) => c.id === creationId) || SAMPLE_CREATIONS[0];
+            setSelectedCreation(sampleMatch);
+        } finally {
+            setLoadingDetail(false);
+        }
+    };
+
+    // Cargar creaciones y clientes
+    useEffect(() => {
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (!cancelled) void loadData();
+        });
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [statusFilter]);
+
+    // Apertura inicial si viene parametrizada por URL / navegación
+    useEffect(() => {
+        if (!initialCreationId) return;
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (cancelled) return;
+            if (initialTab) {
+                setDetailActiveTab(initialTab);
+            }
+            void openCreationDetail(initialCreationId);
+        });
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [initialCreationId, initialTab]);
+
     const handleSearch = async () => {
         setLoading(true);
         const res = await fetchCreations({
@@ -210,37 +260,6 @@ export function useCreationsState({
         setLoading(false);
     };
 
-    const openCreationDetail = async (creationId: string) => {
-        setLoadingDetail(true);
-        try {
-            const res = await fetchCreationById(creationId);
-            if (res.data) {
-                setSelectedCreation(res.data);
-                loadClientSessionsForLink(res.data.client_id);
-            } else {
-                const sampleMatch = SAMPLE_CREATIONS.find((c) => c.id === creationId) || SAMPLE_CREATIONS[0];
-                setSelectedCreation(sampleMatch);
-            }
-        } catch {
-            const sampleMatch = SAMPLE_CREATIONS.find((c) => c.id === creationId) || SAMPLE_CREATIONS[0];
-            setSelectedCreation(sampleMatch);
-        } finally {
-            setLoadingDetail(false);
-        }
-    };
-
-    const loadClientSessionsForLink = async (clientId: string) => {
-        setLoadingSessions(true);
-        try {
-            const sessions = await fetchClientMeasurementSessions(clientId);
-            setClientSessions(sessions);
-        } catch {
-            setClientSessions([]);
-        } finally {
-            setLoadingSessions(false);
-        }
-    };
-
     // Apertura modal "+ Nueva Creación"
     const handleOpenCreateModal = () => {
         setCreateModalError(null);
@@ -256,7 +275,75 @@ export function useCreationsState({
         setFormTargetDate('');
         setFormNotes('');
         setFormStatus('draft');
+        setFormPhotoPreviewUrl(null);
+        setFormPhotoStoragePath(null);
+        setPhotoTouched(false);
+        setPhotoError(null);
         setIsCreateModalOpen(true);
+    };
+
+    // Seleccionar y subir fotografía o boceto de referencia al bucket privado creation-photos
+    const handlePickCreationPhoto = async () => {
+        setPhotoError(null);
+        try {
+            if (Platform.OS !== 'web') {
+                const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                if (!perm.granted) {
+                    setPhotoError('Se requiere permiso de galería para subir una foto o boceto.');
+                    return;
+                }
+            }
+
+            const picked = await ImagePicker.launchImageLibraryAsync({
+                mediaTypes: ['images'],
+                allowsEditing: false,
+                base64: Platform.OS !== 'web',
+                quality: 0.85,
+            });
+
+            if (picked.canceled || !picked.assets || picked.assets.length === 0) {
+                return;
+            }
+
+            const asset = picked.assets[0];
+            const ownerFolder = formClientId || selectedCreation?.client_id || 'general';
+            setUploadingPhoto(true);
+
+            const previousUnsavedPath = photoTouched ? formPhotoStoragePath : null;
+            const res = await uploadCreationPhoto(ownerFolder, asset.uri, {
+                mimeType: asset.mimeType || 'image/jpeg',
+                fileSize: asset.fileSize ?? undefined,
+                base64Data: asset.base64 ?? undefined,
+            });
+
+            if (res.error || !res.storagePath) {
+                setPhotoError(res.error || 'No se pudo subir la imagen.');
+                return;
+            }
+
+            if (previousUnsavedPath && previousUnsavedPath !== res.storagePath) {
+                void deleteCreationPhoto(previousUnsavedPath);
+            }
+
+            setFormPhotoStoragePath(res.storagePath);
+            setFormPhotoPreviewUrl(res.photoUrl || asset.uri);
+            setPhotoTouched(true);
+        } catch (err: any) {
+            console.warn('[CreationsState] Error seleccionando/subiendo foto:', err);
+            setPhotoError(err?.message || 'Error al cargar la imagen.');
+        } finally {
+            setUploadingPhoto(false);
+        }
+    };
+
+    const handleRemoveCreationPhoto = () => {
+        setPhotoError(null);
+        if (photoTouched && formPhotoStoragePath && formPhotoStoragePath !== selectedCreation?.photo_storage_path) {
+            void deleteCreationPhoto(formPhotoStoragePath);
+        }
+        setFormPhotoPreviewUrl(null);
+        setFormPhotoStoragePath(null);
+        setPhotoTouched(true);
     };
 
     // Guardar nueva Creación
@@ -292,6 +379,7 @@ export function useCreationsState({
                 garment_type: formGarmentType ? (formGarmentType as GarmentType) : undefined,
                 target_date: cleanDate,
                 notes: formNotes.trim() || undefined,
+                photo_url: formPhotoStoragePath || null,
             };
 
             const res = await createCreation(payload);
@@ -327,6 +415,10 @@ export function useCreationsState({
         setFormTargetDate(selectedCreation.target_date || '');
         setFormNotes(selectedCreation.notes || '');
         setFormStatus(selectedCreation.status);
+        setFormPhotoPreviewUrl(selectedCreation.photo_url || null);
+        setFormPhotoStoragePath(selectedCreation.photo_storage_path || null);
+        setPhotoTouched(false);
+        setPhotoError(null);
         setIsEditModalOpen(true);
     };
 
@@ -340,7 +432,8 @@ export function useCreationsState({
 
         setFormSubmitting(true);
         try {
-            const res = await updateCreation(selectedCreation.id, {
+            const previousStoragePath = selectedCreation.photo_storage_path || null;
+            const updateDto: Record<string, any> = {
                 name: formName.trim(),
                 description: formDescription.trim() || null,
                 creation_type: formCreationType,
@@ -349,13 +442,21 @@ export function useCreationsState({
                 garment_type: formGarmentType ? (formGarmentType as GarmentType) : null,
                 target_date: formTargetDate.trim() || null,
                 notes: formNotes.trim() || null,
-            });
+            };
+            if (photoTouched) {
+                updateDto.photo_url = formPhotoStoragePath || null;
+            }
+
+            const res = await updateCreation(selectedCreation.id, updateDto);
 
             if (res.data) {
+                if (photoTouched && previousStoragePath && previousStoragePath !== formPhotoStoragePath) {
+                    void deleteCreationPhoto(previousStoragePath);
+                }
                 setIsEditModalOpen(false);
-                setSelectedCreation(res.data);
                 setStatusMessage({ text: '✓ Creación actualizada correctamente.', type: 'success' });
                 await loadData();
+                await openCreationDetail(selectedCreation.id);
             } else {
                 setStatusMessage({ text: res.error || 'Error al actualizar.', type: 'error' });
             }
@@ -451,6 +552,11 @@ export function useCreationsState({
         setFormDescription,
         formNotes,
         setFormNotes,
+        formPhotoPreviewUrl,
+        uploadingPhoto,
+        photoError,
+        handlePickCreationPhoto,
+        handleRemoveCreationPhoto,
         formSubmitting,
         setFormSubmitting,
         createModalError,

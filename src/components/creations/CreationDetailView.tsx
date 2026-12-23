@@ -692,7 +692,17 @@ export const CreationDetailView: React.FC<CreationDetailViewProps> = ({
                                                     )}
                                                 </View>
                                                 <Text style={styles.lineageItemMeta}>
-                                                    Estado: {exec.status} · {new Date(exec.created_at).toLocaleDateString()}
+                                                    Estado:{' '}
+                                                    {exec.status === 'approved_by_designer'
+                                                        ? 'Aprobado'
+                                                        : exec.status === 'pending_fitting'
+                                                        ? 'En fitting'
+                                                        : exec.status === 'needs_revision'
+                                                        ? 'En revisión'
+                                                        : exec.status === 'generated'
+                                                        ? 'Trazado'
+                                                        : 'Borrador'}{' '}
+                                                    · {new Date(exec.created_at).toLocaleDateString()}
                                                 </Text>
                                                 {exec.notes && (
                                                     <Text style={styles.lineageItemNotes} numberOfLines={2}>

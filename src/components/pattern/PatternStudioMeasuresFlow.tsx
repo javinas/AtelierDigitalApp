@@ -3,7 +3,7 @@
 // Archivo: src/components/pattern/PatternStudioMeasuresFlow.tsx
 // ==============================================================================
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Modal,
@@ -16,11 +16,13 @@ import {
     View,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useAuth } from '../../context/AuthContext';
 import { Client } from '../../types/client';
+import { MeasuredPerson, DEMOGRAPHIC_LABELS } from '../../types/personGroup';
 import { Creation } from '../../types/creation';
 import { MeasurementSession } from '../../types/pattern/measurement';
 import { PatternExecution, PatternTemplate } from '../../types/pattern/pattern';
-import { AnatomicalPerspective } from '../../engine/pattern/catalog/anatomicalMapping';
+import { AnatomicalPerspective, BodyDemographicType } from '../../engine/pattern/catalog/anatomicalMapping';
 import {
     MEASUREMENT_MAP,
     analyzeSessionMeasurements,
@@ -35,13 +37,14 @@ import {
 import { roundTo } from '../../engine/pattern/geometry/geometry2d';
 import {
     getMeasurementCoverageDetail,
-    exportCoverageMatrixCsv,
 } from '../../engine/pattern/catalog/anatomicalCoverageMatrix';
 import {
     printAnatomicalDossier,
     generateStandaloneMannequinSvg,
-    generateMeasurementsCsv,
+    generateMeasurementsXlsx,
+    generateCoverageMatrixXlsx,
     downloadFileInBrowser,
+    downloadBinaryFileInBrowser,
 } from '../../engine/pattern/export/measurementSessionExporter';
 import { styles } from './patternModuleStyles';
 import { colors } from '../../theme/colors';
@@ -67,6 +70,10 @@ export interface PatternStudioMeasuresFlowProps {
     clients: Client[];
     selectedClient: Client | null;
     setSelectedClient: (c: Client | null) => void;
+    clientPersons?: MeasuredPerson[];
+    loadingClientPersons?: boolean;
+    selectedPerson?: MeasuredPerson | null;
+    setSelectedPerson?: (p: MeasuredPerson | null) => void;
     loadingClients: boolean;
     sessions: MeasurementSession[];
     selectedSession: MeasurementSession | null;
@@ -114,6 +121,10 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
     clients,
     selectedClient,
     setSelectedClient,
+    clientPersons = [],
+    loadingClientPersons = false,
+    selectedPerson = null,
+    setSelectedPerson,
     loadingClients,
     sessions,
     selectedSession,
@@ -146,10 +157,79 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
     templateRequirementsCheck,
     onNavigateDirectPattern,
 }) => {
+    const { role } = useAuth();
+    const isAdmin = role === 'admin';
     const { width: windowWidth } = useWindowDimensions();
     const [showTestClients, setShowTestClients] = useState<boolean>(false);
     const [measureSearch, setMeasureSearch] = useState<string>('');
     const [measureFilter, setMeasureFilter] = useState<'all' | 'registered' | 'missing'>('all');
+    const [isClientPickerExpanded, setIsClientPickerExpanded] = useState<boolean>(false);
+    const [personSearch, setPersonSearch] = useState<string>('');
+    const [personStatusFilter, setPersonStatusFilter] = useState<'all' | 'measured' | 'pending'>('all');
+    const [personDemoFilter, setPersonDemoFilter] = useState<string>('all');
+    const [personPage, setPersonPage] = useState<number>(1);
+    const [isPersonPickerCollapsed, setIsPersonPickerCollapsed] = useState<boolean>(false);
+    const [exportIncludeMannequin, setExportIncludeMannequin] = useState<boolean>(true);
+    const [exportMeasuresScope, setExportMeasuresScope] = useState<'existing' | 'all'>('existing');
+
+    const isGroupClient = clientPersons.length > 0;
+    const personSessionCounts = useMemo(() => {
+        let measured = 0;
+        const demos = new Set<string>();
+        clientPersons.forEach((p) => {
+            if (sessions.some((s) => s.person_id === p.id)) measured += 1;
+            if (p.demographic_category) demos.add(p.demographic_category);
+        });
+        return {
+            total: clientPersons.length,
+            measured,
+            pending: Math.max(0, clientPersons.length - measured),
+            demos: Array.from(demos),
+        };
+    }, [clientPersons, sessions]);
+
+    const filteredPersons = useMemo(() => {
+        const q = personSearch.trim().toLowerCase();
+        return clientPersons.filter((p) => {
+            if (q && !(p.full_name || '').toLowerCase().includes(q)) return false;
+            const hasSess = sessions.some((s) => s.person_id === p.id);
+            if (personStatusFilter === 'measured' && !hasSess) return false;
+            if (personStatusFilter === 'pending' && hasSess) return false;
+            if (personDemoFilter !== 'all' && p.demographic_category !== personDemoFilter) return false;
+            return true;
+        });
+    }, [clientPersons, personSearch, personStatusFilter, personDemoFilter, sessions]);
+
+    const PERSONS_PAGE_SIZE = 6;
+    const totalPersonPages = Math.max(1, Math.ceil(filteredPersons.length / PERSONS_PAGE_SIZE));
+    const safePersonPage = Math.min(personPage, totalPersonPages);
+    const pagedPersons = useMemo(() => {
+        const start = (safePersonPage - 1) * PERSONS_PAGE_SIZE;
+        return filteredPersons.slice(start, start + PERSONS_PAGE_SIZE);
+    }, [filteredPersons, safePersonPage]);
+
+    const visibleSessions = useMemo(() => {
+        if (isGroupClient && selectedPerson) {
+            return sessions.filter((s) => s.person_id === selectedPerson.id);
+        }
+        return sessions;
+    }, [isGroupClient, selectedPerson, sessions]);
+
+    useEffect(() => {
+        if (isGroupClient && selectedPerson) {
+            if (!selectedSession || selectedSession.person_id !== selectedPerson.id) {
+                setSelectedSession(visibleSessions[0] || null);
+            }
+        }
+    }, [isGroupClient, selectedPerson, visibleSessions, selectedSession, setSelectedSession]);
+
+    const personDemographic: BodyDemographicType = useMemo(() => {
+        const cat = selectedPerson?.demographic_category;
+        if (cat === 'man' || cat === 'girl' || cat === 'boy' || cat === 'woman') {
+            return cat;
+        }
+        return 'woman';
+    }, [selectedPerson]);
 
     const testClientsCount = useMemo(
         () => clients.filter((c) => TEST_CLIENT_NAME_REGEX.test(c.full_name || '')).length,
@@ -187,34 +267,313 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                     isNarrowViewport && { maxWidth: '100%', width: '100%', minWidth: 0 },
                                 ]}
                             >
-                            {/* SECCIÓN A: Selector de Clientas */}
-                            <AtelierClientSelector
-                                clients={visibleClients}
-                                selectedClient={selectedClient}
-                                onSelectClient={(c) => setSelectedClient(c)}
-                                loading={loadingClients}
-                                showSelectedSummary={false}
-                            />
-                            {testClientsCount > 0 && (
+                            {/* SECCIÓN A: Selector de Clientas (Compacto/colapsable en móvil y tableta) */}
+                            {isNarrowViewport && (
                                 <TouchableOpacity
                                     style={{
-                                        alignSelf: 'flex-start',
-                                        paddingHorizontal: 10,
-                                        paddingVertical: 5,
-                                        borderRadius: 6,
-                                        backgroundColor: '#FAF7F2',
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        backgroundColor: '#171411',
+                                        borderRadius: 12,
+                                        paddingVertical: 11,
+                                        paddingHorizontal: 14,
+                                        marginBottom: 8,
                                         borderWidth: 1,
-                                        borderColor: '#E5DCCB',
+                                        borderColor: '#362D24',
                                     }}
-                                    onPress={() => setShowTestClients((prev) => !prev)}
-                                    activeOpacity={0.8}
+                                    onPress={() => setIsClientPickerExpanded((v) => !v)}
+                                    activeOpacity={0.85}
                                 >
-                                    <Text style={{ fontSize: 11, color: '#6E6359', fontWeight: '600' }}>
-                                        {showTestClients
-                                            ? `Ocultar registros técnicos de prueba (${testClientsCount})`
-                                            : `Mostrar registros de prueba (${testClientsCount})`}
-                                    </Text>
+                                    <View style={{ flex: 1, paddingRight: 8 }}>
+                                        <Text style={{ fontSize: 9.5, fontWeight: '800', letterSpacing: 1, color: '#C8A870' }}>
+                                            PASO 1 · CLIENTA ACTIVA
+                                        </Text>
+                                        <Text style={{ fontSize: 15, fontWeight: '700', color: '#FAF6EE', fontFamily: 'serif' }} numberOfLines={1}>
+                                            {selectedClient ? selectedClient.full_name : 'Seleccionar clienta...'}
+                                        </Text>
+                                    </View>
+                                    <View
+                                        style={{
+                                            paddingHorizontal: 10,
+                                            paddingVertical: 6,
+                                            borderRadius: 999,
+                                            backgroundColor: 'rgba(200, 168, 112, 0.16)',
+                                            borderWidth: 1,
+                                            borderColor: 'rgba(200, 168, 112, 0.45)',
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#EFE1C6' }}>
+                                            {isClientPickerExpanded ? 'Ocultar ⌃' : 'Cambiar ⌄'}
+                                        </Text>
+                                    </View>
                                 </TouchableOpacity>
+                            )}
+                            {(!isNarrowViewport || isClientPickerExpanded) && (
+                                <>
+                                    <AtelierClientSelector
+                                        clients={visibleClients}
+                                        selectedClient={selectedClient}
+                                        onSelectClient={(c) => {
+                                            setSelectedClient(c);
+                                            if (isNarrowViewport) setIsClientPickerExpanded(false);
+                                        }}
+                                        loading={loadingClients}
+                                        showSelectedSummary={false}
+                                    />
+                                    {testClientsCount > 0 && (
+                                        <TouchableOpacity
+                                            style={{
+                                                alignSelf: 'flex-start',
+                                                paddingHorizontal: 10,
+                                                paddingVertical: 5,
+                                                borderRadius: 6,
+                                                backgroundColor: '#FAF7F2',
+                                                borderWidth: 1,
+                                                borderColor: '#E5DCCB',
+                                            }}
+                                            onPress={() => setShowTestClients((prev) => !prev)}
+                                            activeOpacity={0.8}
+                                        >
+                                            <Text style={{ fontSize: 11, color: '#6E6359', fontWeight: '600' }}>
+                                                {showTestClients
+                                                    ? `Ocultar registros técnicos de prueba (${testClientsCount})`
+                                                    : `Mostrar registros de prueba (${testClientsCount})`}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    )}
+                                </>
+                            )}
+
+                            {/* SECCIÓN A.2 (PASO 1B): SUJETO MEDIDO / ALUMNOS CUANDO ES CLIENTE GRUPAL O INSTITUCIONAL */}
+                            {selectedClient && (loadingClientPersons || isGroupClient) && (
+                                <View
+                                    style={{
+                                        backgroundColor: '#FFFFFF',
+                                        borderRadius: 14,
+                                        borderWidth: 1,
+                                        borderColor: '#D6C2A3',
+                                        padding: 12,
+                                        marginTop: 10,
+                                        gap: 8,
+                                    }}
+                                >
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                        <View style={{ flex: 1, minWidth: 0 }}>
+                                            <Text style={{ fontSize: 9.5, fontWeight: '800', letterSpacing: 1, color: '#996B1F' }}>
+                                                PASO 1B · SUJETO MEDIDO / ALUMNO ({clientPersons.length})
+                                            </Text>
+                                            <Text style={{ fontSize: 12, color: '#6E6359', marginTop: 1 }} numberOfLines={1}>
+                                                {isPersonPickerCollapsed && selectedPerson
+                                                    ? `Activo: ${selectedPerson.full_name}`
+                                                    : `${personSessionCounts.measured} medidos · ${personSessionCounts.pending} pendientes`}
+                                            </Text>
+                                        </View>
+                                        {isGroupClient && (
+                                            <TouchableOpacity
+                                                onPress={() => setIsPersonPickerCollapsed((v) => !v)}
+                                                style={{
+                                                    paddingHorizontal: 10,
+                                                    paddingVertical: 5,
+                                                    borderRadius: 999,
+                                                    backgroundColor: '#FAF7F2',
+                                                    borderWidth: 1,
+                                                    borderColor: '#D6C2A3',
+                                                }}
+                                                activeOpacity={0.8}
+                                            >
+                                                <Text style={{ fontSize: 11, fontWeight: '700', color: '#171411' }}>
+                                                    {isPersonPickerCollapsed ? 'Cambiar ⌄' : 'Ocultar ⌃'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
+
+                                    {loadingClientPersons ? (
+                                        <Text style={{ fontSize: 12, color: '#6E6359', fontStyle: 'italic' }}>
+                                            Cargando integrantes / alumnos...
+                                        </Text>
+                                    ) : isPersonPickerCollapsed ? null : (
+                                        <>
+                                            {clientPersons.length > 4 && (
+                                                <TextInput
+                                                    style={{
+                                                        backgroundColor: '#FAF7F2',
+                                                        borderWidth: 1,
+                                                        borderColor: '#E5DCCB',
+                                                        borderRadius: 8,
+                                                        paddingHorizontal: 10,
+                                                        paddingVertical: 7,
+                                                        fontSize: 12.5,
+                                                        color: '#171411',
+                                                    }}
+                                                    placeholder="Buscar alumno o integrante..."
+                                                    placeholderTextColor="#8C827A"
+                                                    value={personSearch}
+                                                    onChangeText={(txt) => {
+                                                        setPersonSearch(txt);
+                                                        setPersonPage(1);
+                                                    }}
+                                                />
+                                            )}
+
+                                            {/* Filtros rápidos de estado y arquetipo */}
+                                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                                                {([
+                                                    { id: 'all', label: `Todos (${personSessionCounts.total})` },
+                                                    { id: 'measured', label: `✓ Medidos (${personSessionCounts.measured})` },
+                                                    { id: 'pending', label: `Pendientes (${personSessionCounts.pending})` },
+                                                ] as const).map((f) => {
+                                                    const active = personStatusFilter === f.id;
+                                                    return (
+                                                        <TouchableOpacity
+                                                            key={f.id}
+                                                            onPress={() => {
+                                                                setPersonStatusFilter(f.id);
+                                                                setPersonPage(1);
+                                                            }}
+                                                            style={{
+                                                                paddingHorizontal: 8,
+                                                                paddingVertical: 4,
+                                                                borderRadius: 999,
+                                                                backgroundColor: active ? '#171411' : '#FAF7F2',
+                                                                borderWidth: 1,
+                                                                borderColor: active ? '#171411' : '#E5DCCB',
+                                                            }}
+                                                        >
+                                                            <Text style={{ fontSize: 10.5, fontWeight: '700', color: active ? '#FAF6EE' : '#5B5147' }}>
+                                                                {f.label}
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    );
+                                                })}
+                                                {personSessionCounts.demos.length > 1 &&
+                                                    personSessionCounts.demos.map((d) => {
+                                                        const active = personDemoFilter === d;
+                                                        return (
+                                                            <TouchableOpacity
+                                                                key={d}
+                                                                onPress={() => {
+                                                                    setPersonDemoFilter(active ? 'all' : d);
+                                                                    setPersonPage(1);
+                                                                }}
+                                                                style={{
+                                                                    paddingHorizontal: 8,
+                                                                    paddingVertical: 4,
+                                                                    borderRadius: 999,
+                                                                    backgroundColor: active ? '#C8A870' : '#FAF7F2',
+                                                                    borderWidth: 1,
+                                                                    borderColor: active ? '#996B1F' : '#E5DCCB',
+                                                                }}
+                                                            >
+                                                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#171411' }}>
+                                                                    {(DEMOGRAPHIC_LABELS as Record<string, string>)[d] || d}
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        );
+                                                    })}
+                                            </View>
+
+                                            {pagedPersons.length === 0 ? (
+                                                <Text style={{ fontSize: 12, color: '#6E6359', fontStyle: 'italic', paddingVertical: 6 }}>
+                                                    No hay alumnos que coincidan con el filtro actual.
+                                                </Text>
+                                            ) : (
+                                                <View style={{ gap: 6 }}>
+                                                    {pagedPersons.map((p) => {
+                                                        const isActive = selectedPerson?.id === p.id;
+                                                        const personHasSessions = sessions.some((s) => s.person_id === p.id);
+                                                        const demoLabel = DEMOGRAPHIC_LABELS[p.demographic_category] || p.demographic_category;
+                                                        return (
+                                                            <TouchableOpacity
+                                                                key={p.id}
+                                                                onPress={() => setSelectedPerson?.(p)}
+                                                                activeOpacity={0.85}
+                                                                style={{
+                                                                    paddingHorizontal: 10,
+                                                                    paddingVertical: 7,
+                                                                    borderRadius: 10,
+                                                                    backgroundColor: isActive ? '#171411' : '#FAF7F2',
+                                                                    borderWidth: 1,
+                                                                    borderColor: isActive ? '#C8A870' : '#E5DCCB',
+                                                                    gap: 2,
+                                                                }}
+                                                            >
+                                                                <Text
+                                                                    style={{
+                                                                        fontSize: 12,
+                                                                        fontWeight: '700',
+                                                                        color: isActive ? '#FAF6EE' : '#171411',
+                                                                    }}
+                                                                    numberOfLines={1}
+                                                                >
+                                                                    👤 {p.full_name}
+                                                                </Text>
+                                                                <Text
+                                                                    style={{
+                                                                        fontSize: 10,
+                                                                        fontWeight: '600',
+                                                                        color: isActive ? '#C8A870' : '#6E6359',
+                                                                    }}
+                                                                    numberOfLines={1}
+                                                                >
+                                                                    {demoLabel} · {personHasSessions ? '✓ Con medidas' : 'Sin medidas'}
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        );
+                                                    })}
+                                                </View>
+                                            )}
+
+                                            {/* Paginación compacta de Paso 1B */}
+                                            {totalPersonPages > 1 && (
+                                                <View
+                                                    style={{
+                                                        flexDirection: 'row',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'space-between',
+                                                        paddingTop: 6,
+                                                        borderTopWidth: 1,
+                                                        borderTopColor: '#EFECE6',
+                                                        gap: 6,
+                                                    }}
+                                                >
+                                                    <TouchableOpacity
+                                                        onPress={() => setPersonPage((p) => Math.max(1, p - 1))}
+                                                        disabled={safePersonPage <= 1}
+                                                        style={{
+                                                            paddingHorizontal: 9,
+                                                            paddingVertical: 5,
+                                                            borderRadius: 7,
+                                                            backgroundColor: '#171411',
+                                                            opacity: safePersonPage <= 1 ? 0.35 : 1,
+                                                        }}
+                                                    >
+                                                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#FAF6EE' }}>← Ant.</Text>
+                                                    </TouchableOpacity>
+
+                                                    <Text style={{ fontSize: 11, fontWeight: '600', color: '#6E6359' }}>
+                                                        Pág. {safePersonPage} / {totalPersonPages} ({filteredPersons.length})
+                                                    </Text>
+
+                                                    <TouchableOpacity
+                                                        onPress={() => setPersonPage((p) => Math.min(totalPersonPages, p + 1))}
+                                                        disabled={safePersonPage >= totalPersonPages}
+                                                        style={{
+                                                            paddingHorizontal: 9,
+                                                            paddingVertical: 5,
+                                                            borderRadius: 7,
+                                                            backgroundColor: '#171411',
+                                                            opacity: safePersonPage >= totalPersonPages ? 0.35 : 1,
+                                                        }}
+                                                    >
+                                                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#FAF6EE' }}>Sig. →</Text>
+                                                    </TouchableOpacity>
+                                                </View>
+                                            )}
+                                        </>
+                                    )}
+                                </View>
                             )}
 
                             {/* SECCIÓN B: Resumen de la Clienta Seleccionada (UNA SOLA VEZ) */}
@@ -227,8 +586,19 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                             </Text>
                                         </View>
                                         <View style={{ flex: 1, marginLeft: 12 }}>
-                                            <Text style={styles.clientSingleSummaryEyebrow}>ANATOMÍA DE LA SESIÓN</Text>
-                                            <Text style={styles.clientSingleSummaryName}>{selectedClient.full_name.toUpperCase()}</Text>
+                                            <Text style={styles.clientSingleSummaryEyebrow}>
+                                                {isGroupClient ? 'CUENTA INSTITUCIONAL · SUJETO ACTIVO' : 'ANATOMÍA DE LA SESIÓN'}
+                                            </Text>
+                                            <Text style={styles.clientSingleSummaryName}>
+                                                {isGroupClient && selectedPerson
+                                                    ? selectedPerson.full_name.toUpperCase()
+                                                    : selectedClient.full_name.toUpperCase()}
+                                            </Text>
+                                            {isGroupClient && selectedPerson && (
+                                                <Text style={{ fontSize: 11.5, color: '#6E6359', marginBottom: 4 }}>
+                                                    Cuenta: {selectedClient.full_name} · {DEMOGRAPHIC_LABELS[selectedPerson.demographic_category] || selectedPerson.demographic_category}
+                                                </Text>
+                                            )}
                                             <View style={styles.clientSingleStatusBadge}>
                                                 <Text style={styles.clientSingleStatusText}>
                                                     {formatClientStatusEs(selectedClient.status)}
@@ -238,17 +608,20 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                     </View>
 
                                     {(() => {
-                                        const latestSessionStats = analyzeSessionMeasurements(sessions[0]?.values);
+                                        const latestSessionStats = analyzeSessionMeasurements(visibleSessions[0]?.values);
                                         return (
                                             <View style={styles.clientSingleDataGrid}>
                                                 <View style={styles.clientSingleDataRow}>
                                                     <Text style={styles.clientSingleDataLabel}>Sesiones de medidas:</Text>
-                                                    <Text style={styles.clientSingleDataValue}>{sessions.length}</Text>
+                                                    <Text style={styles.clientSingleDataValue}>
+                                                        {visibleSessions.length}
+                                                        {isGroupClient ? ` (${clientPersons.length} alumnos)` : ''}
+                                                    </Text>
                                                 </View>
                                                 <View style={styles.clientSingleDataRow}>
                                                     <Text style={styles.clientSingleDataLabel}>Última sesión:</Text>
                                                     <Text style={styles.clientSingleDataValue}>
-                                                        {sessions[0]?.session_date ? formatDate(sessions[0].session_date) : 'Sin registro'}
+                                                        {visibleSessions[0]?.session_date ? formatDate(visibleSessions[0].session_date) : 'Sin registro'}
                                                     </Text>
                                                 </View>
                                                 <View style={styles.clientSingleDataRow}>
@@ -351,7 +724,18 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                                 paddingVertical: 6,
                                                 borderRadius: 5,
                                             }}
-                                            onPress={() => router.push('/mannequin-preview')}
+                                            onPress={() => {
+                                                const measuresReturnTo = `${
+                                                    isAdmin ? '/(admin)/patterns' : '/(designer)/patterns'
+                                                }?workflow=measurements&client_id=${encodeURIComponent(selectedClient.id)}`;
+                                                router.push({
+                                                    pathname: '/mannequin-preview',
+                                                    params: {
+                                                        returnTo: measuresReturnTo,
+                                                        returnLabel: '← Volver a Medidas M02',
+                                                    },
+                                                });
+                                            }}
                                             activeOpacity={0.85}
                                         >
                                             <Text style={{ fontSize: 11, fontWeight: '600', color: '#171411' }}>
@@ -367,12 +751,19 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                                 paddingVertical: 6,
                                                 borderRadius: 5,
                                             }}
-                                            onPress={() =>
+                                            onPress={() => {
+                                                const measuresReturnTo = `${
+                                                    isAdmin ? '/(admin)/patterns' : '/(designer)/patterns'
+                                                }?workflow=measurements&client_id=${encodeURIComponent(selectedClient.id)}`;
                                                 router.push({
-                                                    pathname: '/(designer)/clients',
-                                                    params: { client_id: selectedClient.id },
-                                                })
-                                            }
+                                                    pathname: isAdmin ? '/(admin)/clients' : '/(designer)/clients',
+                                                    params: {
+                                                        client_id: selectedClient.id,
+                                                        returnTo: measuresReturnTo,
+                                                        returnLabel: '← Volver a Medidas M02',
+                                                    },
+                                                });
+                                            }}
                                             activeOpacity={0.85}
                                         >
                                             <Text style={{ fontSize: 11, fontWeight: '600', color: '#171411' }}>
@@ -388,14 +779,16 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                 <View style={styles.sessionsHistorySection}>
                                     <View style={styles.sessionsHistoryHeaderRow}>
                                         <Text style={styles.sessionsHistoryTitle}>
-                                            SESIONES DE MEDIDAS · {sessions.length}
+                                            SESIONES DE MEDIDAS · {visibleSessions.length}
                                         </Text>
                                     </View>
 
-                                    {sessions.length === 0 ? (
+                                    {visibleSessions.length === 0 ? (
                                         <View style={styles.emptySessionsCard}>
                                             <Text style={styles.emptySessionsText}>
-                                                Esta clienta aún no tiene sesiones anatómicas registradas.
+                                                {isGroupClient && selectedPerson
+                                                    ? `${selectedPerson.full_name} aún no tiene sesiones anatómicas registradas.`
+                                                    : 'Esta clienta aún no tiene sesiones anatómicas registradas.'}
                                             </Text>
                                             <TouchableOpacity
                                                 style={styles.createFirstSessionBtn}
@@ -408,7 +801,7 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                             </TouchableOpacity>
                                         </View>
                                     ) : (
-                                        sessions.map((s) => {
+                                        visibleSessions.map((s) => {
                                             const isSelected = selectedSession?.id === s.id;
                                             const derivedCount = executionHistory.filter((e) => e.session_id === s.id).length;
                                             const sStats = analyzeSessionMeasurements(s.values);
@@ -505,9 +898,14 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                         >
                             {/* 2. MANIQUÍ ANATÓMICO MAESTRO DE ALTA COSTURA */}
                             <AtelierGrandAnatomicalMannequin
-                                clientName={selectedClient?.full_name}
+                                clientName={
+                                    isGroupClient && selectedPerson
+                                        ? `${selectedPerson.full_name} (${selectedClient?.full_name || ''})`
+                                        : selectedClient?.full_name
+                                }
                                 measurementsMm={activeMeasurementsMm}
                                 session={selectedSession}
+                                demographic={personDemographic}
                                 associatedCreationName={
                                     selectedSession?.creation_id
                                         ? clientCreations.find((c) => c.id === selectedSession.creation_id)?.name
@@ -533,12 +931,133 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                 onPerspectiveChange={setMannequinPerspective}
                                 onOpenExport={() => setIsExportMenuOpen(!isExportMenuOpen)}
                             />
+
+                            {/* Cuando el Maniquí está oculto, MEDIDAS DE LA SESIÓN sube a ocupar la columna derecha */}
+                            {isMannequinCollapsed && (
+                                <View style={{ marginTop: 12 }}>
+                                    {renderSessionMeasuresSection()}
+                                </View>
+                            )}
+
+                            {/* Cuando AMBOS (Maniquí y Medidas) están ocultos, mostrar Resumen Ejecutivo sin espacio vacío */}
+                            {isMannequinCollapsed && isMeasuresTableCollapsed && (
+                                <View
+                                    style={{
+                                        marginTop: 12,
+                                        backgroundColor: '#171411',
+                                        borderRadius: 16,
+                                        padding: 20,
+                                        borderWidth: 1,
+                                        borderColor: '#362D24',
+                                        gap: 14,
+                                    }}
+                                >
+                                    <View>
+                                        <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 1.5, color: '#C8A870' }}>
+                                            VISTA MINIMIZADA · RESUMEN EJECUTIVO
+                                        </Text>
+                                        <Text style={{ fontSize: 20, fontWeight: '700', color: '#FAF6EE', fontFamily: 'serif', marginTop: 4 }}>
+                                            {selectedClient ? selectedClient.full_name : 'Clienta del Atelier'}
+                                        </Text>
+                                        <Text style={{ fontSize: 12.5, color: '#D7CBB8', marginTop: 2 }}>
+                                            Maniquí y tabla de medidas colapsados. Reactiva cualquiera en un clic o continúa directo a patronaje.
+                                        </Text>
+                                    </View>
+
+                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                                        {[
+                                            { label: 'BUSTO', val: activeMeasurementsMm.contorno_busto },
+                                            { label: 'CINTURA', val: activeMeasurementsMm.contorno_cintura },
+                                            { label: 'CADERA', val: activeMeasurementsMm.contorno_cadera },
+                                        ].map((item) => (
+                                            <View
+                                                key={item.label}
+                                                style={{
+                                                    flex: 1,
+                                                    minWidth: 110,
+                                                    backgroundColor: 'rgba(255,255,255,0.06)',
+                                                    borderRadius: 12,
+                                                    borderWidth: 1,
+                                                    borderColor: 'rgba(200,168,112,0.28)',
+                                                    padding: 12,
+                                                }}
+                                            >
+                                                <Text style={{ fontSize: 10, fontWeight: '800', color: '#C8A870', letterSpacing: 0.8 }}>
+                                                    {item.label}
+                                                </Text>
+                                                <Text style={{ fontSize: 20, fontWeight: '800', color: '#FAF6EE', fontFamily: 'serif', marginTop: 2 }}>
+                                                    {item.val ? `${roundTo(item.val / 10, 1)} cm` : '—'}
+                                                </Text>
+                                            </View>
+                                        ))}
+                                    </View>
+
+                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                                        <TouchableOpacity
+                                            style={{
+                                                paddingVertical: 9,
+                                                paddingHorizontal: 14,
+                                                borderRadius: 999,
+                                                backgroundColor: '#C8A870',
+                                            }}
+                                            onPress={() => setIsMannequinCollapsed(false)}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={{ fontSize: 12, fontWeight: '800', color: '#171411' }}>
+                                                ✦ Mostrar Maniquí
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={{
+                                                paddingVertical: 9,
+                                                paddingHorizontal: 14,
+                                                borderRadius: 999,
+                                                backgroundColor: 'rgba(255,255,255,0.09)',
+                                                borderWidth: 1,
+                                                borderColor: 'rgba(200,168,112,0.45)',
+                                            }}
+                                            onPress={() => setIsMeasuresTableCollapsed(false)}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#FAF6EE' }}>
+                                                📏 Mostrar Medidas
+                                            </Text>
+                                        </TouchableOpacity>
+                                        {onNavigateDirectPattern && (
+                                            <TouchableOpacity
+                                                style={{
+                                                    paddingVertical: 9,
+                                                    paddingHorizontal: 14,
+                                                    borderRadius: 999,
+                                                    backgroundColor: 'rgba(200,168,112,0.16)',
+                                                    borderWidth: 1,
+                                                    borderColor: '#C8A870',
+                                                }}
+                                                onPress={onNavigateDirectPattern}
+                                                activeOpacity={0.85}
+                                            >
+                                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#F3D299' }}>
+                                                    Trazar en Patronaje Directo →
+                                                </Text>
+                                            </TouchableOpacity>
+                                        )}
+                                    </View>
+                                </View>
+                            )}
                         </View>
                     </View>
 
-                    {/* 2. ÁREA INFERIOR: SECCIÓN CENTRADA Y DE ANCHO COMPLETO DE MEDIDAS DE LA SESIÓN (RESPONSIVE) */}
-                    <View style={styles.measurementsFullWidthSection}>
-                        {(() => {
+                    {/* 2. ÁREA INFERIOR: MEDIDAS DE LA SESIÓN EN ANCHO COMPLETO CUANDO EL MANIQUÍ ESTÁ EXPANDIDO */}
+                    {!isMannequinCollapsed && (
+                        <View style={styles.measurementsFullWidthSection}>
+                            {renderSessionMeasuresSection()}
+                        </View>
+                    )}
+                </View>
+            );
+
+    function renderSessionMeasuresSection() {
+        return (() => {
                             const activeSessionStats = analyzeSessionMeasurements(activeMeasurementsMm);
                             return (
                                 <View style={styles.detailedMeasuresTableCard}>
@@ -587,14 +1106,13 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                                     >
                                                         <Pressable
                                                             style={{
-                                                                width: '92%',
-                                                                maxWidth: 420,
+                                                                width: '94%',
+                                                                maxWidth: 460,
                                                                 backgroundColor: '#FFFFFF',
-                                                                borderRadius: 12,
+                                                                borderRadius: 16,
                                                                 borderWidth: 1,
-                                                                borderColor: '#DFD4C3',
-                                                                padding: 16,
-                                                                gap: 8,
+                                                                borderColor: '#D6C2A3',
+                                                                overflow: 'hidden',
                                                             }}
                                                             onPress={(e) => e.stopPropagation?.()}
                                                         >
@@ -603,27 +1121,117 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                                                     flexDirection: 'row',
                                                                     alignItems: 'center',
                                                                     justifyContent: 'space-between',
-                                                                    paddingBottom: 8,
-                                                                    borderBottomWidth: 1,
-                                                                    borderBottomColor: '#EFECE6',
+                                                                    paddingHorizontal: 18,
+                                                                    paddingVertical: 14,
+                                                                    backgroundColor: '#171411',
                                                                 }}
                                                             >
                                                                 <View>
-                                                                    <Text style={{ fontSize: 10, fontWeight: '700', letterSpacing: 1, color: '#A78350' }}>
-                                                                        DOCUMENTACIÓN & TRAZABILIDAD
+                                                                    <Text style={{ fontSize: 10, fontWeight: '800', letterSpacing: 1.2, color: '#C8A870' }}>
+                                                                        DOCUMENTACIÓN & TRAZABILIDAD · M02
                                                                     </Text>
-                                                                    <Text style={{ fontSize: 15, fontWeight: '700', color: '#171411', fontFamily: 'serif' }}>
+                                                                    <Text style={{ fontSize: 17, fontWeight: '700', color: '#FAF6EE', fontFamily: 'serif', marginTop: 2 }}>
                                                                         Exportar Expediente Anatómico
                                                                     </Text>
                                                                 </View>
                                                                 <TouchableOpacity
                                                                     onPress={() => setIsExportMenuOpen(false)}
-                                                                    style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+                                                                    style={{
+                                                                        width: 30,
+                                                                        height: 30,
+                                                                        borderRadius: 15,
+                                                                        backgroundColor: 'rgba(255,255,255,0.1)',
+                                                                        alignItems: 'center',
+                                                                        justifyContent: 'center',
+                                                                    }}
                                                                     accessibilityLabel="Cerrar modal de exportación"
                                                                 >
-                                                                    <Text style={{ fontSize: 16, color: '#6E6359', fontWeight: '700' }}>✕</Text>
+                                                                    <Text style={{ fontSize: 15, color: '#FAF6EE', fontWeight: '700' }}>✕</Text>
                                                                 </TouchableOpacity>
                                                             </View>
+
+                                                            <View style={{ padding: 16, gap: 10 }}>
+                                                                {/* Opciones configurables para PDF y Excel */}
+                                                                <View
+                                                                    style={{
+                                                                        backgroundColor: '#FAF7F2',
+                                                                        borderRadius: 10,
+                                                                        borderWidth: 1,
+                                                                        borderColor: '#E5DCCB',
+                                                                        padding: 12,
+                                                                        gap: 10,
+                                                                    }}
+                                                                >
+                                                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                                                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#171411' }}>
+                                                                            Incluir Maniquí en PDF
+                                                                        </Text>
+                                                                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                                                                            {([
+                                                                                { id: true, label: 'Sí' },
+                                                                                { id: false, label: 'No' },
+                                                                            ] as const).map((opt) => (
+                                                                                <TouchableOpacity
+                                                                                    key={String(opt.id)}
+                                                                                    onPress={() => setExportIncludeMannequin(opt.id)}
+                                                                                    style={{
+                                                                                        paddingHorizontal: 12,
+                                                                                        paddingVertical: 5,
+                                                                                        borderRadius: 8,
+                                                                                        backgroundColor: exportIncludeMannequin === opt.id ? '#171411' : '#FFFFFF',
+                                                                                        borderWidth: 1,
+                                                                                        borderColor: exportIncludeMannequin === opt.id ? '#171411' : '#D6C2A3',
+                                                                                    }}
+                                                                                >
+                                                                                    <Text
+                                                                                        style={{
+                                                                                            fontSize: 11.5,
+                                                                                            fontWeight: '700',
+                                                                                            color: exportIncludeMannequin === opt.id ? '#FAF6EE' : '#5B5147',
+                                                                                        }}
+                                                                                    >
+                                                                                        {opt.label}
+                                                                                    </Text>
+                                                                                </TouchableOpacity>
+                                                                            ))}
+                                                                        </View>
+                                                                    </View>
+
+                                                                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                                                                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#171411' }}>
+                                                                            Medidas a exportar
+                                                                        </Text>
+                                                                        <View style={{ flexDirection: 'row', gap: 6 }}>
+                                                                            {([
+                                                                                { id: 'existing', label: 'Solo existentes' },
+                                                                                { id: 'all', label: 'Catálogo completo' },
+                                                                            ] as const).map((opt) => (
+                                                                                <TouchableOpacity
+                                                                                    key={opt.id}
+                                                                                    onPress={() => setExportMeasuresScope(opt.id)}
+                                                                                    style={{
+                                                                                        paddingHorizontal: 10,
+                                                                                        paddingVertical: 5,
+                                                                                        borderRadius: 8,
+                                                                                        backgroundColor: exportMeasuresScope === opt.id ? '#171411' : '#FFFFFF',
+                                                                                        borderWidth: 1,
+                                                                                        borderColor: exportMeasuresScope === opt.id ? '#171411' : '#D6C2A3',
+                                                                                    }}
+                                                                                >
+                                                                                    <Text
+                                                                                        style={{
+                                                                                            fontSize: 11.5,
+                                                                                            fontWeight: '700',
+                                                                                            color: exportMeasuresScope === opt.id ? '#FAF6EE' : '#5B5147',
+                                                                                        }}
+                                                                                    >
+                                                                                        {opt.label}
+                                                                                    </Text>
+                                                                                </TouchableOpacity>
+                                                                            ))}
+                                                                        </View>
+                                                                    </View>
+                                                                </View>
 
                                                             <TouchableOpacity
                                                                 style={styles.exportDropdownItem}
@@ -636,13 +1244,18 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                                                         viewMode: mannequinViewMode,
                                                                         perspective: mannequinPerspective,
                                                                         demographic: 'woman',
+                                                                        includeMannequin: exportIncludeMannequin,
+                                                                        measuresScope: exportMeasuresScope,
                                                                     });
                                                                 }}
                                                             >
                                                                 <Text style={styles.exportItemIcon}>📄</Text>
                                                                 <View style={{ flex: 1 }}>
                                                                     <Text style={styles.exportItemTitle}>Ficha Anatómica (PDF)</Text>
-                                                                    <Text style={styles.exportItemSub}>Dossier A4 completo con cotas y tablas</Text>
+                                                                    <Text style={styles.exportItemSub}>
+                                                                        {exportIncludeMannequin ? 'Con maniquí' : 'Sin maniquí'} ·{' '}
+                                                                        {exportMeasuresScope === 'existing' ? 'solo medidas existentes' : 'catálogo completo'}
+                                                                    </Text>
                                                                 </View>
                                                             </TouchableOpacity>
 
@@ -673,21 +1286,22 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                                                 style={styles.exportDropdownItem}
                                                                 onPress={() => {
                                                                     setIsExportMenuOpen(false);
-                                                                    const csv = generateMeasurementsCsv({
+                                                                    const xlsxBytes = generateMeasurementsXlsx({
                                                                         clientName: selectedClient?.full_name,
                                                                         session: selectedSession,
                                                                         measurementsMm: activeMeasurementsMm,
                                                                         viewMode: mannequinViewMode,
                                                                         perspective: mannequinPerspective,
+                                                                        measuresScope: exportMeasuresScope,
                                                                     });
-                                                                    const filename = `Medidas_${selectedClient?.full_name || 'Clienta'}_v${selectedSession?.version_number || 1}.csv`.replace(/\s+/g, '_');
-                                                                    downloadFileInBrowser(csv, filename, 'text/csv');
+                                                                    const filename = `Medidas_${selectedClient?.full_name || 'Clienta'}_v${selectedSession?.version_number || 1}.xlsx`.replace(/\s+/g, '_');
+                                                                    downloadBinaryFileInBrowser(xlsxBytes, filename);
                                                                 }}
                                                             >
                                                                 <Text style={styles.exportItemIcon}>📊</Text>
                                                                 <View style={{ flex: 1 }}>
-                                                                    <Text style={styles.exportItemTitle}>Listado de Medidas (CSV)</Text>
-                                                                    <Text style={styles.exportItemSub}>Valores y estado sin ceros ficticios</Text>
+                                                                    <Text style={styles.exportItemTitle}>Listado de Medidas (Excel .xlsx)</Text>
+                                                                    <Text style={styles.exportItemSub}>3 hojas organizadas (Resumen, Corporales y Taller)</Text>
                                                                 </View>
                                                             </TouchableOpacity>
 
@@ -695,16 +1309,24 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                                                                 style={styles.exportDropdownItem}
                                                                 onPress={() => {
                                                                     setIsExportMenuOpen(false);
-                                                                    const csv = exportCoverageMatrixCsv();
-                                                                    downloadFileInBrowser(csv, 'Matriz_Cobertura_Catalogo_Antropometrico.csv', 'text/csv');
+                                                                    const xlsxBytes = generateCoverageMatrixXlsx(
+                                                                        activeMeasurementsMm,
+                                                                        mannequinViewMode,
+                                                                        mannequinPerspective
+                                                                    );
+                                                                    downloadBinaryFileInBrowser(
+                                                                        xlsxBytes,
+                                                                        'Matriz_Cobertura_Catalogo_Antropometrico.xlsx'
+                                                                    );
                                                                 }}
                                                             >
                                                                 <Text style={styles.exportItemIcon}>🗺️</Text>
                                                                 <View style={{ flex: 1 }}>
-                                                                    <Text style={styles.exportItemTitle}>Matriz de Cobertura (CSV)</Text>
-                                                                    <Text style={styles.exportItemSub}>Diagnóstico exhaustivo de todas las medidas</Text>
+                                                                    <Text style={styles.exportItemTitle}>Matriz de Cobertura (Excel .xlsx)</Text>
+                                                                    <Text style={styles.exportItemSub}>Diagnóstico completo + resumen % por categoría</Text>
                                                                 </View>
                                                             </TouchableOpacity>
+                                                            </View>
                                                         </Pressable>
                                                     </Pressable>
                                                 </Modal>
@@ -1143,8 +1765,6 @@ export const PatternStudioMeasuresFlow: React.FC<PatternStudioMeasuresFlowProps>
                             )}
                         </View>
                     );
-                })()}
-            </View>
-        </View>
-    );
+                })();
+    }
 };

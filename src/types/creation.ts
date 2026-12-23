@@ -44,6 +44,8 @@ export interface Creation {
     session_id?: string | null;
     active_pattern_execution_id?: string | null;
     notes?: string | null;
+    photo_url?: string | null;
+    photo_storage_path?: string | null;
     created_by?: string | null;
     created_at: string;
     updated_at: string;
@@ -70,6 +72,7 @@ export interface CreateCreationDTO {
     target_date?: string | null;
     session_id?: string | null;
     notes?: string | null;
+    photo_url?: string | null;
 }
 
 export interface UpdateCreationDTO {
@@ -84,6 +87,7 @@ export interface UpdateCreationDTO {
     session_id?: string | null;
     active_pattern_execution_id?: string | null;
     notes?: string | null;
+    photo_url?: string | null;
 }
 
 export interface CreationFilter {

@@ -97,6 +97,11 @@ export function CreationsModule({
         setFormDescription,
         formNotes,
         setFormNotes,
+        formPhotoPreviewUrl,
+        uploadingPhoto,
+        photoError,
+        handlePickCreationPhoto,
+        handleRemoveCreationPhoto,
         createModalError,
         formSubmitting,
         handleCreateCreation,
@@ -121,22 +126,29 @@ export function CreationsModule({
                 initialSessionId={selectedCreation.session_id || null}
                 initialCreationId={selectedCreation.id}
                 initialGarmentType={(selectedCreation.garment_type as GarmentType) || null}
+                initialWorkflow="creation_pattern"
             />
         );
     }
 
     return (
         <View style={styles.container}>
-            <StatusBar style="dark" />
+            <StatusBar style="light" />
 
-            {/* Barra superior del Atelier (Nivel 1 — Cabecera Editorial) */}
+            {/* Barra superior del Atelier (Obsidian & Champagne Gold) */}
             <View style={styles.topHeader}>
-                <TouchableOpacity onPress={onBack} style={styles.backButton}>
-                    <Text style={styles.backButtonText}>{titleBack}</Text>
+                <TouchableOpacity
+                    onPress={onReturnToOrigin || onBack}
+                    style={styles.backButton}
+                    activeOpacity={0.8}
+                >
+                    <Text style={styles.backButtonText}>
+                        {onReturnToOrigin && returnOriginLabel ? returnOriginLabel : titleBack}
+                    </Text>
                 </TouchableOpacity>
 
                 <View style={styles.headerTitles}>
-                    <Text style={styles.superHeader}>ALTA COSTURA · GESTIÓN DE ENCARGOS</Text>
+                    <Text style={styles.superHeader}>ALTA COSTURA · MÓDULO 03 · GESTIÓN DE ENCARGOS</Text>
                     <Text style={styles.mainHeader}>Creaciones del Atelier</Text>
                 </View>
 
@@ -229,6 +241,11 @@ export function CreationsModule({
                 setFormDescription={setFormDescription}
                 formNotes={formNotes}
                 setFormNotes={setFormNotes}
+                formPhotoPreviewUrl={formPhotoPreviewUrl}
+                uploadingPhoto={uploadingPhoto}
+                photoError={photoError}
+                handlePickCreationPhoto={handlePickCreationPhoto}
+                handleRemoveCreationPhoto={handleRemoveCreationPhoto}
                 createModalError={createModalError}
                 formSubmitting={formSubmitting}
                 handleCreateCreation={handleCreateCreation}
