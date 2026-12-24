@@ -117,9 +117,9 @@ export async function shareEditorialPost(
 }
 
 /**
- * Determina si un post publicado califica como Saludo / Carta de la Maison
- * (destacado en categoría 'backstage_experiences' con imagen de portada).
- * Al archivarlo o quitarle 'is_featured' en The Journal, se desactiva solo.
+ * Determina cuál artículo publicado está activo como Postal de Bienvenida /
+ * Saludo Destacado de la Maison (cualquier categoría con is_featured = true e imagen).
+ * Al apagar 'Postal de Bienvenida' o archivar la nota en The Journal, se desactiva solo.
  */
 export function findActiveMaisonGreetingPost(posts: EditorialPost[]): EditorialPost | null {
     return (
@@ -127,7 +127,6 @@ export function findActiveMaisonGreetingPost(posts: EditorialPost[]): EditorialP
             (p) =>
                 p.publication_status === 'published' &&
                 p.is_featured &&
-                p.category === 'backstage_experiences' &&
                 Boolean((p.cover_image_path || '').trim()),
         ) || null
     );

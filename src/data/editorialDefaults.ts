@@ -197,7 +197,7 @@ export const SEED_EDITORIAL_POSTS: EditorialPost[] = [
         related_event_id: SEED_RUNWAY7_EVENT.id,
         origin_type: 'manual',
         publication_status: 'published',
-        is_featured: true,
+        is_featured: false,
         display_order: 1,
         seo_title_es: 'By Katherine Carroll en Runway 7 Nueva York · Febrero 2027',
         seo_title_en: 'By Katherine Carroll at Runway 7 New York · February 2027',

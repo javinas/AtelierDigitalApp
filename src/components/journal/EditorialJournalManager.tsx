@@ -401,11 +401,21 @@ export function EditorialJournalManager({
         const prepared = tr.draft;
         setEditingPost(prepared);
         const res = await saveEditorialPost(prepared);
-        setSaving(false);
         if (!res.success) {
+            setSaving(false);
             setBanner({ text: res.error || 'No se pudo guardar la publicación.', isError: true });
             return;
         }
+        // Si esta publicación se activó como Postal de Bienvenida (is_featured),
+        // desmarcar cualquier otra publicación anterior para mantener 1 sola activa.
+        if (prepared.is_featured) {
+            const savedId = res.data?.id || prepared.id;
+            const othersFeatured = posts.filter((p) => p.is_featured && p.id !== savedId);
+            for (const other of othersFeatured) {
+                await saveEditorialPost({ ...other, is_featured: false });
+            }
+        }
+        setSaving(false);
         const trNote =
             tr.translatedCount > 0
                 ? ` (${tr.translatedCount} campo(s) traducidos automáticamente al inglés${tr.usedAI ? ' con IA' : ''})`
@@ -413,12 +423,46 @@ export function EditorialJournalManager({
         setBanner({
             text:
                 res.data?.publication_status === 'published'
-                    ? `Publicación guardada y publicada en The Journal${trNote}.`
+                    ? `Publicación guardada y publicada en The Journal${prepared.is_featured ? ' como Postal de Bienvenida activa' : ''}${trNote}.`
                     : `Borrador editorial guardado (no visible al público hasta publicar)${trNote}.`,
             isError: false,
         });
         setAiNotice(null);
         setEditingPost(null);
+        await loadAll();
+    };
+
+    const handleToggleWelcomePost = async (post: EditorialPost) => {
+        setBanner(null);
+        const nextFeatured = !post.is_featured;
+        if (nextFeatured && !(post.cover_image_path || '').trim()) {
+            setBanner({
+                text: 'Para activar una noticia en la ventana de bienvenida, primero agrégale una imagen de portada.',
+                isError: true,
+            });
+            return;
+        }
+        const r = await saveEditorialPost({
+            ...post,
+            is_featured: nextFeatured,
+            publication_status: nextFeatured ? 'published' : post.publication_status,
+        });
+        if (!r.success) {
+            setBanner({ text: r.error || 'No se pudo actualizar la bienvenida.', isError: true });
+            return;
+        }
+        if (nextFeatured) {
+            const others = posts.filter((p) => p.is_featured && p.id !== post.id);
+            for (const other of others) {
+                await saveEditorialPost({ ...other, is_featured: false });
+            }
+        }
+        setBanner({
+            text: nextFeatured
+                ? `✦ "${post.title_es}" activada como Postal de Bienvenida en www.bykatherinecarroll.com y Portal VIP.`
+                : `Postal de Bienvenida desactivada para "${post.title_es}".`,
+            isError: false,
+        });
         await loadAll();
     };
 
@@ -891,6 +935,29 @@ export function EditorialJournalManager({
                                                         <Text style={styles.pillVipOnlyText}>✦ SOLO SALÓN M09</Text>
                                                     </View>
                                                 ) : null}
+                                                {post.is_featured ? (
+                                                    <View
+                                                        style={[
+                                                            styles.statePill,
+                                                            {
+                                                                backgroundColor: '#171411',
+                                                                borderWidth: 1,
+                                                                borderColor: '#C8A870',
+                                                            },
+                                                        ]}
+                                                    >
+                                                        <Text
+                                                            style={[
+                                                                styles.statePillText,
+                                                                { color: '#C8A870' },
+                                                            ]}
+                                                        >
+                                                            {post.publication_status === 'published'
+                                                                ? '✦ BIENVENIDA ACTIVA'
+                                                                : '✦ DESTACADA (BORRADOR)'}
+                                                        </Text>
+                                                    </View>
+                                                ) : null}
                                             </View>
                                             <Text style={styles.dateMeta}>{post.published_date}</Text>
                                         </View>
@@ -906,6 +973,27 @@ export function EditorialJournalManager({
                                                 onPress={() => setEditingPost({ ...post, gallery: [...post.gallery] })}
                                             >
                                                 <Text style={styles.editPrimaryMiniBtnText}>✎ Editar Artículo</Text>
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={[
+                                                    styles.outlineBtn,
+                                                    post.is_featured && {
+                                                        backgroundColor: '#171411',
+                                                        borderColor: '#C8A870',
+                                                    },
+                                                ]}
+                                                onPress={() => handleToggleWelcomePost(post)}
+                                            >
+                                                <Text
+                                                    style={[
+                                                        styles.outlineBtnText,
+                                                        post.is_featured && { color: '#C8A870' },
+                                                    ]}
+                                                >
+                                                    {post.is_featured
+                                                        ? '✦ Quitar de Bienvenida'
+                                                        : '✦ Usar en Bienvenida'}
+                                                </Text>
                                             </TouchableOpacity>
                                     <TouchableOpacity
                                         style={styles.outlineBtn}

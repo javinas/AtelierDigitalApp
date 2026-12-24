@@ -637,6 +637,71 @@ export const JournalPostEditorModal: React.FC<JournalPostEditorModalProps> = ({
                                             </TouchableOpacity>
                                         </View>
 
+                                        <View
+                                            style={{
+                                                marginTop: 4,
+                                                marginBottom: 8,
+                                                padding: 12,
+                                                borderRadius: 10,
+                                                borderWidth: 1,
+                                                borderColor: post.is_featured ? '#C8A870' : '#E3D7C3',
+                                                backgroundColor: post.is_featured ? '#171411' : '#FAF6EE',
+                                                gap: 8,
+                                            }}
+                                        >
+                                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                                                <View style={{ flex: 1, minWidth: 180 }}>
+                                                    <Text
+                                                        style={{
+                                                            fontSize: 11,
+                                                            fontWeight: '800',
+                                                            letterSpacing: 1,
+                                                            color: post.is_featured ? '#C8A870' : '#171411',
+                                                        }}
+                                                    >
+                                                        ✦ POSTAL DE BIENVENIDA (LANDING + PORTAL VIP)
+                                                    </Text>
+                                                    <Text
+                                                        style={{
+                                                            fontSize: 11.5,
+                                                            lineHeight: 16,
+                                                            marginTop: 2,
+                                                            color: post.is_featured ? '#E6D8C0' : '#6E6359',
+                                                        }}
+                                                    >
+                                                        {post.is_featured
+                                                            ? 'Activada: si está Publicada con imagen, aparecerá al abrir www.bykatherinecarroll.com (1 vez por sesión), en 2 columnas en The Journal y en el Portal VIP.'
+                                                            : 'Desactivada: esta noticia se mostrará normalmente en el listado de The Journal sin abrir ventana de bienvenida.'}
+                                                    </Text>
+                                                </View>
+                                                <TouchableOpacity
+                                                    style={[
+                                                        styles.chip,
+                                                        post.is_featured
+                                                            ? { backgroundColor: '#C8A870', borderColor: '#C8A870' }
+                                                            : styles.chipActive,
+                                                    ]}
+                                                    onPress={() =>
+                                                        onChange((prev) => ({
+                                                            ...prev,
+                                                            is_featured: !prev.is_featured,
+                                                        }))
+                                                    }
+                                                >
+                                                    <Text
+                                                        style={[
+                                                            styles.chipText,
+                                                            post.is_featured
+                                                                ? { color: '#171411', fontWeight: '800' }
+                                                                : styles.chipTextActive,
+                                                        ]}
+                                                    >
+                                                        {post.is_featured ? '✓ ACTIVADA · Apagar' : 'Activar en Bienvenida'}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            </View>
+                                        </View>
+
                                         <FormInput
                                             label="SEO Título (ES)"
                                             value={post.seo_title_es}

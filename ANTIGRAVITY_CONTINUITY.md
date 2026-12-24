@@ -3,8 +3,15 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** M03 Creaciones del Atelier (`CreationsModule`, `CreationsListView`, `CreationsModals`, `CreationDetailView`), M02 Flujos A/B/C/D + Estación Guiada 3 Columnas, M01 Directorio de Clientas (`PASS` local pendiente commit/push)
-- **Fecha actualización:** 2026-12-24T15:20:00-05:00
-- **Avance actual (The Journal + Landing + Portal VIP · Opción 3: Postal Oficial de Feliz Navidad 2026, Modal de Bienvenida, Carta 2 Columnas y Saludo VIP Personalizado — `PASS` local y publicado en Supabase):**
+- **Fecha actualización:** 2026-12-24T16:23:00-05:00
+- **Avance actual (The Journal · Control 1-Clic de Postal de Bienvenida + Exclusividad `is_featured` — `PASS` local y migración aplicada en Supabase):**
+  - **`src/components/journal/JournalPostEditorModal.tsx` & `EditorialJournalManager.tsx`:**
+    - Agregado interruptor **`✦ POSTAL DE BIENVENIDA (LANDING + PORTAL VIP)`** en pestaña *4. Publicación & SEO* del editor de noticias.
+    - Agregada etiqueta **`✦ BIENVENIDA ACTIVA`** y botón rápido **`✦ Usar en Bienvenida` / `✦ Quitar de Bienvenida`** directamente en cada tarjeta del listado de Noticias y Artículos (funciona con **cualquier categoría**; al activar una noticia, desmarca automáticamente cualquier otra previa para mantener siempre máximo 1 activa).
+  - **`src/utils/editorialShareActions.ts`, `src/data/editorialDefaults.ts` & `supabase/migrations/20261224162000_ensure_single_featured_journal_post.sql`:**
+    - `findActiveMaisonGreetingPost` habilitado para cualquier categoría publicada con `is_featured = true` e imagen de portada; migración aplicada en Supabase (`trgoqqvsprknswobvniu`) dejando únicamente `feliz-navidad-by-katherine-carroll-2026` como `is_featured = TRUE`.
+  - **Validación:** `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` sobre los 4 archivos modificados (`Exit 0`, 0 errores). Pendiente commit/push a GitHub/Vercel cuando el usuario indique.
+- **Avance previo (The Journal + Landing + Portal VIP · Opción 3: Postal Oficial de Feliz Navidad 2026, Modal de Bienvenida, Carta 2 Columnas y Saludo VIP Personalizado — `PASS` y desplegado en producción):**
   - **Publicación directa en Supabase (`supabase/migrations/20261224150000_publish_christmas_greeting_journal.sql` — aplicada con `db push --remote`):**
     - Insertado/actualizado en `public.editorial_posts` el artículo bilingüe ES/EN `feliz-navidad-by-katherine-carroll-2026` (`publication_status = 'published'`, `is_featured = TRUE`, `vip_portal_only = FALSE`, `category = 'backstage_experiences'`, `display_order = 0`, `cover_image_path = 'local:journal/navidad-2026'`).
     - Activo visual incorporado en `assets/journal/navidad-2026-katherine-carroll.jpg`, `public/editorial/navidad-2026-katherine-carroll.jpg` (`vercel.json` actualizado para excluir `editorial/` del rewrite SPA) y registrado en `src/data/editorialDefaults.ts`.
@@ -14,7 +21,11 @@
   - **Opción 3 en Portal de Clientas VIP (`src/components/portalClient/PortalSeasonalGreetingCard.tsx`, `PortalMaisonJournalSection.tsx`, `app/(client)/index.tsx`):**
     - **Saludo privado personalizado** con el nombre de pila de la clienta en la parte superior del Salón VIP (`Querida [Nombre], un mensaje especial de Katherine Carroll para ti`), postal sin recortes, acceso directo a Concierge WhatsApp, descarga, compartir y botón a `Maison & Journal`.
     - **Fix de recorte vertical en `PortalMaisonJournalSection.tsx`:** tarjetas `postCoverWrap` y `vipPhotoWrap` actualizadas a `resizeMode="contain"` con marco marfil `#F3ECE1` (`height: 220`).
-  - **Validación:** `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` en los 6 archivos de Journal/Portal (`Exit 0`, 0 errores).
+  - **Validación y Despliegue (`PASS`):**
+    - `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` en los 6 archivos de Journal/Portal (`Exit 0`, 0 errores).
+    - Migración `20261224150000_publish_christmas_greeting_journal.sql` aplicada en Supabase (`trgoqqvsprknswobvniu`).
+    - Respaldo en GitHub: commit `40763ef` en `origin/main` (`668dacd..40763ef`, 13 archivos).
+    - Despliegue en **Vercel Production** confirmado **`READY`**: deployment `dpl_FVK6mnHzd4dLxfNWHWgz54ScnC7m` en `https://www.bykatherinecarroll.com` (`aliasError: null`).
 - **Avance previo (Archivo Histórico · Fix Estados Reales en Tarjetas/Galería, KPIs Coherentes, Totales por Año, Excel `.xlsx`, "Aceptar propuesta IA" en 3 Pestañas + Gemini Vision — `PASS` y desplegado en producción):**
   - **Fix de tarjetas, estados, KPIs y exportación (`src/components/brandArchive/BrandArchiveStudioScreen.tsx`):**
     - **4 estados reales de revisión con colores propios** (`✓ Validado` verde, `👁 En revisión` azul, `⚠ Corrección` rojo, `○ Pendiente revisión` ámbar) + badge de **publicación** (`✦ Portafolio`, `🏛 Confirmado`, `📦 Archivado`) + badge **`✨ IA`** mostrados tanto en **Línea de Tiempo** como en **Galería Visual**.
