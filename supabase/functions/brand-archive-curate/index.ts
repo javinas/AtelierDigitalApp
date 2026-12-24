@@ -87,13 +87,78 @@ function extractImagesFromHtml(html: string, baseUrl: string): string[] {
     return Array.from(urls);
 }
 
-function buildHeuristicSuggestion(entry: {
-    title?: string;
-    originalCaption?: string;
-    editorialDescription?: string;
-    collectionName?: string;
-    archiveYear?: number | null;
-}) {
+function extractJsonObject(rawText: string): Record<string, unknown> | null {
+    const trimmed = (rawText || '').trim();
+    if (!trimmed) return null;
+    const fenced = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    try {
+        const parsed = JSON.parse(fenced);
+        return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    } catch {
+        const start = fenced.indexOf('{');
+        const end = fenced.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+            try {
+                const parsed = JSON.parse(fenced.slice(start, end + 1));
+                return parsed && typeof parsed === 'object'
+                    ? (parsed as Record<string, unknown>)
+                    : null;
+            } catch {
+                return null;
+            }
+        }
+        return null;
+    }
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+    const chunkSize = 0x8000;
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+        const slice = bytes.subarray(i, i + chunkSize);
+        binary += String.fromCharCode(...slice);
+    }
+    return btoa(binary);
+}
+
+async function fetchImageAsInlinePart(imageUrl?: string | null): Promise<{
+    mimeType: string;
+    base64: string;
+} | null> {
+    if (!imageUrl || typeof imageUrl !== 'string') return null;
+    const trimmed = imageUrl.trim();
+    if (!trimmed.startsWith('https://')) return null;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    try {
+        const res = await fetch(trimmed, { signal: controller.signal });
+        if (!res.ok) return null;
+        const contentType = (res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+        if (!contentType.startsWith('image/')) return null;
+        const buffer = await res.arrayBuffer();
+        if (buffer.byteLength === 0 || buffer.byteLength > 5_242_880) return null;
+        return {
+            mimeType: contentType === 'image/jpg' ? 'image/jpeg' : contentType,
+            base64: uint8ToBase64(new Uint8Array(buffer)),
+        };
+    } catch {
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function buildHeuristicSuggestion(
+    entry: {
+        title?: string;
+        originalCaption?: string;
+        editorialDescription?: string;
+        collectionName?: string;
+        archiveYear?: number | null;
+    },
+    providerLabel = 'Heurística Atelier Local'
+) {
     const corpus = `${entry.title || ''} ${entry.originalCaption || ''} ${entry.editorialDescription || ''}`.toLowerCase();
 
     let suggestedCategory = 'Alta Costura';
@@ -134,23 +199,32 @@ function buildHeuristicSuggestion(entry: {
     else if (corpus.includes('corset') || corpus.includes('corpi')) suggestedSilhouette = 'Corsetería de Alta Costura';
     else if (corpus.includes('drapead')) suggestedSilhouette = 'Columna Drapeada';
 
+    const finalColors = detectedColors.length > 0 ? detectedColors : ['Champán', 'Marfil'];
+    const baseConcept = entry.collectionName
+        ? `Pieza perteneciente a la línea ${entry.collectionName}.`
+        : 'Propuesta autoral confeccionada bajo patronaje artesanal By Katherine Carroll.';
+    const fallbackEditorial = entry.originalCaption
+        ? `${entry.originalCaption.slice(0, 260).trim()}${entry.originalCaption.length > 260 ? '...' : ''}`
+        : `Pieza de archivo histórico categorizada en ${suggestedCategory} (${suggestedSilhouette.toLowerCase()}), en paleta ${finalColors.join(', ').toLowerCase()}. ${baseConcept}`;
+
     return {
         suggested_title: entry.title?.trim() || null,
+        suggested_design_name: entry.title?.trim() || null,
         suggested_category: suggestedCategory,
-        suggested_concept:
-            entry.collectionName
-                ? `Pieza perteneciente a la línea ${entry.collectionName}`
-                : 'Propuesta autoral confeccionada bajo patronaje artesanal By Katherine Carroll.',
-        suggested_colors: detectedColors.length > 0 ? detectedColors : ['Champán', 'Marfil'],
+        suggested_concept: baseConcept,
+        suggested_colors: finalColors,
         suggested_silhouette: suggestedSilhouette,
         suggested_collection: entry.collectionName || null,
-        suggested_editorial_description: entry.originalCaption
-            ? `${entry.originalCaption.slice(0, 260).trim()}${entry.originalCaption.length > 260 ? '...' : ''}`
-            : null,
+        suggested_editorial_description: fallbackEditorial,
+        suggested_tags: [
+            suggestedCategory.toLowerCase().split('&')[0].trim(),
+            'archivo-historico',
+            'by-katherine-carroll',
+        ].filter(Boolean),
         suggested_era_group: entry.archiveYear ? `Etapa ${entry.archiveYear}` : null,
         rationale:
             'Propuesta generada con reglas sartoriales sobre la evidencia disponible sin inventar fechas ni alterar el texto original.',
-        provider: 'Heurística Atelier Local (sin GEMINI_API_KEY en servidor)',
+        provider: providerLabel,
     };
 }
 
@@ -353,7 +427,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // --------------------------------------------------------------------------
-    // ACCIÓN 2: ASISTENCIA IA PARA ORGANIZAR Y CLASIFICAR SIN INVENTAR FECHAS
+    // ACCIÓN 2: ASISTENCIA IA (CON VISIÓN MULTIMODAL) SIN INVENTAR FECHAS
     // --------------------------------------------------------------------------
     if (payload.action === 'analyze_archive_entry') {
         const entry = payload.entry || {};
@@ -363,12 +437,17 @@ Deno.serve(async (req: Request) => {
             return jsonResponse({
                 ok: true,
                 suggestion: {
-                    ...buildHeuristicSuggestion(entry),
+                    ...buildHeuristicSuggestion(
+                        entry,
+                        'Heurística Atelier Local (sin GEMINI_API_KEY en servidor)'
+                    ),
                     generated_at: new Date().toISOString(),
                     review_state: 'pending',
                 },
             });
         }
+
+        const imagePart = await fetchImageAsInlinePart(entry.imageUrl);
 
         const promptContext = {
             title: entry.title || null,
@@ -377,99 +456,164 @@ Deno.serve(async (req: Request) => {
             collection_name: entry.collectionName || null,
             archive_year: entry.archiveYear || null,
             source_method: entry.sourceMethod || null,
+            existing_tags: Array.isArray(entry.tags) ? entry.tags : [],
             existing_collections: Array.isArray(payload.existingCollections)
                 ? payload.existingCollections.slice(0, 20)
                 : [],
+            has_visual_image: Boolean(imagePart),
         };
 
-        const systemPrompt = `Eres curadora editorial y archivista del Atelier By Katherine Carroll.
-Recibes evidencia documental real de una pieza del archivo histórico.
+        const systemPrompt = `Eres curadora editorial, historiadora de moda y archivista del Atelier By Katherine Carroll (Barranquilla, Colombia).
+Recibes evidencia documental real y, cuando está disponible, la fotografía real de la prenda o publicación del archivo histórico.
 REGLAS ESTRICTAS:
-1. JAMÁS inventes fechas ni años que no estén presentes en el texto de entrada.
-2. Si no hay evidencia clara de colección, deja suggested_collection en null.
-3. No modifiques el texto original; solo propón metadatos editoriales útiles en español.
+1. Si recibes una fotografía, ANALIZA VISUALMENTE la prenda real: tipo de pieza, técnica artesanal (crochet, bordado, drapeado, sastrería, encaje, etc.), escote/espalda, silueta, materiales visibles y los colores reales predominantes.
+2. Si el título actual es genérico (ej. "Publicación de archivo Instagram" o "Historia de Instagram"), propón un suggested_title y suggested_design_name elegantes y fieles a lo que se observa en la foto/evidencia.
+3. JAMÁS inventes fechas ni años que no estén presentes en los datos de entrada.
+4. Si no hay evidencia clara de colección, deja suggested_collection en null.
+5. Redacta SIEMPRE una suggested_editorial_description curada (2–3 frases en español refinado de alta costura) lista para Portafolio o The Journal, y 3–6 suggested_tags en minúsculas.
 Devuelve EXCLUSIVAMENTE JSON válido con estas claves exactas:
 {
   "suggested_title": string | null,
+  "suggested_design_name": string | null,
   "suggested_category": string | null,
   "suggested_concept": string | null,
   "suggested_colors": string[],
   "suggested_silhouette": string | null,
   "suggested_collection": string | null,
   "suggested_editorial_description": string | null,
+  "suggested_tags": string[],
   "suggested_era_group": string | null,
   "rationale": string
 }`;
 
-        try {
-            const res = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-                    geminiKey
+        const userParts: Array<Record<string, unknown>> = [
+            {
+                text: `Analiza esta pieza del archivo histórico y genera la propuesta curatorial en JSON:\n${JSON.stringify(
+                    promptContext
                 )}`,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        systemInstruction: { parts: [{ text: systemPrompt }] },
-                        contents: [{ role: 'user', parts: [{ text: JSON.stringify(promptContext) }] }],
-                        generationConfig: {
-                            responseMimeType: 'application/json',
-                            temperature: 0.2,
-                        },
-                    }),
-                }
-            );
+            },
+        ];
+        if (imagePart) {
+            userParts.push({
+                inline_data: {
+                    mime_type: imagePart.mimeType,
+                    data: imagePart.base64,
+                },
+            });
+        }
 
-            if (!res.ok) {
+        const modelsToTry = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+        let lastErrorTag = 'network';
+
+        for (const modelName of modelsToTry) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 24_000);
+            try {
+                const res = await fetch(
+                    `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(
+                        geminiKey
+                    )}`,
+                    {
+                        method: 'POST',
+                        signal: controller.signal,
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            system_instruction: { parts: [{ text: systemPrompt }] },
+                            contents: [{ role: 'user', parts: userParts }],
+                            generationConfig: {
+                                responseMimeType: 'application/json',
+                                temperature: 0.25,
+                            },
+                        }),
+                    }
+                );
+
+                if (!res.ok) {
+                    lastErrorTag = `http_${res.status}`;
+                    continue;
+                }
+
+                const geminiJson = (await res.json()) as any;
+                const rawText =
+                    geminiJson?.candidates?.[0]?.content?.parts
+                        ?.map((p: any) => p.text || '')
+                        .join('')
+                        .trim() || '';
+                const parsed = extractJsonObject(rawText);
+                if (!parsed) {
+                    lastErrorTag = 'parse_error';
+                    continue;
+                }
+
+                const cleanColors = Array.isArray(parsed.suggested_colors)
+                    ? parsed.suggested_colors.map((c: any) => String(c || '').trim()).filter(Boolean).slice(0, 6)
+                    : [];
+                const cleanTags = Array.isArray(parsed.suggested_tags)
+                    ? parsed.suggested_tags
+                          .map((t: any) => String(t || '').trim().toLowerCase())
+                          .filter(Boolean)
+                          .slice(0, 8)
+                    : [];
+
                 return jsonResponse({
                     ok: true,
                     suggestion: {
-                        ...buildHeuristicSuggestion(entry),
+                        suggested_title: typeof parsed.suggested_title === 'string' ? parsed.suggested_title.trim() || null : null,
+                        suggested_design_name:
+                            typeof parsed.suggested_design_name === 'string'
+                                ? parsed.suggested_design_name.trim() || null
+                                : null,
+                        suggested_category:
+                            typeof parsed.suggested_category === 'string' ? parsed.suggested_category.trim() || null : null,
+                        suggested_concept:
+                            typeof parsed.suggested_concept === 'string' ? parsed.suggested_concept.trim() || null : null,
+                        suggested_colors: cleanColors,
+                        suggested_silhouette:
+                            typeof parsed.suggested_silhouette === 'string'
+                                ? parsed.suggested_silhouette.trim() || null
+                                : null,
+                        suggested_collection:
+                            typeof parsed.suggested_collection === 'string'
+                                ? parsed.suggested_collection.trim() || null
+                                : null,
+                        suggested_editorial_description:
+                            typeof parsed.suggested_editorial_description === 'string'
+                                ? parsed.suggested_editorial_description.trim() || null
+                                : null,
+                        suggested_tags: cleanTags,
+                        suggested_era_group:
+                            typeof parsed.suggested_era_group === 'string'
+                                ? parsed.suggested_era_group.trim() || null
+                                : null,
+                        rationale:
+                            typeof parsed.rationale === 'string' && parsed.rationale.trim()
+                                ? parsed.rationale.trim()
+                                : 'Sugerencia editorial IA basada exclusivamente en evidencia visual y documental.',
+                        provider: imagePart
+                            ? `Gemini Vision (${modelName})`
+                            : `Gemini Curaduría (${modelName})`,
                         generated_at: new Date().toISOString(),
                         review_state: 'pending',
                     },
                 });
+            } catch {
+                lastErrorTag = 'timeout_or_network';
+            } finally {
+                clearTimeout(timer);
             }
-
-            const geminiJson = (await res.json()) as any;
-            const rawText =
-                geminiJson?.candidates?.[0]?.content?.parts
-                    ?.map((p: any) => p.text || '')
-                    .join('')
-                    .trim() || '{}';
-            const parsed = JSON.parse(rawText);
-
-            return jsonResponse({
-                ok: true,
-                suggestion: {
-                    suggested_title: parsed.suggested_title ?? null,
-                    suggested_category: parsed.suggested_category ?? null,
-                    suggested_concept: parsed.suggested_concept ?? null,
-                    suggested_colors: Array.isArray(parsed.suggested_colors)
-                        ? parsed.suggested_colors.slice(0, 6)
-                        : [],
-                    suggested_silhouette: parsed.suggested_silhouette ?? null,
-                    suggested_collection: parsed.suggested_collection ?? null,
-                    suggested_editorial_description: parsed.suggested_editorial_description ?? null,
-                    suggested_era_group: parsed.suggested_era_group ?? null,
-                    rationale:
-                        parsed.rationale ||
-                        'Sugerencia editorial IA basada exclusivamente en evidencia observada.',
-                    provider: 'Gemini Curaduría Atelier',
-                    generated_at: new Date().toISOString(),
-                    review_state: 'pending',
-                },
-            });
-        } catch {
-            return jsonResponse({
-                ok: true,
-                suggestion: {
-                    ...buildHeuristicSuggestion(entry),
-                    generated_at: new Date().toISOString(),
-                    review_state: 'pending',
-                },
-            });
         }
+
+        return jsonResponse({
+            ok: true,
+            suggestion: {
+                ...buildHeuristicSuggestion(
+                    entry,
+                    `Heurística Atelier Local (respaldo ${lastErrorTag})`
+                ),
+                generated_at: new Date().toISOString(),
+                review_state: 'pending',
+            },
+        });
     }
 
     return jsonResponse({ ok: false, error: 'Acción no reconocida.' }, 400);

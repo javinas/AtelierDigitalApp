@@ -17,6 +17,7 @@ import {
     View,
 } from 'react-native';
 import { router } from 'expo-router';
+import * as XLSX from 'xlsx';
 import {
     BrandArchiveEntry,
     BrandArchiveFilterState,
@@ -57,6 +58,70 @@ const SOURCE_LABELS: Record<BrandArchiveSourceMethod, string> = {
     personal_files: 'Archivos Personales',
     manual_assisted: 'Manual Asistido',
 };
+
+const REVIEW_BADGE_META: Record<
+    BrandArchiveReviewStatus,
+    { label: string; bg: string; border: string; color: string }
+> = {
+    validated: {
+        label: '✓ Validado',
+        bg: '#EEF7F0',
+        border: '#B9DEC2',
+        color: '#215B32',
+    },
+    in_review: {
+        label: '👁 En revisión',
+        bg: '#EEF4FF',
+        border: '#B8CEF5',
+        color: '#1E4688',
+    },
+    needs_correction: {
+        label: '⚠ Corrección',
+        bg: '#FDEEEE',
+        border: '#F2B8B8',
+        color: '#9C1C28',
+    },
+    pending_review: {
+        label: '○ Pendiente revisión',
+        bg: '#FDF6E9',
+        border: '#E5CFA2',
+        color: '#8D611E',
+    },
+};
+
+const PUBLICATION_BADGE_META: Record<
+    BrandArchivePublicationStatus,
+    { label: string; bg: string; border: string; color: string } | null
+> = {
+    draft: null,
+    ready_for_portfolio: {
+        label: '✦ Portafolio',
+        bg: '#171411',
+        border: '#C8A870',
+        color: '#F5E7CE',
+    },
+    published_internal: {
+        label: '🏛 Confirmado',
+        bg: '#2B2218',
+        border: '#C8A870',
+        color: '#E8CFA2',
+    },
+    archived: {
+        label: '📦 Archivado',
+        bg: '#F1EFEA',
+        border: '#D4CEC3',
+        color: '#6E6459',
+    },
+};
+
+function getDistinctCardSubtitle(item: BrandArchiveEntry): string | null {
+    const raw = (item.concept || item.editorial_description || item.original_caption || '').trim();
+    if (!raw) return null;
+    const normTitle = (item.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const normRaw = raw.toLowerCase().replace(/\s+/g, ' ');
+    if (normRaw === normTitle) return null;
+    return raw;
+}
 
 const INITIAL_FILTERS: BrandArchiveFilterState = {
     searchQuery: '',
@@ -234,6 +299,13 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
     }, [filteredSortedEntries, safePage, showAllEntries]);
 
     const timelineGroups = useMemo(() => {
+        const totalsMap = new Map<string, number>();
+        for (const entry of filteredSortedEntries) {
+            const key = entry.archive_year
+                ? String(entry.archive_year)
+                : entry.approximate_period_label || 'Sin fecha asignada (Pendiente de curaduría)';
+            totalsMap.set(key, (totalsMap.get(key) || 0) + 1);
+        }
         const map = new Map<string, BrandArchiveEntry[]>();
         for (const entry of pagedEntries) {
             const key = entry.archive_year
@@ -245,8 +317,9 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
         return Array.from(map.entries()).map(([groupLabel, items]) => ({
             groupLabel,
             items,
+            totalInGroup: totalsMap.get(groupLabel) || items.length,
         }));
-    }, [pagedEntries]);
+    }, [filteredSortedEntries, pagedEntries]);
 
     const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
@@ -256,12 +329,28 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
         const pendingReview = entries.filter(
             (e) => e.review_status === 'pending_review' || e.review_status === 'needs_correction'
         ).length;
-        const readyPortfolio = entries.filter(
+        const inReview = entries.filter((e) => e.review_status === 'in_review').length;
+        const validated = entries.filter((e) => e.review_status === 'validated').length;
+        const markedPortfolio = entries.filter(
             (e) =>
                 e.publication_status === 'ready_for_portfolio' ||
                 e.publication_status === 'published_internal'
         ).length;
-        return { total, withMedia, pendingReview, readyPortfolio };
+        const publishableWeb = entries.filter(
+            (e) =>
+                e.review_status === 'validated' &&
+                (e.publication_status === 'ready_for_portfolio' ||
+                    e.publication_status === 'published_internal')
+        ).length;
+        return {
+            total,
+            withMedia,
+            pendingReview,
+            inReview,
+            validated,
+            markedPortfolio,
+            publishableWeb,
+        };
     }, [entries]);
 
     const handleSaveEntryChanges = async (payload: {
@@ -337,47 +426,132 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
         decision: 'accepted' | 'rejected' | 'edited'
     ) => {
         if (!entry.ai_suggestions) return;
-        const updatedSuggestion = { ...entry.ai_suggestions, review_state: decision };
+        const ai = entry.ai_suggestions;
+        const updatedSuggestion = { ...ai, review_state: decision };
         await persistAiSuggestionOnEntry(entry.id, updatedSuggestion);
 
         if (decision === 'accepted') {
+            const isGenericTitle =
+                !entry.title ||
+                /^(publicaci[oó]n|historia|reel|foto)\s+de\s+(archivo\s+)?instagram/i.test(
+                    entry.title.trim()
+                ) ||
+                /^pieza\s+sin\s+t[ií]tulo/i.test(entry.title.trim());
+
+            const nextTitle =
+                ai.suggested_title && (isGenericTitle || !entry.title.trim())
+                    ? ai.suggested_title
+                    : entry.title;
+            const nextDesignName =
+                entry.design_name ||
+                ai.suggested_design_name ||
+                (ai.suggested_title && ai.suggested_title !== entry.title ? ai.suggested_title : null);
+            const nextCollection = entry.collection_name || ai.suggested_collection || null;
+            const nextCategory = entry.category || ai.suggested_category || null;
+            const nextConcept = entry.concept || ai.suggested_concept || null;
+            const nextSilhouette = entry.silhouette_notes || ai.suggested_silhouette || null;
+            const nextColors =
+                entry.color_palette.length > 0
+                    ? entry.color_palette
+                    : ai.suggested_colors || [];
+
+            const fallbackNarrative = [
+                nextConcept,
+                nextSilhouette ? `Silueta y confección: ${nextSilhouette}.` : null,
+                nextColors.length > 0 ? `Paleta cromática: ${nextColors.join(', ')}.` : null,
+            ]
+                .filter(Boolean)
+                .join(' ');
+
+            const nextEditorialDesc =
+                entry.editorial_description ||
+                ai.suggested_editorial_description ||
+                (fallbackNarrative || null);
+
+            const mergedTags = Array.from(
+                new Set([
+                    ...(entry.tags || []),
+                    ...((ai.suggested_tags || []).map((t) => t.trim().toLowerCase()).filter(Boolean)),
+                    ...(nextCategory
+                        ? [nextCategory.toLowerCase().split('&')[0].trim()].filter(Boolean)
+                        : []),
+                ])
+            );
+
+            const nextApproxPeriod =
+                entry.approximate_period_label ||
+                (!entry.original_published_at && ai.suggested_era_group
+                    ? ai.suggested_era_group
+                    : null);
+
+            const nextReviewStatus: BrandArchiveReviewStatus =
+                entry.review_status === 'validated' ? 'validated' : 'in_review';
+
+            const mergedLinkedIds = Array.from(
+                new Set([
+                    ...(entry.linked_archive_entry_ids || []),
+                    ...((ai.related_entry_ids || []).filter((id) => id && id !== entry.id)),
+                ])
+            );
+
             await saveManualArchiveEntry({
                 entryId: entry.id,
                 sourceMethod: entry.source_method,
                 sourceLabel: entry.source_label || SOURCE_LABELS[entry.source_method],
-                title: entry.ai_suggestions.suggested_title || entry.title,
-                collectionName:
-                    entry.collection_name || entry.ai_suggestions.suggested_collection || null,
-                concept: entry.concept || entry.ai_suggestions.suggested_concept || null,
-                category: entry.category || entry.ai_suggestions.suggested_category || null,
-                tags: entry.tags,
-                colorPalette:
-                    entry.color_palette.length > 0
-                        ? entry.color_palette
-                        : entry.ai_suggestions.suggested_colors || [],
-                silhouetteNotes:
-                    entry.silhouette_notes || entry.ai_suggestions.suggested_silhouette || null,
+                title: nextTitle,
+                collectionName: nextCollection,
+                designName: nextDesignName,
+                concept: nextConcept,
+                category: nextCategory,
+                tags: mergedTags,
+                colorPalette: nextColors,
+                silhouetteNotes: nextSilhouette,
                 originalCaption: entry.original_caption, // Nunca se sobrescribe
-                editorialDescription:
-                    entry.editorial_description ||
-                    entry.ai_suggestions.suggested_editorial_description ||
-                    null,
+                editorialDescription: nextEditorialDesc,
                 originalPublishedAt: entry.original_published_at,
-                approximatePeriodLabel: entry.approximate_period_label,
+                approximatePeriodLabel: nextApproxPeriod,
                 archiveYear: entry.archive_year,
-                reviewStatus: 'in_review',
+                instagramUrl: entry.instagram_url,
+                websiteOrJournalUrl: entry.website_or_journal_url,
+                reviewStatus: nextReviewStatus,
                 publicationStatus: entry.publication_status,
+                linkedArchiveEntryIds: mergedLinkedIds,
                 existingEntries: entries,
                 periods,
             });
+
+            const refreshedEntry: BrandArchiveEntry = {
+                ...entry,
+                title: nextTitle,
+                collection_name: nextCollection,
+                design_name: nextDesignName,
+                concept: nextConcept,
+                category: nextCategory,
+                tags: mergedTags,
+                color_palette: nextColors,
+                silhouette_notes: nextSilhouette,
+                editorial_description: nextEditorialDesc,
+                approximate_period_label: nextApproxPeriod,
+                review_status: nextReviewStatus,
+                linked_archive_entry_ids: mergedLinkedIds,
+                ai_suggestions: updatedSuggestion,
+            };
+
+            setSelectedEntry((prev) => (prev && prev.id === entry.id ? refreshedEntry : prev));
+            setBannerMsg(
+                `✓ Propuesta IA aplicada a Curaduría & Diseño, Estado (${nextReviewStatus === 'validated' ? 'Validado' : 'En revisión'}) y Enlaces (${mergedLinkedIds.length}).`
+            );
+            await refreshArchive();
+            return;
         }
 
-        await refreshArchive();
         setSelectedEntry((prev) =>
             prev && prev.id === entry.id
                 ? { ...prev, ai_suggestions: updatedSuggestion }
                 : prev
         );
+        setBannerMsg('Sugerencia IA descartada.');
+        await refreshArchive();
     };
 
     const handleAddConfigurablePeriod = async () => {
@@ -409,20 +583,64 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
         setBannerMsg('Período histórico guardado.');
     };
 
-    const handleExportCsv = () => {
-        const csv = buildArchiveCatalogCsv(filteredSortedEntries);
-        if (Platform.OS === 'web' && typeof document !== 'undefined') {
-            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-            const anchor = document.createElement('a');
-            anchor.href = url;
-            anchor.download = `archivo-historico-katherine-carroll-${new Date().toISOString().slice(0, 10)}.csv`;
-            document.body.appendChild(anchor);
-            anchor.click();
-            document.body.removeChild(anchor);
-            URL.revokeObjectURL(url);
-            setBannerMsg(`Exportados ${filteredSortedEntries.length} registros a CSV respetando los filtros activos.`);
+    const handleExportExcel = () => {
+        if (Platform.OS !== 'web' || typeof document === 'undefined') {
+            const csv = buildArchiveCatalogCsv(filteredSortedEntries);
+            setBannerMsg(`Catálogo preparado (${filteredSortedEntries.length} registros, ${csv.length} bytes).`);
+            return;
         }
+        const rows = filteredSortedEntries.map((e) => ({
+            Año: e.archive_year ?? '',
+            'Fecha Exacta': e.original_published_at ? e.original_published_at.slice(0, 10) : '',
+            'Período / Época': e.approximate_period_label || '',
+            Título: e.title || '',
+            'Nombre Diseño': e.design_name || '',
+            Categoría: e.category || '',
+            Colección: e.collection_name || '',
+            Colores: (e.color_palette || []).join(', '),
+            Silueta: e.silhouette_notes || '',
+            Concepto: e.concept || '',
+            'Descripción Editorial': e.editorial_description || '',
+            'Caption Original': e.original_caption || '',
+            Etiquetas: (e.tags || []).join(', '),
+            'Estado Revisión': REVIEW_BADGE_META[e.review_status]?.label || e.review_status,
+            'Estado Portafolio':
+                PUBLICATION_BADGE_META[e.publication_status]?.label || 'Borrador interno',
+            Fuente: SOURCE_LABELS[e.source_method] || e.source_method,
+            'Archivos Media': e.media.length,
+            'URL Instagram': e.instagram_url || '',
+            'URL Web / Journal': e.website_or_journal_url || '',
+        }));
+
+        const ws = XLSX.utils.json_to_sheet(rows);
+        ws['!cols'] = [
+            { wch: 8 },
+            { wch: 13 },
+            { wch: 24 },
+            { wch: 30 },
+            { wch: 24 },
+            { wch: 20 },
+            { wch: 22 },
+            { wch: 22 },
+            { wch: 28 },
+            { wch: 36 },
+            { wch: 44 },
+            { wch: 36 },
+            { wch: 24 },
+            { wch: 18 },
+            { wch: 16 },
+            { wch: 20 },
+            { wch: 12 },
+            { wch: 32 },
+            { wch: 32 },
+        ];
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Archivo Histórico');
+        const dateTag = new Date().toISOString().slice(0, 10);
+        XLSX.writeFile(wb, `archivo-historico-katherine-carroll-${dateTag}.xlsx`);
+        setBannerMsg(
+            `Exportados ${filteredSortedEntries.length} registros a Excel (.xlsx) respetando los filtros activos.`
+        );
     };
 
     const toggleSelectEntry = (id: string) => {
@@ -552,10 +770,10 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
                             </View>
                             <TouchableOpacity
                                 style={archiveStyles.exportCsvBtn}
-                                onPress={handleExportCsv}
+                                onPress={handleExportExcel}
                             >
                                 <Text style={archiveStyles.exportCsvBtnText}>
-                                    ⬇ Exportar CSV ({filteredSortedEntries.length})
+                                    ⬇ Exportar Excel ({filteredSortedEntries.length})
                                 </Text>
                             </TouchableOpacity>
                         </View>
@@ -579,38 +797,94 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
                     <View style={archiveStyles.kpiRow}>
                         <TouchableOpacity
                             style={[archiveStyles.kpiTile, { width: kpiTileWidth }]}
-                            onPress={() => setMainTab('timeline')}
+                            onPress={() => {
+                                setFilters(INITIAL_FILTERS);
+                                setCurrentPage(1);
+                                setMainTab('timeline');
+                            }}
                         >
                             <Text style={archiveStyles.kpiValue}>{stats.total}</Text>
                             <Text style={archiveStyles.kpiLabel}>PIEZAS EN ARCHIVO</Text>
-                            <Text style={archiveStyles.kpiHint}>Ver línea de tiempo →</Text>
+                            <Text style={archiveStyles.kpiHint}>
+                                {stats.validated} validadas · {stats.inReview} en revisión
+                            </Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                             style={[archiveStyles.kpiTile, { width: kpiTileWidth }]}
                             onPress={() => {
+                                setFilters(INITIAL_FILTERS);
+                                setCurrentPage(1);
                                 setSubView('gallery');
                                 setMainTab('timeline');
                             }}
                         >
                             <Text style={archiveStyles.kpiValue}>{stats.withMedia}</Text>
                             <Text style={archiveStyles.kpiLabel}>CON FOTOGRAFÍA / VIDEO</Text>
-                            <Text style={archiveStyles.kpiHint}>Ver galería →</Text>
+                            <Text style={archiveStyles.kpiHint}>Ver galería visual →</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
-                            style={[archiveStyles.kpiTile, { width: kpiTileWidth }]}
-                            onPress={() => setMainTab('complementary')}
+                            style={[
+                                archiveStyles.kpiTile,
+                                { width: kpiTileWidth },
+                                filters.reviewStatus === 'pending_review' && {
+                                    borderColor: '#C8A870',
+                                    backgroundColor: 'rgba(200, 168, 112, 0.14)',
+                                },
+                            ]}
+                            onPress={() => {
+                                setFilters((f) => ({
+                                    ...INITIAL_FILTERS,
+                                    reviewStatus:
+                                        f.reviewStatus === 'pending_review' ? 'all' : 'pending_review',
+                                }));
+                                setCurrentPage(1);
+                                setMainTab('timeline');
+                            }}
                         >
                             <Text style={archiveStyles.kpiValue}>{stats.pendingReview}</Text>
                             <Text style={archiveStyles.kpiLabel}>PENDIENTES DE REVISIÓN</Text>
-                            <Text style={archiveStyles.kpiHint}>Completar vacíos →</Text>
+                            <Text style={archiveStyles.kpiHint}>
+                                {filters.reviewStatus === 'pending_review'
+                                    ? '✓ Filtro activo · Quitar'
+                                    : 'Filtrar pendientes →'}
+                            </Text>
                         </TouchableOpacity>
                         <TouchableOpacity
-                            style={[archiveStyles.kpiTile, { width: kpiTileWidth }]}
-                            onPress={() => setMainTab('config')}
+                            style={[
+                                archiveStyles.kpiTile,
+                                { width: kpiTileWidth },
+                                filters.reviewStatus === 'validated' &&
+                                    filters.publicationStatus !== 'all' && {
+                                        borderColor: '#C8A870',
+                                        backgroundColor: 'rgba(200, 168, 112, 0.14)',
+                                    },
+                            ]}
+                            onPress={() => {
+                                const alreadyActive =
+                                    filters.reviewStatus === 'validated' &&
+                                    filters.publicationStatus === 'ready_for_portfolio';
+                                setFilters(
+                                    alreadyActive
+                                        ? INITIAL_FILTERS
+                                        : {
+                                              ...INITIAL_FILTERS,
+                                              reviewStatus: 'validated',
+                                              publicationStatus: 'ready_for_portfolio',
+                                          }
+                                );
+                                setCurrentPage(1);
+                                setMainTab('timeline');
+                            }}
                         >
-                            <Text style={archiveStyles.kpiValue}>{stats.readyPortfolio}</Text>
-                            <Text style={archiveStyles.kpiLabel}>LISTOS PORTAFOLIO / JOURNAL</Text>
-                            <Text style={archiveStyles.kpiHint}>Preparación futura →</Text>
+                            <Text style={archiveStyles.kpiValue}>{stats.publishableWeb}</Text>
+                            <Text style={archiveStyles.kpiLabel}>VISIBLES EN WEB (/legado)</Text>
+                            <Text style={archiveStyles.kpiHint}>
+                                {stats.markedPortfolio} en portafolio ·{' '}
+                                {filters.reviewStatus === 'validated' &&
+                                filters.publicationStatus === 'ready_for_portfolio'
+                                    ? '✓ Activo'
+                                    : 'Filtrar →'}
+                            </Text>
                         </TouchableOpacity>
                     </View>
                 </View>
@@ -1236,7 +1510,9 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
                                                 </Text>
                                             </View>
                                             <Text style={screenLocal.yearCount}>
-                                                {grp.items.length} pieza(s)
+                                                {!showAllEntries && grp.items.length < grp.totalInGroup
+                                                    ? `${grp.items.length} en esta página · ${grp.totalInGroup} totales`
+                                                    : `${grp.totalInGroup} pieza(s)`}
                                             </Text>
                                         </View>
 
@@ -1246,6 +1522,17 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
                                                     (m) => m.media_type === 'video'
                                                 );
                                                 const isSel = selectedIdSet.has(item.id);
+                                                const revMeta =
+                                                    REVIEW_BADGE_META[item.review_status] ||
+                                                    REVIEW_BADGE_META.pending_review;
+                                                const pubMeta = PUBLICATION_BADGE_META[item.publication_status];
+                                                const subtitleText = getDistinctCardSubtitle(item);
+                                                const metaLine = [
+                                                    item.category || null,
+                                                    item.collection_name || SOURCE_LABELS[item.source_method],
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ');
                                                 return (
                                                     <TouchableOpacity
                                                         key={item.id}
@@ -1309,49 +1596,79 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
 
                                                         <View style={archiveStyles.cardBody}>
                                                             <Text style={archiveStyles.cardMetaText} numberOfLines={1}>
-                                                                {item.collection_name || SOURCE_LABELS[item.source_method]}
+                                                                {metaLine}
                                                             </Text>
                                                             <Text style={archiveStyles.cardTitle} numberOfLines={2}>
                                                                 {item.title}
                                                             </Text>
-                                                            {(item.concept || item.original_caption || item.editorial_description) && (
+                                                            {subtitleText && (
                                                                 <Text style={archiveStyles.cardCaption} numberOfLines={3}>
-                                                                    {item.concept || item.editorial_description || item.original_caption}
+                                                                    {subtitleText}
                                                                 </Text>
                                                             )}
                                                         </View>
 
-                                                        <View style={archiveStyles.cardFooter}>
-                                                            <View
-                                                                style={[
-                                                                    archiveStyles.statusTag,
-                                                                    {
-                                                                        backgroundColor:
-                                                                            item.review_status === 'validated'
-                                                                                ? '#EEF7F0'
-                                                                                : '#FDF6E9',
-                                                                        borderColor:
-                                                                            item.review_status === 'validated'
-                                                                                ? '#B9DEC2'
-                                                                                : '#E5CFA2',
-                                                                    },
-                                                                ]}
-                                                            >
-                                                                <Text
+                                                        <View style={[archiveStyles.cardFooter, { flexWrap: 'wrap', gap: 6 }]}>
+                                                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center', flex: 1 }}>
+                                                                <View
                                                                     style={[
-                                                                        archiveStyles.statusTagText,
+                                                                        archiveStyles.statusTag,
                                                                         {
-                                                                            color:
-                                                                                item.review_status === 'validated'
-                                                                                    ? '#215B32'
-                                                                                    : '#8D611E',
+                                                                            backgroundColor: revMeta.bg,
+                                                                            borderColor: revMeta.border,
                                                                         },
                                                                     ]}
                                                                 >
-                                                                    {item.review_status === 'validated'
-                                                                        ? '✓ Validado'
-                                                                        : 'Pendiente revisión'}
-                                                                </Text>
+                                                                    <Text
+                                                                        style={[
+                                                                            archiveStyles.statusTagText,
+                                                                            { color: revMeta.color },
+                                                                        ]}
+                                                                    >
+                                                                        {revMeta.label}
+                                                                    </Text>
+                                                                </View>
+                                                                {pubMeta && (
+                                                                    <View
+                                                                        style={[
+                                                                            archiveStyles.statusTag,
+                                                                            {
+                                                                                backgroundColor: pubMeta.bg,
+                                                                                borderColor: pubMeta.border,
+                                                                            },
+                                                                        ]}
+                                                                    >
+                                                                        <Text
+                                                                            style={[
+                                                                                archiveStyles.statusTagText,
+                                                                                { color: pubMeta.color },
+                                                                            ]}
+                                                                        >
+                                                                            {pubMeta.label}
+                                                                        </Text>
+                                                                    </View>
+                                                                )}
+                                                                {item.ai_suggestions &&
+                                                                    item.ai_suggestions.review_state !== 'rejected' && (
+                                                                        <View
+                                                                            style={[
+                                                                                archiveStyles.statusTag,
+                                                                                {
+                                                                                    backgroundColor: '#F6F0E4',
+                                                                                    borderColor: '#D6BE93',
+                                                                                },
+                                                                            ]}
+                                                                        >
+                                                                            <Text
+                                                                                style={[
+                                                                                    archiveStyles.statusTagText,
+                                                                                    { color: '#6E5125' },
+                                                                                ]}
+                                                                            >
+                                                                                ✨ IA
+                                                                            </Text>
+                                                                        </View>
+                                                                    )}
                                                             </View>
                                                             <Text style={{ fontSize: 11, fontWeight: '800', color: '#8D6A35' }}>
                                                                 Ver / Curar →
@@ -1372,6 +1689,10 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
                                         (m) => m.media_type === 'video'
                                     );
                                     const isSel = selectedIdSet.has(item.id);
+                                    const revMeta =
+                                        REVIEW_BADGE_META[item.review_status] ||
+                                        REVIEW_BADGE_META.pending_review;
+                                    const pubMeta = PUBLICATION_BADGE_META[item.publication_status];
                                     return (
                                         <TouchableOpacity
                                             key={item.id}
@@ -1425,7 +1746,53 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
                                                     {item.title}
                                                 </Text>
                                                 <Text style={archiveStyles.cardMetaText} numberOfLines={1}>
-                                                    {item.collection_name || 'Sin colección asignada'}
+                                                    {[item.category, item.collection_name].filter(Boolean).join(' · ') ||
+                                                        'Sin colección asignada'}
+                                                </Text>
+                                            </View>
+                                            <View style={[archiveStyles.cardFooter, { flexWrap: 'wrap', gap: 6 }]}>
+                                                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center', flex: 1 }}>
+                                                    <View
+                                                        style={[
+                                                            archiveStyles.statusTag,
+                                                            {
+                                                                backgroundColor: revMeta.bg,
+                                                                borderColor: revMeta.border,
+                                                            },
+                                                        ]}
+                                                    >
+                                                        <Text
+                                                            style={[
+                                                                archiveStyles.statusTagText,
+                                                                { color: revMeta.color },
+                                                            ]}
+                                                        >
+                                                            {revMeta.label}
+                                                        </Text>
+                                                    </View>
+                                                    {pubMeta && (
+                                                        <View
+                                                            style={[
+                                                                archiveStyles.statusTag,
+                                                                {
+                                                                    backgroundColor: pubMeta.bg,
+                                                                    borderColor: pubMeta.border,
+                                                                },
+                                                            ]}
+                                                        >
+                                                            <Text
+                                                                style={[
+                                                                    archiveStyles.statusTagText,
+                                                                    { color: pubMeta.color },
+                                                                ]}
+                                                            >
+                                                                {pubMeta.label}
+                                                            </Text>
+                                                        </View>
+                                                    )}
+                                                </View>
+                                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#8D6A35' }}>
+                                                    Ver →
                                                 </Text>
                                             </View>
                                         </TouchableOpacity>
@@ -1561,7 +1928,7 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
                                 Las fichas marcadas como &ldquo;Listo para Portafolio / Journal&rdquo; quedan preparadas para reutilizarse en Portafolio de la diseñadora, The Journal, presentación de colecciones y línea histórica de la marca previa confirmación manual.
                             </Text>
                             <Text style={archiveStyles.sectionSub}>
-                                • Registros listos para uso editorial: {stats.readyPortfolio} · En borrador/revisión: {entries.length - stats.readyPortfolio}
+                                • Visibles en Web (/legado · Validado + Portafolio): {stats.publishableWeb} · Marcados en portafolio: {stats.markedPortfolio} · En borrador/revisión: {entries.length - stats.markedPortfolio}
                             </Text>
                         </View>
 

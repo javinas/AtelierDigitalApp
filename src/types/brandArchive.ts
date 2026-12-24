@@ -46,12 +46,14 @@ export type BrandArchiveAiReviewState = 'pending' | 'accepted' | 'edited' | 'rej
 
 export interface BrandArchiveAiSuggestions {
     suggested_title?: string | null;
+    suggested_design_name?: string | null;
     suggested_category?: string | null;
     suggested_concept?: string | null;
     suggested_colors?: string[];
     suggested_silhouette?: string | null;
     suggested_collection?: string | null;
     suggested_editorial_description?: string | null;
+    suggested_tags?: string[];
     suggested_era_group?: string | null;
     related_entry_ids?: string[];
     rationale?: string | null;

@@ -922,6 +922,13 @@ export async function generateAiArchiveSuggestion(
         new Set(existingEntries.map((e) => e.collection_name).filter(Boolean) as string[])
     );
 
+    const primaryImageMedia =
+        entry.media.find((m) => m.media_type === 'image' && m.public_url) ||
+        entry.media.find((m) => m.media_type === 'image' && m.source_media_url) ||
+        null;
+    const primaryImageUrl =
+        primaryImageMedia?.public_url || primaryImageMedia?.source_media_url || null;
+
     let suggestion: BrandArchiveAiSuggestions | null = null;
     try {
         const { data, error } = await supabase.functions.invoke('brand-archive-curate', {
@@ -935,6 +942,8 @@ export async function generateAiArchiveSuggestion(
                     collectionName: entry.collection_name,
                     archiveYear: entry.archive_year,
                     sourceMethod: entry.source_method,
+                    tags: entry.tags,
+                    imageUrl: primaryImageUrl,
                 },
                 existingCollections,
             },
@@ -954,18 +963,27 @@ export async function generateAiArchiveSuggestion(
         else if (text.includes('runway') || text.includes('gala')) cat = 'Gala & Pasarela';
         else if (text.includes('sastre') || text.includes('chaqueta')) cat = 'Sastrería de Autor';
 
+        const conceptFallback = entry.collection_name
+            ? `Pieza documentada dentro de ${entry.collection_name}.`
+            : 'Propuesta sartorial By Katherine Carroll basada en evidencia de archivo.';
+
         suggestion = {
             suggested_title: entry.title,
+            suggested_design_name: entry.design_name || entry.title,
             suggested_category: cat,
-            suggested_concept: entry.collection_name
-                ? `Pieza documentada dentro de ${entry.collection_name}`
-                : 'Propuesta sartorial By Katherine Carroll basada en evidencia de archivo.',
+            suggested_concept: conceptFallback,
             suggested_colors: ['Marfil', 'Champán'],
-            suggested_silhouette: 'Silueta a medida',
+            suggested_silhouette: 'Silueta estructurada a medida',
             suggested_collection: entry.collection_name || null,
             suggested_editorial_description: entry.original_caption
-                ? entry.original_caption.slice(0, 240)
-                : entry.editorial_description || null,
+                ? entry.original_caption.slice(0, 260)
+                : entry.editorial_description ||
+                  `Pieza de archivo histórico en categoría ${cat}. ${conceptFallback}`,
+            suggested_tags: [
+                cat.toLowerCase().split('&')[0].trim(),
+                'archivo-historico',
+                'by-katherine-carroll',
+            ].filter(Boolean),
             suggested_era_group: entry.archive_year ? `Etapa ${entry.archive_year}` : null,
             rationale:
                 'Análisis estructurado local sin inventar fechas ni sobrescribir el texto original.',

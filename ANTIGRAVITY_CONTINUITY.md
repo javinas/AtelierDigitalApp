@@ -3,8 +3,22 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** M03 Creaciones del Atelier (`CreationsModule`, `CreationsListView`, `CreationsModals`, `CreationDetailView`), M02 Flujos A/B/C/D + Estación Guiada 3 Columnas, M01 Directorio de Clientas (`PASS` local pendiente commit/push)
-- **Fecha actualización:** 2026-12-23T16:53:00-05:00
-- **Avance actual (M03 · Opción B: Tarjeta Visual en Vivo + Fotografía/Boceto Real de Creaciones en Supabase Storage + Calendario — `PASS` local y migración aplicada en producción):**
+- **Fecha actualización:** 2026-12-24T12:34:00-05:00
+- **Avance actual (Archivo Histórico · Fix Estados Reales en Tarjetas/Galería, KPIs Coherentes, Totales por Año, Excel `.xlsx`, "Aceptar propuesta IA" en 3 Pestañas + Gemini Vision — `PASS` local y Edge Function desplegada):**
+  - **Fix de tarjetas, estados, KPIs y exportación (`src/components/brandArchive/BrandArchiveStudioScreen.tsx`):**
+    - **4 estados reales de revisión con colores propios** (`✓ Validado` verde, `👁 En revisión` azul, `⚠ Corrección` rojo, `○ Pendiente revisión` ámbar) + badge de **publicación** (`✦ Portafolio`, `🏛 Confirmado`, `📦 Archivado`) + badge **`✨ IA`** mostrados tanto en **Línea de Tiempo** como en **Galería Visual**.
+    - **KPIs coherentes y clicables:** muestran `validadas` y `en revisión`, el 4.º KPI muestra **`VISIBLES EN WEB (/legado)`** bajo la regla exacta Modo A (`validated` + `ready_for_portfolio`/`published_internal`) con referencia al total en portafolio, y hacer clic en los KPIs filtra directamente la galería.
+    - **Totales reales por año en paginación:** el separador anual ahora muestra `X en esta página · Y totales` cuando hay paginación activa.
+    - **Sin textos duplicados en tarjetas:** omite el extracto inferior si repite el mismo texto del título y muestra `Categoría · Colección/Fuente`.
+    - **Exportación actualizada a Excel `.xlsx`** (`⬇ Exportar Excel (N)`) con columnas autoajustadas en español.
+  - **Sincronización real en las 3 pestañas (`src/components/brandArchive/BrandArchiveStudioScreen.tsx`, `BrandArchiveDetailModal.tsx`):**
+    - Corregido `handleApplyAiDecision`: al aceptar la propuesta IA ahora actualiza y persiste **las 3 pestañas** (Pestaña 1: reemplaza títulos genéricos como `"Publicación de archivo Instagram"`, completa `design_name`, `category`, `collection_name`, `color_palette`, `concept`, `silhouette_notes`, `editorial_description` garantizada, `tags` y `approximate_period_label`; Pestaña 2: avanza `review_status` a **`in_review`** sin autopublicar; Pestaña 3: fusiona `related_entry_ids` en `linked_archive_entry_ids` y elimina el duplicado de relaciones en Pestaña 2).
+    - Corregido el estado obsoleto: `setSelectedEntry` ahora recibe el registro completo actualizado y `BrandArchiveDetailModal` sincroniza sus `useState` editables vía `useEffect` al actualizarse `entry`, evitando que los campos queden vacíos o que pulsar `Guardar Ficha Histórica` sobrescriba lo aceptado.
+  - **IA Visual Real con Gemini Vision (`supabase/functions/brand-archive-curate/index.ts`, `src/services/brandArchiveService.ts`, `src/types/brandArchive.ts`):**
+    - `generateAiArchiveSuggestion` ahora envía la URL de la fotografía principal (`imageUrl`) y `tags` a `brand-archive-curate`.
+    - `brand-archive-curate` (desplegada en `trgoqqvsprknswobvniu`) descarga la foto y la analiza multimodalmente con **Gemini 2.5 Flash Vision** (fallback `gemini-2.0-flash`, `system_instruction` estándar y parser JSON robusto), generando `suggested_title`, `suggested_design_name`, `suggested_editorial_description` y `suggested_tags` fieles a la prenda real sin inventar fechas ni alterar `original_caption`.
+  - **Validación:** `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` sobre todos los archivos modificados de Archivo Histórico (`Exit 0`, 0 errores); Edge Function `brand-archive-curate` desplegada en Supabase (`Exit 0`). Pendiente commit/push a GitHub/Vercel cuando el usuario autorice.
+- **Avance previo (M03 · Opción B: Tarjeta Visual en Vivo + Fotografía/Boceto Real de Creaciones en Supabase Storage + Calendario — `PASS` local y migración aplicada en producción):**
   - **Base de Datos y Storage (`supabase/migrations/20261223150000_creation_photos_and_storage.sql` — aplicada con `supabase db push --remote`):**
     - Columna `photo_url TEXT` añadida a `public.creations`.
     - Bucket privado `creation-photos` (máx. 10 MB, JPG/JPEG/PNG/WebP, SVG bloqueado) con 4 políticas RLS (`SELECT`/`INSERT`/`UPDATE`/`DELETE`) restringidas a `public.is_admin_or_designer()`.
@@ -16,7 +30,11 @@
     - Misma gestión de foto/boceto agregada al inicio del modal **Editar Creación** con limpieza automática de archivos reemplazados y refresco completo tras guardar.
     - Campo **Fecha Objetivo** mejorado con selector nativo de calendario en Web (`<input type="date">`) y atajos rápidos **`+15d`**, **`+30d`**, **`+60d`** y **`✕ Limpiar`**.
   - **Integración visual en M02 Flujo C (`src/components/pattern/creationFlow/CreationFlowViews.tsx`):** Cuando una creación tiene `photo_url` registrada, reemplaza la fotografía editorial en el selector inicial, etapa `01 · Creación`, grilla de creaciones y dossier técnico con etiqueta **`📷 FOTOGRAFÍA / BOCETO OFICIAL`**.
-  - **Validación:** `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` sobre los 6 archivos modificados de M03 (`Exit 0`, 0 errores).
+- **Validación y Respaldo/Despliegue (`PASS`):**
+    - `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` sobre los 6 archivos modificados de M03 (`Exit 0`, 0 errores).
+    - `npx expo export --platform web` (`Exit 0`, `1358 modules`, `114` assets exportados a `dist/`).
+    - Respaldo en GitHub: commit `4201aaa` en `origin/main` (`https://github.com/javinas/AtelierDigitalApp.git`, 32 archivos, incluye migración `20261223150000_creation_photos_and_storage.sql` ya aplicada en Supabase `trgoqqvsprknswobvniu`).
+    - Despliegue a **Vercel Production** confirmado en estado **`READY`**: deployment `dpl_5zd1VajAmGpChThmRmkLU3PoLuFe` (commit `4201aaa`), publicado en `https://www.bykatherinecarroll.com` (`bykatherinecarroll.com` verificado).
 - **Avance previo (M03 · Creaciones del Atelier Modernizado + Fix Selector Modal Nueva Creación — `PASS` local):**
   - **`src/components/creations/CreationsModule.tsx` & `creationsModuleStyles.ts`:** Cabecera principal actualizada a **Obsidian `#171411` + Champagne Gold `#C8A870`** con retorno contextual (`onReturnToOrigin` / `returnOriginLabel`), `+ Nueva Creación` en oro champagne y envío de `initialWorkflow="creation_pattern"` al abrir el Taller CAD.
   - **`src/components/creations/CreationsListView.tsx`:**

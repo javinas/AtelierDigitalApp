@@ -3,7 +3,7 @@
 // Archivo: src/components/brandArchive/BrandArchiveDetailModal.tsx
 // ==============================================================================
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Image,
@@ -133,8 +133,39 @@ export const BrandArchiveDetailModal: React.FC<BrandArchiveDetailModalProps> = (
     >([]);
     const [saving, setSaving] = useState(false);
     const [aiLoading, setAiLoading] = useState(false);
+    const [aiApplying, setAiApplying] = useState(false);
+    const [aiAppliedBanner, setAiAppliedBanner] = useState<string | null>(null);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [deleting, setDeleting] = useState(false);
+
+    // Sincronizar campos editables cuando el registro padre se actualiza (ej. al aceptar propuesta IA)
+    useEffect(() => {
+        if (!entry) return;
+        let cancelled = false;
+        Promise.resolve().then(() => {
+            if (cancelled) return;
+            setTitle(entry.title || '');
+            setCollectionName(entry.collection_name || '');
+            setDesignName(entry.design_name || '');
+            setConcept(entry.concept || '');
+            setCategory(entry.category || '');
+            setTagsInput((entry.tags || []).join(', '));
+            setColorsInput((entry.color_palette || []).join(', '));
+            setSilhouetteNotes(entry.silhouette_notes || '');
+            setEditorialDescription(entry.editorial_description || '');
+            setDateIso(entry.original_published_at ? entry.original_published_at.slice(0, 10) : '');
+            setArchiveYear(entry.archive_year ? String(entry.archive_year) : '');
+            setApproxPeriod(entry.approximate_period_label || '');
+            setInstagramUrl(entry.instagram_url || '');
+            setWebsiteUrl(entry.website_or_journal_url || '');
+            setReviewStatus(entry.review_status || 'pending_review');
+            setPublicationStatus(entry.publication_status || 'draft');
+            setLinkedIds(entry.linked_archive_entry_ids || []);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [entry]);
 
     if (!entry) return null;
 
@@ -232,10 +263,28 @@ export const BrandArchiveDetailModal: React.FC<BrandArchiveDetailModalProps> = (
 
     const handleTriggerAi = async () => {
         setAiLoading(true);
+        setAiAppliedBanner(null);
         try {
             await onRunAiAnalysis(entry);
         } finally {
             setAiLoading(false);
+        }
+    };
+
+    const handleDecisionClick = async (decision: 'accepted' | 'rejected') => {
+        setAiApplying(true);
+        setAiAppliedBanner(null);
+        try {
+            await onApplyAiDecision(entry, decision);
+            if (decision === 'accepted') {
+                setAiAppliedBanner(
+                    '✓ Propuesta aplicada y guardada en las 3 pestañas (Curaduría & Diseño, Estado → En revisión y Enlaces relacionados). Puedes afinar cualquier campo y guardar de nuevo.'
+                );
+            } else {
+                setAiAppliedBanner('Sugerencia marcada como descartada.');
+            }
+        } finally {
+            setAiApplying(false);
         }
     };
 
@@ -390,6 +439,9 @@ export const BrandArchiveDetailModal: React.FC<BrandArchiveDetailModalProps> = (
                                 <View style={modalStyles.aiProposal}>
                                     <Text style={modalStyles.aiField}>
                                         Título sugerido: {entry.ai_suggestions.suggested_title || '—'}
+                                        {entry.ai_suggestions.suggested_design_name
+                                            ? ` · Diseño: ${entry.ai_suggestions.suggested_design_name}`
+                                            : ''}
                                     </Text>
                                     <Text style={modalStyles.aiField}>
                                         Categoría: {entry.ai_suggestions.suggested_category || '—'} · Silueta:{' '}
@@ -402,27 +454,64 @@ export const BrandArchiveDetailModal: React.FC<BrandArchiveDetailModalProps> = (
                                     <Text style={modalStyles.aiField}>
                                         Concepto: {entry.ai_suggestions.suggested_concept || '—'}
                                     </Text>
+                                    {entry.ai_suggestions.suggested_editorial_description ? (
+                                        <Text style={modalStyles.aiField}>
+                                            Descripción editorial: {entry.ai_suggestions.suggested_editorial_description}
+                                        </Text>
+                                    ) : null}
+                                    {(entry.ai_suggestions.suggested_tags?.length || 0) > 0 ? (
+                                        <Text style={modalStyles.aiField}>
+                                            Etiquetas: {entry.ai_suggestions.suggested_tags?.join(', ')}
+                                        </Text>
+                                    ) : null}
+                                    {(entry.ai_suggestions.related_entry_ids?.length || 0) > 0 ? (
+                                        <Text style={modalStyles.aiField}>
+                                            Relaciones detectadas: {entry.ai_suggestions.related_entry_ids?.length} pieza(s) del mismo año/colección
+                                        </Text>
+                                    ) : null}
                                     <Text style={modalStyles.aiField}>
                                         Estado sugerencia: {entry.ai_suggestions.review_state.toUpperCase()} ({entry.ai_suggestions.provider || 'Atelier IA'})
                                     </Text>
                                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
                                         <TouchableOpacity
                                             style={archiveStyles.primaryBtn}
-                                            onPress={() => onApplyAiDecision(entry, 'accepted')}
+                                            onPress={() => handleDecisionClick('accepted')}
+                                            disabled={aiApplying || aiLoading}
                                         >
-                                            <Text style={archiveStyles.primaryBtnText}>
-                                                ✓ Aceptar propuesta en Descripción Editorial
-                                            </Text>
+                                            {aiApplying ? (
+                                                <ActivityIndicator size="small" color="#FBF8F3" />
+                                            ) : (
+                                                <Text style={archiveStyles.primaryBtnText}>
+                                                    ✓ Aceptar y llenar las 3 pestañas
+                                                </Text>
+                                            )}
                                         </TouchableOpacity>
                                         <TouchableOpacity
                                             style={archiveStyles.secondaryBtn}
-                                            onPress={() => onApplyAiDecision(entry, 'rejected')}
+                                            onPress={() => handleDecisionClick('rejected')}
+                                            disabled={aiApplying || aiLoading}
                                         >
                                             <Text style={archiveStyles.secondaryBtnText}>
                                                 Descartar sugerencia
                                             </Text>
                                         </TouchableOpacity>
                                     </View>
+                                    {aiAppliedBanner && (
+                                        <View
+                                            style={{
+                                                marginTop: 8,
+                                                padding: 8,
+                                                borderRadius: 8,
+                                                backgroundColor: 'rgba(200, 168, 112, 0.18)',
+                                                borderWidth: 1,
+                                                borderColor: '#C8A870',
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 11.5, color: '#F5E7CE', fontWeight: '600', lineHeight: 16 }}>
+                                                {aiAppliedBanner}
+                                            </Text>
+                                        </View>
+                                    )}
                                 </View>
                             )}
                         </View>
@@ -434,7 +523,7 @@ export const BrandArchiveDetailModal: React.FC<BrandArchiveDetailModalProps> = (
                                     [
                                         ['curation', '1. Curaduría & Diseño'],
                                         ['status', '2. Estado & Portafolio'],
-                                        ['links', '3. Enlaces & Relación'],
+                                        ['links', `3. Enlaces & Relación${linkedIds.length > 0 ? ` (${linkedIds.length})` : ''}`],
                                     ] as const
                                 ).map(([tabKey, tabLabel]) => (
                                     <TouchableOpacity
@@ -469,7 +558,7 @@ export const BrandArchiveDetailModal: React.FC<BrandArchiveDetailModalProps> = (
                                     [
                                         ['curation', '1. Curaduría & Diseño'],
                                         ['status', '2. Estado & Portafolio'],
-                                        ['links', '3. Enlaces & Relación'],
+                                        ['links', `3. Enlaces & Relación${linkedIds.length > 0 ? ` (${linkedIds.length})` : ''}`],
                                     ] as const
                                 ).map(([tabKey, tabLabel]) => (
                                     <TouchableOpacity
@@ -679,38 +768,6 @@ export const BrandArchiveDetailModal: React.FC<BrandArchiveDetailModalProps> = (
                                     </TouchableOpacity>
                                 ))}
                             </View>
-
-                            {otherEntries.length > 0 && (
-                                <View style={{ gap: 6, marginTop: 4 }}>
-                                    <Text style={modalStyles.fieldLabel}>
-                                        Relacionar fuentes/piezas de una misma creación ({linkedIds.length})
-                                    </Text>
-                                    <View style={archiveStyles.chipsWrap}>
-                                        {otherEntries.map((other) => {
-                                            const active = linkedIds.includes(other.id);
-                                            return (
-                                                <TouchableOpacity
-                                                    key={other.id}
-                                                    style={[
-                                                        archiveStyles.chip,
-                                                        active && archiveStyles.chipActiveDark,
-                                                    ]}
-                                                    onPress={() => toggleLinkedEntry(other.id)}
-                                                >
-                                                    <Text
-                                                        style={[
-                                                            archiveStyles.chipText,
-                                                            active && archiveStyles.chipTextActive,
-                                                        ]}
-                                                    >
-                                                        {active ? '🔗 ' : ''}{other.title.slice(0, 28)}
-                                                    </Text>
-                                                </TouchableOpacity>
-                                            );
-                                        })}
-                                    </View>
-                                </View>
-                            )}
                             </>
                             )}
 
