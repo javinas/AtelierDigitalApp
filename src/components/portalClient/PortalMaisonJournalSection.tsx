@@ -467,9 +467,8 @@ export const PortalMaisonJournalSection: React.FC<PortalMaisonJournalSectionProp
                                         <Image
                                             source={imgSrc}
                                             style={styles.cardPhoto}
-                                            resizeMode="cover"
+                                            resizeMode="contain"
                                         />
-                                        <View style={styles.cardPhotoScrim} />
                                         <View style={styles.vipTagOverlay}>
                                             <Text style={styles.vipTagOverlayText}>
                                                 ✦ PRIVILEGIO SALÓN M09
@@ -701,9 +700,8 @@ export const PortalMaisonJournalSection: React.FC<PortalMaisonJournalSectionProp
                                         <Image
                                             source={coverSrc}
                                             style={styles.cardPhoto}
-                                            resizeMode="cover"
+                                            resizeMode="contain"
                                         />
-                                        <View style={styles.cardPhotoScrim} />
                                         <View style={styles.postCatTag}>
                                             <Text style={styles.postCatTagText}>
                                                 {EDITORIAL_CATEGORY_LABELS[post.category].labelEs}
@@ -1252,9 +1250,10 @@ const styles = StyleSheet.create({
     },
     vipPhotoWrap: {
         width: '100%',
-        height: 165,
+        height: 220,
         position: 'relative',
-        backgroundColor: '#241F1A',
+        backgroundColor: '#F3ECE1',
+        padding: 6,
     },
     cardPhoto: {
         width: '100%',
@@ -1532,9 +1531,10 @@ const styles = StyleSheet.create({
     },
     postCoverWrap: {
         width: '100%',
-        height: 165,
+        height: 220,
         position: 'relative',
-        backgroundColor: '#171411',
+        backgroundColor: '#F3ECE1',
+        padding: 6,
     },
     postCatTag: {
         position: 'absolute',

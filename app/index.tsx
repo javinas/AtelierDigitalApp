@@ -26,6 +26,7 @@ import {
 } from '../src/context/LandingLanguageContext';
 import { LanguageSelector } from '../src/components/LanguageSelector';
 import { EditorialJournalSection } from '../src/components/journal/EditorialJournalSection';
+import { SeasonalGreetingModal } from '../src/components/journal/SeasonalGreetingModal';
 import { LandingBrandArchiveSection } from '../src/components/brandArchive/LandingBrandArchiveSection';
 import {
     trackCollectionView,
@@ -1769,6 +1770,9 @@ function HomeScreenContent() {
 
             {/* PIE DE PÁGINA EDITORIAL COMPARTIDO */}
             <PublicFooter />
+
+            {/* POSTAL ESTACIONAL / CARTA DE LA MAISON (1 VEZ POR SESIÓN · CONTROLADA DESDE THE JOURNAL) */}
+            <SeasonalGreetingModal lang={language} />
 
             {/* LIGHTBOX INTERACTIVO PARA INSPECCIÓN DE TÉCNICAS & TEXTILES (PROPUESTA C1) */}
             <Modal

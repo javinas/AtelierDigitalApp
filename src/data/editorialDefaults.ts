@@ -10,6 +10,7 @@
 import { EditorialEvent, EditorialPost, EditorialSource } from '../types/editorial';
 
 export const LOCAL_EDITORIAL_ASSETS: Record<string, number> = {
+    'local:journal/navidad-2026': require('../../assets/journal/navidad-2026-katherine-carroll.jpg'),
     'local:runway7/save-the-date-courtyard': require('../../assets/journal/runway7/save-the-date-courtyard.jpg'),
     'local:runway7/buy-tickets-sunset-sand': require('../../assets/journal/runway7/buy-tickets-sunset-sand.jpg'),
     'local:runway7/save-the-date-atelier-lace': require('../../assets/journal/runway7/save-the-date-atelier-lace.jpg'),
@@ -21,6 +22,10 @@ export const LOCAL_EDITORIAL_ASSET_META: Record<
     string,
     { label: string; aspectRatio: number }
 > = {
+    'local:journal/navidad-2026': {
+        label: 'Feliz Navidad — Postal oficial By Katherine Carroll (desde el Caribe)',
+        aspectRatio: 9 / 16,
+    },
     'local:runway7/save-the-date-courtyard': {
         label: 'Save the Date — Conjunto marfil bordado (Runway 7)',
         aspectRatio: 576 / 1024,
@@ -128,6 +133,43 @@ export const SEED_RUNWAY7_EVENT: EditorialEvent = {
 };
 
 export const SEED_EDITORIAL_POSTS: EditorialPost[] = [
+    {
+        id: 'seed-post-feliz-navidad-2026',
+        slug: 'feliz-navidad-by-katherine-carroll-2026',
+        title_es: 'Feliz Navidad desde el Caribe · Carta de Katherine Carroll',
+        title_en: 'Merry Christmas from the Caribbean · A Holiday Note from Katherine Carroll',
+        summary_es:
+            'Gracias por ser parte de la familia By Katherine Carroll, por acompañar, inspirar y creer en el diseño hecho con el alma desde el Caribe.',
+        summary_en:
+            'Thank you for being part of the By Katherine Carroll family — for accompanying, inspiring, and believing in couture crafted with soul from the Caribbean.',
+        content_es:
+            'Gracias por ser parte de la familia By Katherine Carroll, por acompañar, inspirar y creer en el diseño hecho con el alma desde el Caribe.\n\nCada prenda que nace en nuestro atelier lleva consigo el tiempo, la dedicación artesanal y el privilegio de vestir momentos inolvidables. Cerramos este año con profunda gratitud hacia cada clienta, aliada y amiga de la casa que confía en nuestra visión Made in Colombia.\n\nQue esta Navidad esté llena de amor, salud, unión y nuevos sueños por cumplir.\n\nCon todo mi cariño,\nKatherine Carroll',
+        content_en:
+            'Thank you for being part of the By Katherine Carroll family — for accompanying, inspiring, and believing in design crafted with soul from the Caribbean.\n\nEvery garment created in our atelier carries artisanal devotion, timeless tailoring, and the privilege of dressing unforgettable moments. We close this year with deep gratitude for every client, partner, and friend of the Maison who believes in our Made in Colombia vision.\n\nMay this Christmas be filled with love, health, togetherness, and inspiring new dreams.\n\nWith all my love,\nKatherine Carroll',
+        category: 'backstage_experiences',
+        primary_language: 'both',
+        published_date: '2026-12-24',
+        cover_image_path: 'local:journal/navidad-2026',
+        cover_image_alt_es:
+            'Postal oficial de Feliz Navidad By Katherine Carroll con cayenas caribeñas sobre lino natural y firma de Katherine Carroll',
+        cover_image_alt_en:
+            'Official Merry Christmas greeting card by Katherine Carroll featuring Caribbean hibiscus on natural linen and designer signature',
+        gallery: [],
+        external_source_url: null,
+        external_source_name: 'Atelier By Katherine Carroll',
+        related_event_id: null,
+        origin_type: 'manual',
+        publication_status: 'published',
+        is_featured: true,
+        vip_portal_only: false,
+        display_order: 0,
+        seo_title_es: 'Feliz Navidad · Carta de Katherine Carroll | The Journal',
+        seo_title_en: 'Merry Christmas · A Note from Katherine Carroll | The Journal',
+        seo_description_es:
+            'Mensaje oficial de Navidad de Katherine Carroll para toda la familia y clientas del Atelier desde el Caribe colombiano.',
+        seo_description_en:
+            'Official Christmas greeting from Katherine Carroll to the Maison family and bespoke couture clients from the Colombian Caribbean.',
+    },
     {
         id: 'seed-post-runway7-confirmation',
         slug: 'by-katherine-carroll-en-runway-7-nueva-york-2027',

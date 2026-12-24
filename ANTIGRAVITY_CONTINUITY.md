@@ -3,8 +3,19 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** M03 Creaciones del Atelier (`CreationsModule`, `CreationsListView`, `CreationsModals`, `CreationDetailView`), M02 Flujos A/B/C/D + Estación Guiada 3 Columnas, M01 Directorio de Clientas (`PASS` local pendiente commit/push)
-- **Fecha actualización:** 2026-12-24T12:34:00-05:00
-- **Avance actual (Archivo Histórico · Fix Estados Reales en Tarjetas/Galería, KPIs Coherentes, Totales por Año, Excel `.xlsx`, "Aceptar propuesta IA" en 3 Pestañas + Gemini Vision — `PASS` local y Edge Function desplegada):**
+- **Fecha actualización:** 2026-12-24T15:20:00-05:00
+- **Avance actual (The Journal + Landing + Portal VIP · Opción 3: Postal Oficial de Feliz Navidad 2026, Modal de Bienvenida, Carta 2 Columnas y Saludo VIP Personalizado — `PASS` local y publicado en Supabase):**
+  - **Publicación directa en Supabase (`supabase/migrations/20261224150000_publish_christmas_greeting_journal.sql` — aplicada con `db push --remote`):**
+    - Insertado/actualizado en `public.editorial_posts` el artículo bilingüe ES/EN `feliz-navidad-by-katherine-carroll-2026` (`publication_status = 'published'`, `is_featured = TRUE`, `vip_portal_only = FALSE`, `category = 'backstage_experiences'`, `display_order = 0`, `cover_image_path = 'local:journal/navidad-2026'`).
+    - Activo visual incorporado en `assets/journal/navidad-2026-katherine-carroll.jpg`, `public/editorial/navidad-2026-katherine-carroll.jpg` (`vercel.json` actualizado para excluir `editorial/` del rewrite SPA) y registrado en `src/data/editorialDefaults.ts`.
+  - **Opción 3 en Landing Page y `/journal` (`src/components/journal/SeasonalGreetingModal.tsx`, `EditorialJournalSection.tsx`, `app/index.tsx`, `src/utils/editorialShareActions.ts`):**
+    - **Modal de Bienvenida cerrable (1 vez por sesión via `sessionStorage`):** muestra la postal vertical completa (`resizeMode="contain"`), carta bilingüe ES/EN, botones `⬇ Guardar postal`, `↗ Compartir`, `Ver en The Journal` y `Entrar al Atelier →`. Se desactiva automáticamente en enero al archivar o desmarcar `Destacado` en The Journal Studio.
+    - **Carta Protagonista de 2 columnas en The Journal:** muestra el saludo destacado sin recortes (izquierda postal completa, derecha carta bilingüe + CTA `Agendar cita en el Atelier →`, descarga y compartir).
+  - **Opción 3 en Portal de Clientas VIP (`src/components/portalClient/PortalSeasonalGreetingCard.tsx`, `PortalMaisonJournalSection.tsx`, `app/(client)/index.tsx`):**
+    - **Saludo privado personalizado** con el nombre de pila de la clienta en la parte superior del Salón VIP (`Querida [Nombre], un mensaje especial de Katherine Carroll para ti`), postal sin recortes, acceso directo a Concierge WhatsApp, descarga, compartir y botón a `Maison & Journal`.
+    - **Fix de recorte vertical en `PortalMaisonJournalSection.tsx`:** tarjetas `postCoverWrap` y `vipPhotoWrap` actualizadas a `resizeMode="contain"` con marco marfil `#F3ECE1` (`height: 220`).
+  - **Validación:** `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` en los 6 archivos de Journal/Portal (`Exit 0`, 0 errores).
+- **Avance previo (Archivo Histórico · Fix Estados Reales en Tarjetas/Galería, KPIs Coherentes, Totales por Año, Excel `.xlsx`, "Aceptar propuesta IA" en 3 Pestañas + Gemini Vision — `PASS` y desplegado en producción):**
   - **Fix de tarjetas, estados, KPIs y exportación (`src/components/brandArchive/BrandArchiveStudioScreen.tsx`):**
     - **4 estados reales de revisión con colores propios** (`✓ Validado` verde, `👁 En revisión` azul, `⚠ Corrección` rojo, `○ Pendiente revisión` ámbar) + badge de **publicación** (`✦ Portafolio`, `🏛 Confirmado`, `📦 Archivado`) + badge **`✨ IA`** mostrados tanto en **Línea de Tiempo** como en **Galería Visual**.
     - **KPIs coherentes y clicables:** muestran `validadas` y `en revisión`, el 4.º KPI muestra **`VISIBLES EN WEB (/legado)`** bajo la regla exacta Modo A (`validated` + `ready_for_portfolio`/`published_internal`) con referencia al total en portafolio, y hacer clic en los KPIs filtra directamente la galería.
@@ -17,7 +28,11 @@
   - **IA Visual Real con Gemini Vision (`supabase/functions/brand-archive-curate/index.ts`, `src/services/brandArchiveService.ts`, `src/types/brandArchive.ts`):**
     - `generateAiArchiveSuggestion` ahora envía la URL de la fotografía principal (`imageUrl`) y `tags` a `brand-archive-curate`.
     - `brand-archive-curate` (desplegada en `trgoqqvsprknswobvniu`) descarga la foto y la analiza multimodalmente con **Gemini 2.5 Flash Vision** (fallback `gemini-2.0-flash`, `system_instruction` estándar y parser JSON robusto), generando `suggested_title`, `suggested_design_name`, `suggested_editorial_description` y `suggested_tags` fieles a la prenda real sin inventar fechas ni alterar `original_caption`.
-  - **Validación:** `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` sobre todos los archivos modificados de Archivo Histórico (`Exit 0`, 0 errores); Edge Function `brand-archive-curate` desplegada en Supabase (`Exit 0`). Pendiente commit/push a GitHub/Vercel cuando el usuario autorice.
+  - **Validación y Respaldo/Despliegue (`PASS`):**
+    - `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` sobre todos los archivos modificados de Archivo Histórico (`Exit 0`, 0 errores).
+    - Edge Function `brand-archive-curate` desplegada en Supabase (`trgoqqvsprknswobvniu`, `Exit 0`).
+    - Respaldo en GitHub: commit `668dacd` en `origin/main` (`4201aaa..668dacd`, 6 archivos).
+    - Despliegue en **Vercel Production** confirmado en estado **`READY`**: deployment `dpl_AE191HxqwBxzNidoTxs6urE6L2Hq`, publicado en `https://www.bykatherinecarroll.com` (`aliasError: null`).
 - **Avance previo (M03 · Opción B: Tarjeta Visual en Vivo + Fotografía/Boceto Real de Creaciones en Supabase Storage + Calendario — `PASS` local y migración aplicada en producción):**
   - **Base de Datos y Storage (`supabase/migrations/20261223150000_creation_photos_and_storage.sql` — aplicada con `supabase db push --remote`):**
     - Columna `photo_url TEXT` añadida a `public.creations`.

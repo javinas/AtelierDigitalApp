@@ -38,6 +38,8 @@ import { fetchPortalEditorialBundle } from '../../src/services/portalEditorialSe
 import { resolveEditorialImageSource } from '../../src/utils/editorialHelpers';
 import { EditorialEvent, EditorialPost } from '../../src/types/editorial';
 import { PortalSalonIcon } from '../../src/components/portalClient/PortalSalonIcons';
+import { PortalSeasonalGreetingCard } from '../../src/components/portalClient/PortalSeasonalGreetingCard';
+import { findActiveMaisonGreetingPost } from '../../src/utils/editorialShareActions';
 import {
     openExternalSafely,
     resolveAtelierWhatsAppUrl,
@@ -272,6 +274,17 @@ export default function ClientHomeScreen() {
             null,
         [portalEditorialEvents],
     );
+
+    const activeMaisonGreetingPost = useMemo(
+        () => findActiveMaisonGreetingPost(portalEditorialPosts),
+        [portalEditorialPosts],
+    );
+
+    const clientFirstName = useMemo(() => {
+        const clean = (displayName || '').trim();
+        if (!clean || clean === 'Clienta de Alta Costura') return null;
+        return clean.split(/\s+/)[0] || null;
+    }, [displayName]);
 
     const vipPrivilegesCount = useMemo(
         () =>
@@ -513,6 +526,30 @@ export default function ClientHomeScreen() {
                                             </View>
                                         </View>
                                     </View>
+                                )}
+
+                                {/* SALUDO PERSONALIZADO DE LA MAISON (CONTROLADO DESDE THE JOURNAL) */}
+                                {activeMaisonGreetingPost && (
+                                    <PortalSeasonalGreetingCard
+                                        post={activeMaisonGreetingPost}
+                                        clientFirstName={clientFirstName}
+                                        responsive={responsive}
+                                        onOpenConcierge={() => {
+                                            const waUrl = resolveAtelierWhatsAppUrl(
+                                                publicSettings.whatsapp_number,
+                                                publicSettings.contact_phone,
+                                            );
+                                            if (waUrl) {
+                                                openExternalSafely(waUrl);
+                                            } else {
+                                                router.push('/contacto' as any);
+                                            }
+                                        }}
+                                        onOpenMaisonJournal={() => {
+                                            setHasUserPickedSection(true);
+                                            setActiveSection('maison');
+                                        }}
+                                    />
                                 )}
 
                                 {/* NAVEGACIÓN MODULAR DE SECCIONES AUTORIZADAS (M09 P1.3) */}

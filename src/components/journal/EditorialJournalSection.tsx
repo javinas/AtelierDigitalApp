@@ -46,6 +46,11 @@ import { cloneSeedEditorialEvents, cloneSeedEditorialPosts } from '../../data/ed
 import { SupportedLandingLanguage } from '../../i18n/landingTranslations';
 import { EditorialLightboxModal } from './EditorialLightboxModal';
 import { EventTimelineBar } from './EventTimelineBar';
+import {
+    downloadEditorialPostcard,
+    findActiveMaisonGreetingPost,
+    shareEditorialPost,
+} from '../../utils/editorialShareActions';
 
 export interface EditorialJournalSectionProps {
     lang: SupportedLandingLanguage;
@@ -68,6 +73,9 @@ export function EditorialJournalSection({
     const [selectedCategory, setSelectedCategory] = useState<EditorialCategory | 'all'>('all');
     const [lightboxVisible, setLightboxVisible] = useState(false);
     const [lightboxIndex, setLightboxIndex] = useState(0);
+    const [greetingShareFeedback, setGreetingShareFeedback] = useState<string | null>(null);
+
+    const maisonGreetingPost = useMemo(() => findActiveMaisonGreetingPost(posts), [posts]);
 
     useEffect(() => {
         let active = true;
@@ -509,6 +517,163 @@ export function EditorialJournalSection({
                         })}
                     </View>
 
+                    {/* CARTA PROTAGONISTA DE LA MAISON (2 COLUMNAS · SIN RECORTES) */}
+                    {maisonGreetingPost &&
+                    (selectedCategory === 'all' ||
+                        selectedCategory === maisonGreetingPost.category) ? (() => {
+                        const gSrc = resolveEditorialImageSource(
+                            maisonGreetingPost.cover_image_path,
+                        );
+                        const gTitle = pickLocalizedText(
+                            lang,
+                            maisonGreetingPost.title_es,
+                            maisonGreetingPost.title_en,
+                        );
+                        const gContent = pickLocalizedText(
+                            lang,
+                            maisonGreetingPost.content_es || maisonGreetingPost.summary_es,
+                            maisonGreetingPost.content_en || maisonGreetingPost.summary_en,
+                        );
+                        const gAlt =
+                            pickLocalizedText(
+                                lang,
+                                maisonGreetingPost.cover_image_alt_es,
+                                maisonGreetingPost.cover_image_alt_en,
+                            ) || gTitle;
+                        return (
+                            <View
+                                style={[
+                                    styles.maisonLetterCard,
+                                    isDesktop && styles.maisonLetterCardDesktop,
+                                ]}
+                            >
+                                {gSrc ? (
+                                    <View
+                                        style={[
+                                            styles.maisonLetterMediaCol,
+                                            isDesktop && styles.maisonLetterMediaColDesktop,
+                                        ]}
+                                    >
+                                        <View style={styles.maisonLetterFrame}>
+                                            <Image
+                                                source={gSrc}
+                                                style={[
+                                                    styles.maisonLetterImg,
+                                                    { height: isDesktop ? 440 : 380 },
+                                                ]}
+                                                resizeMode="contain"
+                                                accessibilityLabel={gAlt}
+                                            />
+                                        </View>
+                                    </View>
+                                ) : null}
+                                <View
+                                    style={[
+                                        styles.maisonLetterCopyCol,
+                                        isDesktop && styles.maisonLetterCopyColDesktop,
+                                    ]}
+                                >
+                                    <Text style={styles.maisonLetterEyebrow}>
+                                        ✦{' '}
+                                        {isEn
+                                            ? 'FEATURED NOTE FROM THE MAISON'
+                                            : 'CARTA DESTACADA DE LA MAISON'}
+                                    </Text>
+                                    <Text style={styles.maisonLetterTitle}>{gTitle}</Text>
+                                    <Text style={styles.maisonLetterDate}>
+                                        {formatEditorialDate(maisonGreetingPost.published_date, lang)} ·{' '}
+                                        {maisonGreetingPost.external_source_name ||
+                                            'Atelier By Katherine Carroll'}
+                                    </Text>
+                                    <View style={styles.postGoldRule} />
+                                    <Text style={styles.maisonLetterText}>{gContent}</Text>
+
+                                    {greetingShareFeedback ? (
+                                        <Text style={styles.maisonFeedbackText}>
+                                            ✓ {greetingShareFeedback}
+                                        </Text>
+                                    ) : null}
+
+                                    <View style={styles.maisonLetterActions}>
+                                        <TouchableOpacity
+                                            style={styles.maisonPrimaryBtn}
+                                            onPress={() => router.push('/contacto' as any)}
+                                            activeOpacity={0.86}
+                                        >
+                                            <Text style={styles.maisonPrimaryBtnText}>
+                                                {isEn
+                                                    ? 'Book an Atelier Appointment →'
+                                                    : 'Agendar cita en el Atelier →'}
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={styles.maisonSecondaryBtn}
+                                            onPress={async () => {
+                                                const ok = await downloadEditorialPostcard(
+                                                    maisonGreetingPost,
+                                                );
+                                                if (ok) {
+                                                    setGreetingShareFeedback(
+                                                        isEn
+                                                            ? 'Postcard downloaded.'
+                                                            : 'Postal guardada.',
+                                                    );
+                                                    setTimeout(
+                                                        () => setGreetingShareFeedback(null),
+                                                        2600,
+                                                    );
+                                                }
+                                            }}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={styles.maisonSecondaryBtnText}>
+                                                ⬇ {isEn ? 'Save Postcard' : 'Guardar postal'}
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={styles.maisonSecondaryBtn}
+                                            onPress={async () => {
+                                                const res = await shareEditorialPost(
+                                                    maisonGreetingPost,
+                                                    lang,
+                                                );
+                                                if (res === 'copied') {
+                                                    setGreetingShareFeedback(
+                                                        isEn
+                                                            ? 'Link copied to clipboard.'
+                                                            : 'Enlace copiado.',
+                                                    );
+                                                    setTimeout(
+                                                        () => setGreetingShareFeedback(null),
+                                                        2600,
+                                                    );
+                                                }
+                                            }}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={styles.maisonSecondaryBtnText}>
+                                                ↗ {isEn ? 'Share' : 'Compartir'}
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            onPress={() =>
+                                                router.push(
+                                                    `/journal/${maisonGreetingPost.slug}` as any,
+                                                )
+                                            }
+                                            activeOpacity={0.85}
+                                            style={{ paddingVertical: 8, paddingHorizontal: 4 }}
+                                        >
+                                            <Text style={styles.postReadMore}>
+                                                {isEn ? 'Open full page →' : 'Abrir página completa →'}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+                            </View>
+                        );
+                    })() : null}
+
                     {loading ? (
                         <View style={styles.loadingRow}>
                             <ActivityIndicator size="small" color={colors.champagneGold} />
@@ -528,7 +693,9 @@ export function EditorialJournalSection({
                         </View>
                     ) : (
                         <View style={[styles.postsGrid, isDesktop && styles.postsGridDesktop]}>
-                            {filteredPosts.map((post) => {
+                            {filteredPosts
+                                .filter((p) => !maisonGreetingPost || p.id !== maisonGreetingPost.id)
+                                .map((post) => {
                                 const coverSrc = resolveEditorialImageSource(post.cover_image_path);
                                 const catMeta = EDITORIAL_CATEGORY_LABELS[post.category];
                                 const title = pickLocalizedText(lang, post.title_es, post.title_en);
@@ -1152,6 +1319,110 @@ const styles = StyleSheet.create({
     exploreAllArrow: {
         color: colors.champagneGold,
         fontSize: 15,
+        fontWeight: '700',
+    },
+    maisonLetterCard: {
+        backgroundColor: '#FBF8F3',
+        borderWidth: 1,
+        borderColor: '#D6BE93',
+        borderRadius: 12,
+        padding: 18,
+        gap: 18,
+        marginBottom: 24,
+    },
+    maisonLetterCardDesktop: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 26,
+        gap: 28,
+    },
+    maisonLetterMediaCol: {
+        width: '100%',
+    },
+    maisonLetterMediaColDesktop: {
+        flex: 0.9,
+    },
+    maisonLetterFrame: {
+        backgroundColor: '#F2EAE0',
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#E2D4BC',
+        padding: 10,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    maisonLetterImg: {
+        width: '100%',
+        borderRadius: 6,
+    },
+    maisonLetterCopyCol: {
+        gap: 10,
+    },
+    maisonLetterCopyColDesktop: {
+        flex: 1.1,
+    },
+    maisonLetterEyebrow: {
+        fontSize: 10.5,
+        fontWeight: '800',
+        letterSpacing: 1.8,
+        color: colors.bronze,
+        fontFamily: typography.sans,
+    },
+    maisonLetterTitle: {
+        fontSize: 26,
+        lineHeight: 33,
+        color: colors.atelierBlack,
+        fontFamily: typography.serif,
+        fontWeight: '600',
+    },
+    maisonLetterDate: {
+        fontSize: 12,
+        color: colors.textMuted,
+        fontFamily: typography.sans,
+    },
+    maisonLetterText: {
+        fontSize: 14.5,
+        lineHeight: 23,
+        color: colors.textSecondary,
+        fontFamily: typography.sans,
+    },
+    maisonFeedbackText: {
+        fontSize: 12,
+        fontWeight: '700',
+        color: '#215B32',
+    },
+    maisonLetterActions: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 10,
+        marginTop: 6,
+    },
+    maisonPrimaryBtn: {
+        backgroundColor: colors.atelierBlack,
+        borderWidth: 1,
+        borderColor: colors.champagneGold,
+        paddingHorizontal: 18,
+        paddingVertical: 11,
+        borderRadius: 6,
+    },
+    maisonPrimaryBtnText: {
+        color: colors.ivoryWarm,
+        fontSize: 12,
+        fontWeight: '700',
+        letterSpacing: 0.7,
+    },
+    maisonSecondaryBtn: {
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#D6C2A3',
+        paddingHorizontal: 13,
+        paddingVertical: 10,
+        borderRadius: 6,
+    },
+    maisonSecondaryBtnText: {
+        color: colors.atelierBlack,
+        fontSize: 12,
         fontWeight: '700',
     },
 });
