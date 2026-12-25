@@ -27,6 +27,7 @@ export interface CreationSliceRow {
     client_id?: string | null;
     name?: string | null;
     status: string;
+    photo_url?: string | null;
     target_date?: string | null;
     created_at?: string | null;
     updated_at?: string | null;
@@ -379,8 +380,28 @@ export function buildActionableAlerts(params: {
     pendingPortalInteractionsCount: number;
     criticalMaterialsCount: number;
     deliveriesWithBalanceOrPendingCount: number;
+    pendingHabeasDataCount?: number;
+    overdueScheduledCampaignsCount?: number;
+    marketingBouncedOrComplainedCount?: number;
+    archivePendingCurationsCount?: number;
+    designMoodboardsPendingCount?: number;
 }): ExecutiveAlertItem[] {
     const alerts: ExecutiveAlertItem[] = [];
+
+    if ((params.pendingHabeasDataCount ?? 0) > 0) {
+        const count = params.pendingHabeasDataCount ?? 0;
+        alerts.push({
+            id: 'alert_m10_habeas_data',
+            severity: 'high',
+            moduleCode: 'M10',
+            title: 'Solicitudes de Habeas Data pendientes (Ley 1581)',
+            description: `${count} solicitud(es) de protección de datos sin cerrar. Recuerda los plazos legales de 10 y 15 días hábiles.`,
+            count,
+            ctaLabel: 'Atender',
+            designerRoute: '/(designer)/settings',
+            adminRoute: '/(admin)/communications',
+        });
+    }
 
     if (params.pendingRegistrationsCount > 0) {
         alerts.push({
@@ -410,6 +431,36 @@ export function buildActionableAlerts(params: {
         });
     }
 
+    if ((params.overdueScheduledCampaignsCount ?? 0) > 0) {
+        const count = params.overdueScheduledCampaignsCount ?? 0;
+        alerts.push({
+            id: 'alert_m15_scheduled_campaigns',
+            severity: 'medium',
+            moduleCode: 'M15',
+            title: 'Campañas programadas listas para despacho',
+            description: `${count} boletín(es) en M15 alcanzaron su fecha programada y esperan procesamiento de lote.`,
+            count,
+            ctaLabel: 'Ir',
+            designerRoute: '/(designer)/campaigns',
+            adminRoute: '/(admin)/campaigns',
+        });
+    }
+
+    if ((params.marketingBouncedOrComplainedCount ?? 0) > 0) {
+        const count = params.marketingBouncedOrComplainedCount ?? 0;
+        alerts.push({
+            id: 'alert_m15_bounces_suppressed',
+            severity: 'medium',
+            moduleCode: 'M15',
+            title: 'Correos rebotados o quejas suprimidas en M15',
+            description: `${count} dirección(es) suprimida(s) automáticamente para proteger la reputación anti-spam del dominio.`,
+            count,
+            ctaLabel: 'Revisar',
+            designerRoute: '/(designer)/campaigns',
+            adminRoute: '/(admin)/campaigns',
+        });
+    }
+
     if (params.upcomingAppointmentsCount > 0) {
         alerts.push({
             id: 'alert_upcoming_appointments',
@@ -435,6 +486,36 @@ export function buildActionableAlerts(params: {
             ctaLabel: 'Ir',
             designerRoute: '/(designer)/client-portal',
             adminRoute: '/(admin)/clients',
+        });
+    }
+
+    if ((params.designMoodboardsPendingCount ?? 0) > 0) {
+        const count = params.designMoodboardsPendingCount ?? 0;
+        alerts.push({
+            id: 'alert_m04_design_pending',
+            severity: 'info',
+            moduleCode: 'M04',
+            title: 'Creaciones activas sin boceto o moodboard aprobado',
+            description: `${count} creación(es) en diseño inicial aún no registran fotografía/boceto ni moodboard aprobado.`,
+            count,
+            ctaLabel: 'Ir',
+            designerRoute: '/(designer)/creations',
+            adminRoute: null,
+        });
+    }
+
+    if ((params.archivePendingCurationsCount ?? 0) > 0) {
+        const count = params.archivePendingCurationsCount ?? 0;
+        alerts.push({
+            id: 'alert_legado_curation',
+            severity: 'info',
+            moduleCode: 'LEGADO',
+            title: 'Piezas de Legado en revisión o corrección',
+            description: `${count} pieza(s) del Archivo Histórico requieren validación para publicarse en /legado.`,
+            count,
+            ctaLabel: 'Curar',
+            designerRoute: '/(designer)/brand-archive',
+            adminRoute: '/legado',
         });
     }
 

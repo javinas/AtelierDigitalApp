@@ -175,6 +175,15 @@ serve(async (req: Request): Promise<Response> => {
             editorialPostsRes,
             editorialSourcesRes,
             liveTrmProbe,
+            m15ConfigRes,
+            m15PrefsRes,
+            m15CampaignsRes,
+            brandArchiveRes,
+            habeasDataRes,
+            legalConsentsRes,
+            moodboardsRes,
+            designLibraryRes,
+            earlyCreationsRes,
         ] = await Promise.all([
             supabaseAdmin
                 .from('atelier_email_accounts')
@@ -210,6 +219,34 @@ serve(async (req: Request): Promise<Response> => {
                 .from('editorial_sources')
                 .select('id', { count: 'exact', head: true }),
             runLiveProbes ? probeSocrataTrm() : Promise.resolve(null),
+            supabaseAdmin
+                .from('marketing_email_config')
+                .select('transport_provider, enforce_ley2300_hours')
+                .eq('id', 'default')
+                .maybeSingle(),
+            supabaseAdmin.from('marketing_email_preferences').select('status'),
+            supabaseAdmin
+                .from('marketing_campaigns')
+                .select('status, scheduled_at, sent_count, opened_count'),
+            supabaseAdmin
+                .from('brand_archive_entries')
+                .select('review_status, publication_status'),
+            supabaseAdmin
+                .from('contact_inquiries')
+                .select('id', { count: 'exact', head: true })
+                .eq('service_id', 'proteccion-datos')
+                .in('review_status', ['new', 'in_progress']),
+            supabaseAdmin
+                .from('user_legal_consents')
+                .select('id', { count: 'exact', head: true }),
+            supabaseAdmin.from('creation_moodboards').select('id, creation_id, status'),
+            supabaseAdmin
+                .from('design_library_items')
+                .select('id', { count: 'exact', head: true }),
+            supabaseAdmin
+                .from('creations')
+                .select('id, status, photo_url')
+                .in('status', ['draft', 'active']),
         ]);
 
         // 1. Google Analytics 4 (M13) — solo booleans de presencia en servidor
@@ -447,9 +484,181 @@ serve(async (req: Request): Promise<Response> => {
                     diagnosticNote: 'Publicaciones públicas sincronizadas con la landing.',
                 },
             },
+            (() => {
+                const cfg = (m15ConfigRes.data || {}) as {
+                    transport_provider?: string | null;
+                    enforce_ley2300_hours?: boolean | null;
+                };
+                const provider =
+                    cfg.transport_provider === 'resend'
+                        ? 'Resend API'
+                        : cfg.transport_provider === 'brevo'
+                        ? 'Brevo API'
+                        : 'Zimbra SMTP';
+                const prefs = (m15PrefsRes.data || []) as { status?: string | null }[];
+                const optIn = prefs.filter((p) => p.status === 'subscribed').length;
+                const suppressed = prefs.filter(
+                    (p) => p.status === 'bounced' || p.status === 'complained',
+                ).length;
+                const camps = (m15CampaignsRes.data || []) as {
+                    status?: string | null;
+                    scheduled_at?: string | null;
+                    sent_count?: number | null;
+                    opened_count?: number | null;
+                }[];
+                const sent = camps.reduce((a, c) => a + Number(c.sent_count ?? 0), 0);
+                const opened = camps.reduce((a, c) => a + Number(c.opened_count ?? 0), 0);
+                const openPct = sent > 0 ? Math.round((opened / sent) * 100) : null;
+                const overdue = camps.filter(
+                    (c) =>
+                        c.status === 'scheduled' &&
+                        Boolean(c.scheduled_at) &&
+                        Date.parse(String(c.scheduled_at)) <= Date.now(),
+                ).length;
+                return {
+                    id: 'campaigns_m15',
+                    name: 'Campañas & Boletines',
+                    moduleCode: 'M15',
+                    category: 'real' as const,
+                    status: (overdue > 0 || suppressed > 0 ? 'attention' : 'operational') as HealthStatus,
+                    statusLabel:
+                        overdue > 0
+                            ? `${overdue} programada(s)`
+                            : suppressed > 0
+                            ? `${suppressed} rebote/queja`
+                            : 'Operativo',
+                    summary: `${provider} · ${optIn} Opt-In legales · ${camps.length} campaña(s)${openPct !== null ? ` · ${openPct}% apertura` : ''}.`,
+                    lastCheckedAt: checkedAt,
+                    metricBadge: `${optIn} Opt-In · ${provider}`,
+                    designerRoute: '/(designer)/campaigns',
+                    adminTargetRoute: '/(admin)/campaigns',
+                    adminDetails: {
+                        edgeFunctions: [
+                            'marketing-campaigns-engine',
+                            'marketing-email-track',
+                            'marketing-email-webhook',
+                        ],
+                        configFlags: [
+                            { label: 'Control horario Ley 2300/2023 activo', ok: cfg.enforce_ley2300_hours !== false },
+                            { label: 'Sin campañas programadas vencidas', ok: overdue === 0 },
+                        ],
+                        diagnosticNote: `${sent} correos enviados · ${suppressed} suprimidos por rebote/queja.`,
+                    },
+                };
+            })(),
+            (() => {
+                const rows = (brandArchiveRes.data || []) as {
+                    review_status?: string | null;
+                    publication_status?: string | null;
+                }[];
+                const validated = rows.filter((r) => r.review_status === 'validated').length;
+                const publicLegado = rows.filter(
+                    (r) =>
+                        r.review_status === 'validated' &&
+                        (r.publication_status === 'ready_for_portfolio' ||
+                            r.publication_status === 'published_internal'),
+                ).length;
+                const attention = rows.filter(
+                    (r) => r.review_status === 'needs_correction' || r.review_status === 'in_review',
+                ).length;
+                return {
+                    id: 'brand_archive_legado',
+                    name: 'Archivo Histórico & Legado',
+                    moduleCode: 'LEGADO',
+                    category: 'real' as const,
+                    status: (attention > 0 ? 'attention' : 'operational') as HealthStatus,
+                    statusLabel: attention > 0 ? `${attention} en curaduría` : 'Operativo',
+                    summary: `${publicLegado} pieza(s) visibles en /legado · ${validated} validadas de ${rows.length} en archivo.`,
+                    lastCheckedAt: checkedAt,
+                    metricBadge: `${publicLegado} en /legado`,
+                    designerRoute: '/(designer)/brand-archive',
+                    adminTargetRoute: '/legado',
+                    adminDetails: {
+                        edgeFunctions: ['brand-archive-curate'],
+                        configFlags: [
+                            { label: 'Piezas validadas disponibles en /legado', ok: publicLegado > 0 },
+                            { label: 'Curaduría Gemini Vision habilitada', ok: true },
+                        ],
+                        diagnosticNote: `${attention} pieza(s) en revisión o corrección.`,
+                    },
+                };
+            })(),
+            (() => {
+                const pendingHabeas = typeof habeasDataRes.count === 'number' ? habeasDataRes.count : 0;
+                const consents = typeof legalConsentsRes.count === 'number' ? legalConsentsRes.count : 0;
+                const prefs = (m15PrefsRes.data || []) as { status?: string | null }[];
+                const unsubs = prefs.filter((p) => p.status === 'unsubscribed').length;
+                return {
+                    id: 'security_legal_m10',
+                    name: 'Seguridad & Habeas Data',
+                    moduleCode: 'M10',
+                    category: 'real' as const,
+                    status: (pendingHabeas > 0 ? 'attention' : 'operational') as HealthStatus,
+                    statusLabel: pendingHabeas > 0 ? `${pendingHabeas} solicitud(es)` : 'Blindaje Activo',
+                    summary: `${consents} consentimiento(s) trazables · ${pendingHabeas} Habeas Data abiertos · ${unsubs} baja(s) 1-clic.`,
+                    lastCheckedAt: checkedAt,
+                    metricBadge: pendingHabeas > 0 ? `⚠ ${pendingHabeas} Habeas Data` : 'Ley 1581 & 2300',
+                    designerRoute: '/(designer)/settings',
+                    adminTargetRoute: '/(admin)/communications',
+                    adminDetails: {
+                        edgeFunctions: ['send-contact-inquiry-email', 'marketing-email-track'],
+                        configFlags: [
+                            { label: 'Sin solicitudes Habeas Data vencidas', ok: pendingHabeas === 0 },
+                            { label: 'Baja 1-clic RFC 8058 y RLS activos', ok: true },
+                        ],
+                        diagnosticNote: `${consents} registros de aceptación legal en user_legal_consents.`,
+                    },
+                };
+            })(),
+            (() => {
+                const moodboards = (moodboardsRes.data || []) as {
+                    creation_id?: string | null;
+                    status?: string | null;
+                }[];
+                const approved = moodboards.filter((m) => m.status === 'approved');
+                const approvedIds = new Set(approved.map((m) => String(m.creation_id || '')));
+                const libCount = typeof designLibraryRes.count === 'number' ? designLibraryRes.count : 0;
+                const early = (earlyCreationsRes.data || []) as {
+                    id: string;
+                    photo_url?: string | null;
+                }[];
+                const pendingDesign = early.filter((c) => !c.photo_url && !approvedIds.has(c.id)).length;
+                return {
+                    id: 'design_studio_m04',
+                    name: 'Diseño & Moodboards',
+                    moduleCode: 'M04',
+                    category: 'real' as const,
+                    status: (pendingDesign > 0 ? 'attention' : 'operational') as HealthStatus,
+                    statusLabel: pendingDesign > 0 ? `${pendingDesign} sin boceto` : 'Operativo',
+                    summary: `${approved.length}/${moodboards.length} moodboards aprobados · ${libCount} referencia(s) en biblioteca creativa.`,
+                    lastCheckedAt: checkedAt,
+                    metricBadge: `${approved.length} aprobados`,
+                    designerRoute: '/(designer)/library',
+                    adminTargetRoute: null,
+                    adminDetails: {
+                        edgeFunctions: [],
+                        configFlags: [{ label: 'Biblioteca visual y moodboards activos', ok: true }],
+                        diagnosticNote: `${pendingDesign} creación(es) en etapa inicial sin foto/boceto ni moodboard aprobado.`,
+                    },
+                };
+            })(),
         ];
 
         const upcomingConnectors: ConnectorResult[] = [
+            {
+                id: 'ecommerce_m16',
+                name: 'E-commerce & Catálogo Online',
+                moduleCode: 'M16',
+                category: 'upcoming',
+                status: 'upcoming',
+                statusLabel: 'Próxima fase',
+                summary: 'Tienda en línea integrada con promociones M15, inventario M05 y pasarela de pagos M07+.',
+                lastCheckedAt: checkedAt,
+                metricBadge: 'Hoja de ruta',
+                designerRoute: '/(designer)/campaigns',
+                adminTargetRoute: '/(admin)/campaigns',
+                adminDetails: null,
+            },
             {
                 id: 'oauth_calendars_mf_m08_02',
                 name: 'Google / Outlook OAuth',

@@ -3,8 +3,15 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** M15 Campañas & Boletines (Email Marketing Parametrizable Zimbra/Resend/Brevo + Blindaje Legal Ley 1581 & Ley 2300) · M01–M14
-- **Fecha actualización:** 2026-12-25T15:06:00-05:00
-- **Avance actual (M15 · Fix Imágenes Locales de The Journal en Selector Editorial y Correos — `PASS`):**
+- **Fecha actualización:** 2026-12-25T15:52:00-05:00
+- **Avance actual (M11 · Paquete Completo: Integración M15 + Legado + M10 Habeas Data + M04 Diseño + Tarjeta Futura M16 E-commerce — `PASS`):**
+  - **`src/utils/executiveDashboardEngine.ts`:**
+    - Extendida `buildActionableAlerts` (retrocompatible) con 5 alertas nuevas: **M10 Habeas Data** (`high`, prioridad #1 por plazos Ley 1581 de 10 y 15 días hábiles), **M15 Campañas programadas vencidas** (`medium`), **M15 Correos rebotados/quejas suprimidos** (`medium`), **M04 Creaciones activas sin boceto ni moodboard aprobado** (`info`) y **LEGADO Piezas en revisión/corrección** (`info`).
+    - Agregado `photo_url?: string | null` a `CreationSliceRow`.
+  - **`src/services/executiveDashboardService.ts` & `supabase/functions/m11-integration-health/index.ts`:**
+    - Agregados 4 conectores reales (`campaigns_m15`, `brand_archive_legado`, `security_legal_m10`, `design_studio_m04`) + 1 conector futuro (`ecommerce_m16`) con consultas reales en paralelo y fusión sin duplicados (`mergeExecutiveConnectors`) para visibilidad inmediata tanto en local como en producción (preservando aislamiento absoluto de **M14 Finanzas Personales**).
+  - **Validación (`PASS`):** `npx playwright test m11-executive-package.spec.ts --project=chromium` (`3/3 PASSED`), `npx eslint --quiet` (`Exit 0`), `npx tsc --noEmit` (`Exit 0`) y `m11-integration-health` desplegada en Supabase Producción.
+- **Avance previo (M15 · Fix Imágenes Locales de The Journal en Selector Editorial y Correos — `PASS`, commit `9f54e41` y Vercel `dpl_3VJugVXhL78UvQ2WUFBW1dnoMR1A` `READY`):**
   - **`src/components/campaigns/CampaignContentPickerModal.tsx` & `CampaignsStudioScreen.tsx`:**
     - Agregado mapa completo `LOCAL_EDITORIAL_PUBLIC_EMAIL_URLS` para las 6 imágenes locales de The Journal (`navidad-2026` + 5 pósters de Runway 7) y helpers `resolveEditorialPreviewSource` (renderizado local + producción con `resolveEditorialImageSource`) y `resolveEditorialEmailHttpsUrl` (URL HTTPS pública para Gmail/Outlook).
     - Miniaturas de `Noticias & Prensa` y `Eventos Journal` actualizadas a `resizeMode="contain"` en marco marfil (`height: 196`) para mostrar las postales/pósters completos sin recorte.

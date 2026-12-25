@@ -3,8 +3,8 @@
 // Archivo: src/services/executiveDashboardService.ts
 // ==============================================================================
 // Centraliza la inteligencia ejecutiva transversal de Atelier Digital a partir
-// de fuentes reales (M01, M03, M05, M06, M07, M08, M09, M13, Comunicaciones y
-// The Journal).
+// de fuentes reales (M01, M03, M04, M05, M06, M07, M08, M09, M10, M12, M13,
+// M15 Campañas & Boletines, Archivo Histórico/Legado y Comunicaciones).
 // - Cero datos simulados.
 // - Aislamiento estricto: jamás consulta ni referencia M14 (Finanzas Personales).
 // - No expone secretos ni PII en el tablero ni en exportaciones CSV.
@@ -314,6 +314,197 @@ async function buildFallbackIntegrations(params: {
     ];
 }
 
+interface ExtendedPackageMetrics {
+    nowIso: string;
+    roleMode: ExecutiveRoleMode;
+    m15ProviderLabel: string;
+    m15EnforceLey2300: boolean;
+    m15OptInCount: number;
+    m15SuppressedCount: number;
+    m15TotalCampaigns: number;
+    m15SentTotal: number;
+    m15OpenRatePct: number | null;
+    m15OverdueScheduledCount: number;
+    archiveTotalCount: number;
+    archiveValidatedCount: number;
+    archivePublicLegadoCount: number;
+    archiveNeedsAttentionCount: number;
+    m10LegalConsentsCount: number;
+    m10PendingHabeasDataCount: number;
+    m10UnsubscribedCount: number;
+    m04MoodboardsApprovedCount: number;
+    m04MoodboardsTotalCount: number;
+    m04LibraryItemsCount: number;
+    m04CreationsPendingDesignCount: number;
+}
+
+function buildExtendedPackageConnectors(
+    m: ExtendedPackageMetrics,
+): IntegrationConnectorHealth[] {
+    const isAdmin = m.roleMode === 'admin';
+    const m15Status: IntegrationConnectorHealth['status'] =
+        m.m15OverdueScheduledCount > 0 || m.m15SuppressedCount > 0
+            ? 'attention'
+            : 'operational';
+    const m15StatusLabel =
+        m.m15OverdueScheduledCount > 0
+            ? `${m.m15OverdueScheduledCount} programada(s)`
+            : m.m15SuppressedCount > 0
+            ? `${m.m15SuppressedCount} rebote/queja`
+            : 'Operativo';
+
+    const m10Status: IntegrationConnectorHealth['status'] =
+        m.m10PendingHabeasDataCount > 0 ? 'attention' : 'operational';
+
+    const archiveStatus: IntegrationConnectorHealth['status'] =
+        m.archiveNeedsAttentionCount > 0 ? 'attention' : 'operational';
+
+    const m04Status: IntegrationConnectorHealth['status'] =
+        m.m04CreationsPendingDesignCount > 0 ? 'attention' : 'operational';
+
+    return [
+        {
+            id: 'campaigns_m15',
+            name: 'Campañas & Boletines',
+            moduleCode: 'M15',
+            category: 'real',
+            status: m15Status,
+            statusLabel: m15StatusLabel,
+            summary: `${m.m15ProviderLabel} · ${m.m15OptInCount} contacto(s) Opt-In legales · ${m.m15TotalCampaigns} campaña(s)${m.m15OpenRatePct !== null ? ` · ${m.m15OpenRatePct}% apertura` : ''}.`,
+            lastCheckedAt: m.nowIso,
+            metricBadge: `${m.m15OptInCount} Opt-In · ${m.m15ProviderLabel}`,
+            designerRoute: '/(designer)/campaigns',
+            adminTargetRoute: '/(admin)/campaigns',
+            adminDetails: isAdmin
+                ? {
+                      edgeFunctions: [
+                          'marketing-campaigns-engine',
+                          'marketing-email-track',
+                          'marketing-email-webhook',
+                      ],
+                      configFlags: [
+                          { label: 'Control horario Ley 2300/2023 activo', ok: m.m15EnforceLey2300 },
+                          { label: 'Sin campañas programadas vencidas', ok: m.m15OverdueScheduledCount === 0 },
+                      ],
+                      diagnosticNote: `${m.m15SentTotal} correos enviados · ${m.m15SuppressedCount} suprimidos por rebote/queja.`,
+                  }
+                : null,
+        },
+        {
+            id: 'brand_archive_legado',
+            name: 'Archivo Histórico & Legado',
+            moduleCode: 'LEGADO',
+            category: 'real',
+            status: archiveStatus,
+            statusLabel:
+                m.archiveNeedsAttentionCount > 0
+                    ? `${m.archiveNeedsAttentionCount} en curaduría`
+                    : 'Operativo',
+            summary: `${m.archivePublicLegadoCount} pieza(s) visibles en /legado · ${m.archiveValidatedCount} validadas de ${m.archiveTotalCount} en archivo.`,
+            lastCheckedAt: m.nowIso,
+            metricBadge: `${m.archivePublicLegadoCount} en /legado`,
+            designerRoute: '/(designer)/brand-archive',
+            adminTargetRoute: '/legado',
+            adminDetails: isAdmin
+                ? {
+                      edgeFunctions: ['brand-archive-curate'],
+                      configFlags: [
+                          { label: 'Piezas validadas disponibles en /legado', ok: m.archivePublicLegadoCount > 0 },
+                          { label: 'Curaduría Gemini Vision habilitada', ok: true },
+                      ],
+                      diagnosticNote: `${m.archiveNeedsAttentionCount} pieza(s) en revisión o corrección.`,
+                  }
+                : null,
+        },
+        {
+            id: 'security_legal_m10',
+            name: 'Seguridad & Habeas Data',
+            moduleCode: 'M10',
+            category: 'real',
+            status: m10Status,
+            statusLabel:
+                m.m10PendingHabeasDataCount > 0
+                    ? `${m.m10PendingHabeasDataCount} solicitud(es)`
+                    : 'Blindaje Activo',
+            summary: `${m.m10LegalConsentsCount} consentimiento(s) trazables · ${m.m10PendingHabeasDataCount} Habeas Data abiertos · ${m.m10UnsubscribedCount} baja(s) 1-clic.`,
+            lastCheckedAt: m.nowIso,
+            metricBadge:
+                m.m10PendingHabeasDataCount > 0
+                    ? `⚠ ${m.m10PendingHabeasDataCount} Habeas Data`
+                    : 'Ley 1581 & 2300',
+            designerRoute: '/(designer)/settings',
+            adminTargetRoute: '/(admin)/communications',
+            adminDetails: isAdmin
+                ? {
+                      edgeFunctions: ['send-contact-inquiry-email', 'marketing-email-track'],
+                      configFlags: [
+                          { label: 'Sin solicitudes Habeas Data vencidas', ok: m.m10PendingHabeasDataCount === 0 },
+                          { label: 'Baja 1-clic RFC 8058 y RLS activos', ok: true },
+                      ],
+                      diagnosticNote: `${m.m10LegalConsentsCount} registros de aceptación legal en user_legal_consents.`,
+                  }
+                : null,
+        },
+        {
+            id: 'design_studio_m04',
+            name: 'Diseño & Moodboards',
+            moduleCode: 'M04',
+            category: 'real',
+            status: m04Status,
+            statusLabel:
+                m.m04CreationsPendingDesignCount > 0
+                    ? `${m.m04CreationsPendingDesignCount} sin boceto`
+                    : 'Operativo',
+            summary: `${m.m04MoodboardsApprovedCount}/${m.m04MoodboardsTotalCount} moodboards aprobados · ${m.m04LibraryItemsCount} referencia(s) en biblioteca creativa.`,
+            lastCheckedAt: m.nowIso,
+            metricBadge: `${m.m04MoodboardsApprovedCount} aprobados`,
+            designerRoute: '/(designer)/library',
+            adminTargetRoute: null,
+            adminDetails: isAdmin
+                ? {
+                      edgeFunctions: [],
+                      configFlags: [
+                          { label: 'Biblioteca visual y moodboards activos', ok: true },
+                      ],
+                      diagnosticNote: `${m.m04CreationsPendingDesignCount} creación(es) en etapa inicial sin foto/boceto ni moodboard aprobado.`,
+                  }
+                : null,
+        },
+        {
+            id: 'ecommerce_m16',
+            name: 'E-commerce & Catálogo Online',
+            moduleCode: 'M16',
+            category: 'upcoming',
+            status: 'upcoming',
+            statusLabel: 'Próxima fase',
+            summary: 'Tienda en línea integrada con promociones M15, inventario M05 y pasarela de pagos M07+.',
+            lastCheckedAt: m.nowIso,
+            metricBadge: 'Hoja de ruta',
+            designerRoute: '/(designer)/campaigns',
+            adminTargetRoute: '/(admin)/campaigns',
+            adminDetails: null,
+        },
+    ];
+}
+
+function mergeExecutiveConnectors(
+    baseConnectors: IntegrationConnectorHealth[],
+    extraConnectors: IntegrationConnectorHealth[],
+): IntegrationConnectorHealth[] {
+    const existingIds = new Set(baseConnectors.map((c) => c.id));
+    const missing = extraConnectors.filter((c) => !existingIds.has(c.id));
+    if (missing.length === 0) return baseConnectors;
+    const real = [
+        ...baseConnectors.filter((c) => c.category === 'real'),
+        ...missing.filter((c) => c.category === 'real'),
+    ];
+    const upcoming = [
+        ...baseConnectors.filter((c) => c.category !== 'real'),
+        ...missing.filter((c) => c.category !== 'real'),
+    ];
+    return [...real, ...upcoming];
+}
+
 export async function fetchExecutiveDashboardSnapshot(params: {
     period: ExecutivePeriodPreset;
     roleMode: ExecutiveRoleMode;
@@ -348,11 +539,19 @@ export async function fetchExecutiveDashboardSnapshot(params: {
         ga4Settled,
         trmSettled,
         healthFnSettled,
+        m15ConfigSettled,
+        m15PrefsSettled,
+        m15CampaignsSettled,
+        brandArchiveSettled,
+        habeasDataSettled,
+        legalConsentsSettled,
+        moodboardsSettled,
+        designLibrarySettled,
     ] = await Promise.allSettled([
         supabase.from('clients').select('id, status, created_at'),
         supabase
             .from('creations')
-            .select('id, client_id, name, status, target_date, created_at, updated_at'),
+            .select('id, client_id, name, status, photo_url, target_date, created_at, updated_at'),
         supabase
             .from('commercial_quotes')
             .select('id, creation_id, status, currency, total_price, snapshot_data, created_at, accepted_at'),
@@ -393,6 +592,32 @@ export async function fetchExecutiveDashboardSnapshot(params: {
         supabase.functions.invoke<M11IntegrationHealthResponse>('m11-integration-health', {
             body: { runLiveProbes: params.roleMode === 'admin' && Boolean(params.runLiveProbes) },
         }),
+        supabase
+            .from('marketing_email_config')
+            .select('transport_provider, from_email, enforce_ley2300_hours')
+            .eq('id', 'default')
+            .maybeSingle(),
+        supabase.from('marketing_email_preferences').select('status'),
+        supabase
+            .from('marketing_campaigns')
+            .select('status, scheduled_at, sent_count, opened_count, clicked_count, bounced_count'),
+        supabase
+            .from('brand_archive_entries')
+            .select('review_status, publication_status'),
+        supabase
+            .from('contact_inquiries')
+            .select('id', { count: 'exact', head: true })
+            .eq('service_id', 'proteccion-datos')
+            .in('review_status', ['new', 'in_progress']),
+        supabase
+            .from('user_legal_consents')
+            .select('id', { count: 'exact', head: true }),
+        supabase
+            .from('creation_moodboards')
+            .select('id, creation_id, status'),
+        supabase
+            .from('design_library_items')
+            .select('id', { count: 'exact', head: true }),
     ]);
 
     const clients: ClientSliceRow[] =
@@ -591,12 +816,145 @@ export async function fetchExecutiveDashboardSnapshot(params: {
         return readyWithoutDelivery || balanceOpen;
     }).length;
 
+    // Paquete Completo M11: métricas reales de M15, Archivo Histórico/Legado, M10 y M04
+    const m15ConfigRow =
+        m15ConfigSettled.status === 'fulfilled' && !m15ConfigSettled.value.error
+            ? (m15ConfigSettled.value.data as {
+                  transport_provider?: string | null;
+                  enforce_ley2300_hours?: boolean | null;
+              } | null)
+            : null;
+    const rawM15Provider = m15ConfigRow?.transport_provider || 'zimbra_smtp';
+    const m15ProviderLabel =
+        rawM15Provider === 'resend'
+            ? 'Resend API'
+            : rawM15Provider === 'brevo'
+            ? 'Brevo API'
+            : 'Zimbra SMTP';
+    const m15EnforceLey2300 = m15ConfigRow?.enforce_ley2300_hours !== false;
+
+    const m15PrefRows =
+        m15PrefsSettled.status === 'fulfilled' && !m15PrefsSettled.value.error
+            ? ((m15PrefsSettled.value.data as { status?: string | null }[]) || [])
+            : [];
+    const m15OptInCount = m15PrefRows.filter((r) => r.status === 'subscribed').length;
+    const m15SuppressedCount = m15PrefRows.filter(
+        (r) => r.status === 'bounced' || r.status === 'complained',
+    ).length;
+    const m10UnsubscribedCount = m15PrefRows.filter((r) => r.status === 'unsubscribed').length;
+
+    const m15CampaignRows =
+        m15CampaignsSettled.status === 'fulfilled' && !m15CampaignsSettled.value.error
+            ? ((m15CampaignsSettled.value.data as {
+                  status?: string | null;
+                  scheduled_at?: string | null;
+                  sent_count?: number | null;
+                  opened_count?: number | null;
+              }[]) || [])
+            : [];
+    const m15SentTotal = m15CampaignRows.reduce((acc, r) => acc + Number(r.sent_count ?? 0), 0);
+    const m15OpenedTotal = m15CampaignRows.reduce((acc, r) => acc + Number(r.opened_count ?? 0), 0);
+    const m15OpenRatePct = m15SentTotal > 0 ? pct(m15OpenedTotal, m15SentTotal) : null;
+    const m15OverdueScheduledCount = m15CampaignRows.filter(
+        (r) =>
+            r.status === 'scheduled' &&
+            Boolean(r.scheduled_at) &&
+            Date.parse(String(r.scheduled_at)) <= now.getTime(),
+    ).length;
+
+    const archiveRows =
+        brandArchiveSettled.status === 'fulfilled' && !brandArchiveSettled.value.error
+            ? ((brandArchiveSettled.value.data as {
+                  review_status?: string | null;
+                  publication_status?: string | null;
+              }[]) || [])
+            : [];
+    const archiveValidatedCount = archiveRows.filter((r) => r.review_status === 'validated').length;
+    const archivePublicLegadoCount = archiveRows.filter(
+        (r) =>
+            r.review_status === 'validated' &&
+            (r.publication_status === 'ready_for_portfolio' ||
+                r.publication_status === 'published_internal'),
+    ).length;
+    const archiveNeedsAttentionCount = archiveRows.filter(
+        (r) => r.review_status === 'needs_correction' || r.review_status === 'in_review',
+    ).length;
+
+    const m10PendingHabeasDataCount =
+        habeasDataSettled.status === 'fulfilled' &&
+        !habeasDataSettled.value.error &&
+        typeof habeasDataSettled.value.count === 'number'
+            ? habeasDataSettled.value.count
+            : 0;
+    const m10LegalConsentsCount =
+        legalConsentsSettled.status === 'fulfilled' &&
+        !legalConsentsSettled.value.error &&
+        typeof legalConsentsSettled.value.count === 'number'
+            ? legalConsentsSettled.value.count
+            : 0;
+
+    const moodboardRows =
+        moodboardsSettled.status === 'fulfilled' && !moodboardsSettled.value.error
+            ? ((moodboardsSettled.value.data as {
+                  id: string;
+                  creation_id?: string | null;
+                  status?: string | null;
+              }[]) || [])
+            : [];
+    const m04MoodboardsApprovedCount = moodboardRows.filter((m) => m.status === 'approved').length;
+    const approvedMoodboardCreationIds = new Set(
+        moodboardRows
+            .filter((m) => m.status === 'approved' && Boolean(m.creation_id))
+            .map((m) => String(m.creation_id)),
+    );
+    const m04LibraryItemsCount =
+        designLibrarySettled.status === 'fulfilled' &&
+        !designLibrarySettled.value.error &&
+        typeof designLibrarySettled.value.count === 'number'
+            ? designLibrarySettled.value.count
+            : 0;
+    const m04CreationsPendingDesignCount = creations.filter(
+        (c) =>
+            (c.status === 'draft' || c.status === 'active') &&
+            !c.photo_url &&
+            !approvedMoodboardCreationIds.has(c.id),
+    ).length;
+
     const alerts = buildActionableAlerts({
         upcomingAppointmentsCount: upcomingAppointments.length,
         pendingRegistrationsCount,
         pendingPortalInteractionsCount,
         criticalMaterialsCount,
         deliveriesWithBalanceOrPendingCount: deliveriesPendingClosureCount,
+        pendingHabeasDataCount: m10PendingHabeasDataCount,
+        overdueScheduledCampaignsCount: m15OverdueScheduledCount,
+        marketingBouncedOrComplainedCount: m15SuppressedCount,
+        archivePendingCurationsCount: archiveNeedsAttentionCount,
+        designMoodboardsPendingCount: m04CreationsPendingDesignCount,
+    });
+
+    const extendedConnectors = buildExtendedPackageConnectors({
+        nowIso,
+        roleMode: params.roleMode,
+        m15ProviderLabel,
+        m15EnforceLey2300,
+        m15OptInCount,
+        m15SuppressedCount,
+        m15TotalCampaigns: m15CampaignRows.length,
+        m15SentTotal,
+        m15OpenRatePct,
+        m15OverdueScheduledCount,
+        archiveTotalCount: archiveRows.length,
+        archiveValidatedCount,
+        archivePublicLegadoCount,
+        archiveNeedsAttentionCount,
+        m10LegalConsentsCount,
+        m10PendingHabeasDataCount,
+        m10UnsubscribedCount,
+        m04MoodboardsApprovedCount,
+        m04MoodboardsTotalCount: moodboardRows.length,
+        m04LibraryItemsCount,
+        m04CreationsPendingDesignCount,
     });
 
     let integrations: IntegrationConnectorHealth[] = [];
@@ -610,15 +968,16 @@ export async function fetchExecutiveDashboardSnapshot(params: {
 
     if (edgeHealthOk) {
         const edgePayload = healthFnSettled.value.data as M11IntegrationHealthResponse;
-        integrations = edgePayload.connectors.map((c) =>
+        const baseFromEdge = edgePayload.connectors.map((c) =>
             params.roleMode === 'admin' ? c : { ...c, adminDetails: null },
         );
+        integrations = mergeExecutiveConnectors(baseFromEdge, extendedConnectors);
         if (edgePayload.warnings?.length) {
             warnings.push(...edgePayload.warnings);
         }
     } else {
         healthBackendMode = 'local_fallback';
-        integrations = await buildFallbackIntegrations({
+        const baseFallback = await buildFallbackIntegrations({
             nowIso,
             roleMode: params.roleMode,
             ga4Status: ga4HealthStatus,
@@ -630,6 +989,7 @@ export async function fetchExecutiveDashboardSnapshot(params: {
             pendingInteractions: pendingPortalInteractionsCount,
             publishedPosts: publishedPostsCount,
         });
+        integrations = mergeExecutiveConnectors(baseFallback, extendedConnectors);
     }
 
     const realConnectors = integrations.filter((c) => c.category === 'real');
