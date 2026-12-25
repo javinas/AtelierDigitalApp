@@ -10,6 +10,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Image,
+    ImageSourcePropType,
     Modal,
     ScrollView,
     StyleSheet,
@@ -26,7 +27,10 @@ import {
 } from '../../services/publicBrandArchiveService';
 import { typography } from '../../theme/typography';
 import { EditorialCategory, EditorialEvent, EditorialPost } from '../../types/editorial';
-import { resolveEditorialImagePublicUrl } from '../../utils/editorialHelpers';
+import {
+    resolveEditorialImagePublicUrl,
+    resolveEditorialImageSource,
+} from '../../utils/editorialHelpers';
 
 export type ContentPickerSourceTab = 'legado' | 'journal_events' | 'journal_posts';
 
@@ -53,6 +57,21 @@ const JOURNAL_CATEGORY_LABELS: Record<EditorialCategory | 'all', string> = {
     vip_privileges: 'Privilegios VIP',
 };
 
+const LOCAL_EDITORIAL_PUBLIC_EMAIL_URLS: Record<string, string> = {
+    'local:journal/navidad-2026':
+        'https://www.bykatherinecarroll.com/editorial/navidad-2026-katherine-carroll.jpg',
+    'local:runway7/save-the-date-courtyard':
+        'https://www.bykatherinecarroll.com/editorial/runway7/save-the-date-courtyard.jpg',
+    'local:runway7/buy-tickets-sunset-sand':
+        'https://www.bykatherinecarroll.com/editorial/runway7/buy-tickets-sunset-sand.jpg',
+    'local:runway7/save-the-date-atelier-lace':
+        'https://www.bykatherinecarroll.com/editorial/runway7/save-the-date-atelier-lace.jpg',
+    'local:runway7/watch-nyfw-live-tropical':
+        'https://www.bykatherinecarroll.com/editorial/runway7/watch-nyfw-live-tropical.jpg',
+    'local:runway7/buy-tickets-silver-gala':
+        'https://www.bykatherinecarroll.com/editorial/runway7/buy-tickets-silver-gala.jpg',
+};
+
 export function resolveArchiveCoverImageUrl(entry: PublicBrandArchiveEntry): string | null {
     const imgs = (entry.media || []).filter((m) => m.media_type === 'image' && Boolean(m.public_url));
     if (imgs.length === 0) return null;
@@ -60,11 +79,21 @@ export function resolveArchiveCoverImageUrl(entry: PublicBrandArchiveEntry): str
     return cover?.public_url || null;
 }
 
-export function resolveJournalPostCoverUrl(post: EditorialPost): string | null {
-    if (post.cover_image_path === 'local:journal/navidad-2026') {
-        return 'https://www.bykatherinecarroll.com/editorial/navidad-2026-katherine-carroll.jpg';
+export function resolveEditorialEmailHttpsUrl(path?: string | null): string | null {
+    const clean = (path || '').trim();
+    if (!clean) return null;
+    if (LOCAL_EDITORIAL_PUBLIC_EMAIL_URLS[clean]) {
+        return LOCAL_EDITORIAL_PUBLIC_EMAIL_URLS[clean];
     }
-    return resolveEditorialImagePublicUrl(post.cover_image_path) || null;
+    return resolveEditorialImagePublicUrl(clean) || null;
+}
+
+export function resolveEditorialPreviewSource(path?: string | null): ImageSourcePropType | null {
+    return resolveEditorialImageSource(path);
+}
+
+export function resolveJournalPostCoverUrl(post: EditorialPost): string | null {
+    return resolveEditorialEmailHttpsUrl(post.cover_image_path);
 }
 
 export const CampaignContentPickerModal: React.FC<CampaignContentPickerModalProps> = ({
@@ -609,16 +638,16 @@ export const CampaignContentPickerModal: React.FC<CampaignContentPickerModalProp
 
                                 {sourceTab === 'journal_posts' &&
                                     pagedPosts.map((post) => {
-                                        const imgUrl = resolveJournalPostCoverUrl(post);
+                                        const imgSource = resolveEditorialPreviewSource(post.cover_image_path);
                                         return (
                                             <View key={post.id} style={[s.cardWrap, colWidthStyle]}>
                                                 <View style={s.itemCard}>
-                                                    <View style={s.thumbBox}>
-                                                        {imgUrl ? (
+                                                    <View style={[s.thumbBox, s.thumbBoxPoster]}>
+                                                        {imgSource ? (
                                                             <Image
-                                                                source={{ uri: imgUrl }}
+                                                                source={imgSource}
                                                                 style={s.thumbImg}
-                                                                resizeMode="cover"
+                                                                resizeMode="contain"
                                                             />
                                                         ) : (
                                                             <View style={s.thumbFallback}>
@@ -667,16 +696,16 @@ export const CampaignContentPickerModal: React.FC<CampaignContentPickerModalProp
 
                                 {sourceTab === 'journal_events' &&
                                     pagedEvents.map((ev) => {
-                                        const imgUrl = resolveEditorialImagePublicUrl(ev.hero_image_path);
+                                        const imgSource = resolveEditorialPreviewSource(ev.hero_image_path);
                                         return (
                                             <View key={ev.id} style={[s.cardWrap, colWidthStyle]}>
                                                 <View style={s.itemCard}>
-                                                    <View style={s.thumbBox}>
-                                                        {imgUrl ? (
+                                                    <View style={[s.thumbBox, s.thumbBoxPoster]}>
+                                                        {imgSource ? (
                                                             <Image
-                                                                source={{ uri: imgUrl }}
+                                                                source={imgSource}
                                                                 style={s.thumbImg}
-                                                                resizeMode="cover"
+                                                                resizeMode="contain"
                                                             />
                                                         ) : (
                                                             <View style={s.thumbFallback}>
@@ -927,6 +956,11 @@ const s = StyleSheet.create({
         height: 148,
         backgroundColor: '#F3ECE1',
         position: 'relative',
+    },
+    thumbBoxPoster: {
+        height: 196,
+        backgroundColor: '#EFE7DA',
+        paddingVertical: 6,
     },
     thumbImg: { width: '100%', height: '100%' },
     thumbFallback: {

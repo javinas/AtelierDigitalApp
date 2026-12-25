@@ -3,8 +3,14 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** M15 Campañas & Boletines (Email Marketing Parametrizable Zimbra/Resend/Brevo + Blindaje Legal Ley 1581 & Ley 2300) · M01–M14
-- **Fecha actualización:** 2026-12-25T14:54:00-05:00
-- **Avance actual (M15 · Selector Editorial Unificado Legado + The Journal y Vista Previa con Imagen en Vivo — `PASS`):**
+- **Fecha actualización:** 2026-12-25T15:06:00-05:00
+- **Avance actual (M15 · Fix Imágenes Locales de The Journal en Selector Editorial y Correos — `PASS`):**
+  - **`src/components/campaigns/CampaignContentPickerModal.tsx` & `CampaignsStudioScreen.tsx`:**
+    - Agregado mapa completo `LOCAL_EDITORIAL_PUBLIC_EMAIL_URLS` para las 6 imágenes locales de The Journal (`navidad-2026` + 5 pósters de Runway 7) y helpers `resolveEditorialPreviewSource` (renderizado local + producción con `resolveEditorialImageSource`) y `resolveEditorialEmailHttpsUrl` (URL HTTPS pública para Gmail/Outlook).
+    - Miniaturas de `Noticias & Prensa` y `Eventos Journal` actualizadas a `resizeMode="contain"` en marco marfil (`height: 196`) para mostrar las postales/pósters completos sin recorte.
+  - **`public/editorial/runway7/`:** Copiados los 5 pósters oficiales desde `assets/journal/runway7/` para servirlos públicamente bajo `https://www.bykatherinecarroll.com/editorial/runway7/...` al enviar correos reales.
+  - **Validación (`PASS`):** `npx eslint --quiet` (`Exit 0`) y `npx tsc --noEmit` (`Exit 0`).
+- **Avance previo (M15 · Selector Editorial Unificado Legado + The Journal y Vista Previa con Imagen en Vivo — `PASS`, commit `6565a84` y Vercel `dpl_H1UTT7B1ELpjEiMg6CnYufXVVK4X` `READY`):**
   - **Nuevo componente `src/components/campaigns/CampaignContentPickerModal.tsx`:**
     - Modal Obsidian + Marfil + Champagne Gold 100% responsive (1 col móvil, 2 cols tableta, 3 cols PC/portátil) con 3 pestañas (`🏛 Legado`, `📰 Noticias & Prensa`, `✦ Eventos Journal`), buscador instantáneo, filtros por Año/Categoría/Colección, toggle **Opción 1** (`Todas las Validadas (Modo B)` vs `Solo publicadas en /legado (Modo A)`), switch `Solo con foto (ideal email)`, tarjetas visuales con miniatura y paginación (`9` por página).
   - **Integración en `src/components/campaigns/CampaignsStudioScreen.tsx`:**

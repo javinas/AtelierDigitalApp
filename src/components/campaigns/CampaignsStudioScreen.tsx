@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Image,
+    ImageSourcePropType,
     Modal,
     Platform,
     ScrollView,
@@ -25,6 +26,8 @@ import {
     CampaignContentPickerModal,
     ContentPickerSourceTab,
     resolveArchiveCoverImageUrl,
+    resolveEditorialEmailHttpsUrl,
+    resolveEditorialPreviewSource,
     resolveJournalPostCoverUrl,
 } from './CampaignContentPickerModal';
 import {
@@ -53,7 +56,6 @@ import {
     MarketingTransportProvider,
     UnifiedAudienceContact,
 } from '../../types/marketingCampaigns';
-import { resolveEditorialImagePublicUrl } from '../../utils/editorialHelpers';
 import {
     computeCampaignRates,
     evaluateLey2300Window,
@@ -126,7 +128,7 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
         originLabel: string;
         title: string;
         subtitle: string;
-        thumbUrl: string | null;
+        thumbSource: ImageSourcePropType | null;
         tab: ContentPickerSourceTab;
     } | null>(null);
 
@@ -359,7 +361,7 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
             originLabel: 'THE JOURNAL · NOTICIA',
             title: post.title_es,
             subtitle: post.summary_es.slice(0, 95),
-            thumbUrl: pubImg || null,
+            thumbSource: resolveEditorialPreviewSource(post.cover_image_path),
             tab: 'journal_posts',
         });
         setBanner({ text: `Importado desde The Journal: "${post.title_es}".` });
@@ -371,7 +373,7 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
         setCPreheader(ev.summary_es.slice(0, 110));
         setCType('event');
         setCBody(ev.content_es || ev.summary_es);
-        const pubImg = resolveEditorialImagePublicUrl(ev.hero_image_path) || '';
+        const pubImg = resolveEditorialEmailHttpsUrl(ev.hero_image_path) || '';
         setCHeroUrl(pubImg);
         setCCtaLabel(ev.cta_label_es || 'Conocer el evento');
         setCCtaUrl('https://www.bykatherinecarroll.com/journal');
@@ -382,7 +384,7 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
             originLabel: 'THE JOURNAL · EVENTO',
             title: ev.title_es,
             subtitle: ev.location_name || ev.event_date?.slice(0, 10) || ev.event_time_label || ev.summary_es.slice(0, 90),
-            thumbUrl: pubImg || null,
+            thumbSource: resolveEditorialPreviewSource(ev.hero_image_path),
             tab: 'journal_events',
         });
         setBanner({ text: `Evento importado desde The Journal: "${ev.title_es}".` });
@@ -439,7 +441,7 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
             originLabel: yearPart ? `LEGADO · ${yearPart}` : 'LEGADO · ARCHIVO HISTÓRICO',
             title: displayTitle,
             subtitle: metaParts.join(' · ') || 'Pieza validada del Archivo Histórico',
-            thumbUrl: coverPhotoUrl || null,
+            thumbSource: coverPhotoUrl ? { uri: coverPhotoUrl } : null,
             tab: 'legado',
         });
         setBanner({
@@ -1088,11 +1090,11 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
 
                                     {importedSource ? (
                                         <View style={s.importedBanner}>
-                                            {importedSource.thumbUrl ? (
+                                            {importedSource.thumbSource ? (
                                                 <Image
-                                                    source={{ uri: importedSource.thumbUrl }}
+                                                    source={importedSource.thumbSource}
                                                     style={s.importedThumb}
-                                                    resizeMode="cover"
+                                                    resizeMode="contain"
                                                 />
                                             ) : (
                                                 <View style={s.importedThumbFallback}>
@@ -1418,10 +1420,12 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
                                         ) : null}
                                     </View>
                                 ) : null}
-                                {cHeroUrl.trim().startsWith('https://') ? (
+                                {importedSource?.thumbSource || cHeroUrl.trim().startsWith('https://') ? (
                                     <View style={s.previewHeroWrap}>
                                         <Image
-                                            source={{ uri: cHeroUrl.trim() }}
+                                            source={
+                                                importedSource?.thumbSource || { uri: cHeroUrl.trim() }
+                                            }
                                             style={s.previewHeroImg}
                                             resizeMode="contain"
                                         />
