@@ -3,8 +3,16 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** M15 Campañas & Boletines (Email Marketing Parametrizable Zimbra/Resend/Brevo + Blindaje Legal Ley 1581 & Ley 2300) · M01–M14
-- **Fecha actualización:** 2026-12-25T14:15:00-05:00
-- **Avance actual (M15 · Campañas & Boletines — Módulo Propio, Anti-Spam, Ley 1581/2012 & Ley 2300/2023 — `PASS` completo, migración y 4 Edge Functions en producción):**
+- **Fecha actualización:** 2026-12-25T14:54:00-05:00
+- **Avance actual (M15 · Selector Editorial Unificado Legado + The Journal y Vista Previa con Imagen en Vivo — `PASS`):**
+  - **Nuevo componente `src/components/campaigns/CampaignContentPickerModal.tsx`:**
+    - Modal Obsidian + Marfil + Champagne Gold 100% responsive (1 col móvil, 2 cols tableta, 3 cols PC/portátil) con 3 pestañas (`🏛 Legado`, `📰 Noticias & Prensa`, `✦ Eventos Journal`), buscador instantáneo, filtros por Año/Categoría/Colección, toggle **Opción 1** (`Todas las Validadas (Modo B)` vs `Solo publicadas en /legado (Modo A)`), switch `Solo con foto (ideal email)`, tarjetas visuales con miniatura y paginación (`9` por página).
+  - **Integración en `src/components/campaigns/CampaignsStudioScreen.tsx`:**
+    - Reemplazados los chips cortados del Paso 1 por accesos ejecutivos (`🏛 Importar desde Legado` + `📰 Importar desde The Journal`) y tarjeta resumen del elemento importado con miniatura, `Cambiar` y `✕`.
+    - `handleImportArchiveEntry`: autollena Título, Asunto, Preheader, Cuerpo (descripción editorial curada/concepto/silueta/paleta), URL de portada HTTPS y CTA con enlace a `/legado` (+ UTM automático para M13 GA4).
+    - **Vista Previa del Correo (Paso 3 derecha)** mejorada con franja de Asunto/Preheader e imagen de portada en vivo (`resizeMode="contain"`).
+  - **Validación (`PASS`):** `npx eslint --quiet` (`Exit 0`), `npx tsc --noEmit` (`Exit 0`), `npx expo export --platform web` (`Exit 0`, 1,371 módulos).
+- **Avance previo (M15 · Campañas & Boletines — Módulo Propio, Anti-Spam, Ley 1581/2012 & Ley 2300/2023 — `PASS` completo, commit `51a3056` y Vercel `dpl_85UJxiNip6zjP2PZnXzcmLb3oqae` `READY`):**
   - **Base de Datos (`supabase/migrations/20261225140000_email_campaigns_module_m15.sql` — aplicada con `supabase db push --remote`):**
     - Columnas no destructivas `marketing_email_opt_in BOOLEAN NOT NULL DEFAULT FALSE` en `clients`, `contact_inquiries` y `atelier_suppliers` (máximo blindaje legal: todos arrancan en `FALSE` salvo quienes ya habían marcado `MARKETING_OPT_IN` en `user_legal_consents`).
     - Tablas con RLS estricto: `marketing_email_preferences` (opt-in/baja global, `unsubscribe_token`, autogestión clienta por JWT), `marketing_email_config`, `marketing_email_secrets` (solo `service_role`), `marketing_campaigns`, `marketing_campaign_recipients`, `marketing_campaign_events` y RPC `recompute_marketing_campaign_stats(UUID)`.

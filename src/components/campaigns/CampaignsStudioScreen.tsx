@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
+    Image,
     Modal,
     Platform,
     ScrollView,
@@ -19,6 +20,13 @@ import {
 import { router } from 'expo-router';
 import * as XLSX from 'xlsx';
 import { fetchPublicEditorialBundle } from '../../services/editorialService';
+import { PublicBrandArchiveEntry } from '../../services/publicBrandArchiveService';
+import {
+    CampaignContentPickerModal,
+    ContentPickerSourceTab,
+    resolveArchiveCoverImageUrl,
+    resolveJournalPostCoverUrl,
+} from './CampaignContentPickerModal';
 import {
     deleteMarketingCampaign,
     dispatchCampaignBatch,
@@ -112,6 +120,15 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
     const [testEmail, setTestEmail] = useState('info@bykatherinecarroll.com');
     const [testSending, setTestSending] = useState(false);
     const [savingCampaign, setSavingCampaign] = useState(false);
+    const [pickerOpen, setPickerOpen] = useState(false);
+    const [pickerInitialTab, setPickerInitialTab] = useState<ContentPickerSourceTab>('legado');
+    const [importedSource, setImportedSource] = useState<{
+        originLabel: string;
+        title: string;
+        subtitle: string;
+        thumbUrl: string | null;
+        tab: ContentPickerSourceTab;
+    } | null>(null);
 
     // Audiencia filtros y modal consentimiento
     const [audSearch, setAudSearch] = useState('');
@@ -292,6 +309,7 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
         setCScheduleDate('');
         setCScheduleTime('09:30');
         setAiPrompt('');
+        setImportedSource(null);
     };
 
     const loadCampaignIntoComposer = (camp: MarketingCampaign, duplicate = false) => {
@@ -306,6 +324,7 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
         setCCtaUrl(camp.cta_url || '');
         setCJournalType(camp.journal_source_type || null);
         setCJournalId(camp.journal_source_id || null);
+        setImportedSource(null);
         setCSegments(
             Array.isArray(camp.target_segments) && camp.target_segments.length > 0
                 ? camp.target_segments
@@ -329,16 +348,20 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
         setCPreheader(post.summary_es.slice(0, 110));
         setCType(post.category === 'press_interviews' ? 'press' : 'article');
         setCBody(post.content_es || post.summary_es);
-        const pubImg =
-            post.cover_image_path === 'local:journal/navidad-2026'
-                ? 'https://www.bykatherinecarroll.com/editorial/navidad-2026-katherine-carroll.jpg'
-                : resolveEditorialImagePublicUrl(post.cover_image_path) || '';
+        const pubImg = resolveJournalPostCoverUrl(post) || '';
         setCHeroUrl(pubImg);
         setCCtaLabel('Leer publicación en The Journal');
         setCCtaUrl(`https://www.bykatherinecarroll.com/journal/${post.slug}`);
         setCJournalType('post');
         setCJournalId(post.id.startsWith('seed-') ? null : post.id);
         setCRequirePromo(false);
+        setImportedSource({
+            originLabel: 'THE JOURNAL · NOTICIA',
+            title: post.title_es,
+            subtitle: post.summary_es.slice(0, 95),
+            thumbUrl: pubImg || null,
+            tab: 'journal_posts',
+        });
         setBanner({ text: `Importado desde The Journal: "${post.title_es}".` });
     };
 
@@ -348,13 +371,82 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
         setCPreheader(ev.summary_es.slice(0, 110));
         setCType('event');
         setCBody(ev.content_es || ev.summary_es);
-        setCHeroUrl(resolveEditorialImagePublicUrl(ev.hero_image_path) || '');
+        const pubImg = resolveEditorialImagePublicUrl(ev.hero_image_path) || '';
+        setCHeroUrl(pubImg);
         setCCtaLabel(ev.cta_label_es || 'Conocer el evento');
         setCCtaUrl('https://www.bykatherinecarroll.com/journal');
         setCJournalType('event');
         setCJournalId(ev.id.startsWith('seed-') ? null : ev.id);
         setCRequirePromo(false);
+        setImportedSource({
+            originLabel: 'THE JOURNAL · EVENTO',
+            title: ev.title_es,
+            subtitle: ev.location_name || ev.event_date?.slice(0, 10) || ev.event_time_label || ev.summary_es.slice(0, 90),
+            thumbUrl: pubImg || null,
+            tab: 'journal_events',
+        });
         setBanner({ text: `Evento importado desde The Journal: "${ev.title_es}".` });
+    };
+
+    const handleImportArchiveEntry = (entry: PublicBrandArchiveEntry) => {
+        const displayTitle = (entry.design_name || entry.title || 'Pieza de Archivo').trim();
+        const yearPart = entry.archive_year ? `${entry.archive_year}` : '';
+        const metaParts = [entry.collection_name, entry.category, yearPart].filter(Boolean);
+        const preheaderText =
+            metaParts.length > 0
+                ? `${metaParts.join(' · ')} — Archivo Histórico By Katherine Carroll`
+                : 'Descubre una creación destacada de nuestro Legado de Alta Costura.';
+
+        const bodyParagraphs: string[] = [];
+        if (entry.editorial_description?.trim()) {
+            bodyParagraphs.push(entry.editorial_description.trim());
+        } else {
+            if (entry.concept?.trim()) bodyParagraphs.push(entry.concept.trim());
+            if (entry.silhouette_notes?.trim()) bodyParagraphs.push(entry.silhouette_notes.trim());
+            if (entry.original_caption?.trim() && bodyParagraphs.length === 0) {
+                bodyParagraphs.push(entry.original_caption.trim());
+            }
+        }
+        if (entry.color_palette && entry.color_palette.length > 0) {
+            bodyParagraphs.push(`Paleta cromática de la pieza: ${entry.color_palette.join(', ')}.`);
+        }
+        if (bodyParagraphs.length === 0) {
+            bodyParagraphs.push(
+                `Te compartimos "${displayTitle}", una creación emblemática de la trayectoria de By Katherine Carroll confeccionada en nuestro Atelier.`,
+            );
+        }
+
+        const coverPhotoUrl = resolveArchiveCoverImageUrl(entry) || '';
+        const hasVideoOnly =
+            !coverPhotoUrl && (entry.media || []).some((m) => m.media_type === 'video');
+
+        setCTitle(displayTitle);
+        setCSubject(
+            entry.collection_name
+                ? `✦ ${entry.collection_name} · ${displayTitle.slice(0, 52)}`
+                : `✦ Archivo & Legado · ${displayTitle.slice(0, 56)}`,
+        );
+        setCPreheader(preheaderText.slice(0, 120));
+        setCType('article');
+        setCBody(bodyParagraphs.join('\n\n'));
+        setCHeroUrl(coverPhotoUrl);
+        setCCtaLabel('Explorar pieza en nuestro Legado');
+        setCCtaUrl('https://www.bykatherinecarroll.com/legado');
+        setCJournalType(null);
+        setCJournalId(null);
+        setCRequirePromo(false);
+        setImportedSource({
+            originLabel: yearPart ? `LEGADO · ${yearPart}` : 'LEGADO · ARCHIVO HISTÓRICO',
+            title: displayTitle,
+            subtitle: metaParts.join(' · ') || 'Pieza validada del Archivo Histórico',
+            thumbUrl: coverPhotoUrl || null,
+            tab: 'legado',
+        });
+        setBanner({
+            text: hasVideoOnly
+                ? `Importado desde Legado: "${displayTitle}". Nota: esta pieza solo tiene Reel/video; agrega una URL de foto fija si deseas portada en el correo.`
+                : `Pieza importada desde Legado: "${displayTitle}".`,
+        });
     };
 
     const handleGenerateAi = async () => {
@@ -954,35 +1046,90 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
                     <View style={[s.composerGrid, isWide && s.composerGridWide]}>
                         {/* COLUMNA IZQUIERDA: FORMULARIO 3 PASOS */}
                         <View style={{ flex: 1.25, gap: 14 }}>
-                            {/* IMPORTAR DESDE THE JOURNAL + COPILOTO IA */}
+                            {/* IMPORTAR DESDE LEGADO O THE JOURNAL + COPILOTO IA */}
                             <View style={s.card}>
                                 <Text style={s.sectionEyebrow}>PASO 1 · CONTENIDO EDITORIAL O COMERCIAL</Text>
 
-                                {(journalPosts.length > 0 || journalEvents.length > 0) && (
-                                    <View style={{ gap: 6, marginBottom: 10 }}>
-                                        <Text style={s.fieldLabel}>Importar en 1 clic desde The Journal</Text>
-                                        <View style={s.chipsRow}>
-                                            {journalEvents.slice(0, 3).map((ev) => (
-                                                <TouchableOpacity
-                                                    key={ev.id}
-                                                    style={s.chip}
-                                                    onPress={() => handleImportJournalEvent(ev)}
-                                                >
-                                                    <Text style={s.chipText}>✦ Evento: {ev.title_es.slice(0, 30)}</Text>
-                                                </TouchableOpacity>
-                                            ))}
-                                            {journalPosts.slice(0, 4).map((p) => (
-                                                <TouchableOpacity
-                                                    key={p.id}
-                                                    style={s.chip}
-                                                    onPress={() => handleImportJournalPost(p)}
-                                                >
-                                                    <Text style={s.chipText}>📰 {p.title_es.slice(0, 32)}</Text>
-                                                </TouchableOpacity>
-                                            ))}
-                                        </View>
+                                <View style={s.importBox}>
+                                    <View style={s.importBoxHeader}>
+                                        <Text style={s.importBoxTitle}>
+                                            Importar contenido del Atelier (con buscador y filtros)
+                                        </Text>
+                                        <Text style={s.importBoxSub}>
+                                            Trae automáticamente foto, historia editorial y enlace UTM desde Legado o The Journal.
+                                        </Text>
                                     </View>
-                                )}
+                                    <View style={[s.importBtnsRow, isMobile && { flexDirection: 'column' }]}>
+                                        <TouchableOpacity
+                                            style={s.importBtnPrimary}
+                                            activeOpacity={0.85}
+                                            onPress={() => {
+                                                setPickerInitialTab('legado');
+                                                setPickerOpen(true);
+                                            }}
+                                        >
+                                            <Text style={s.importBtnPrimaryText}>
+                                                🏛 Importar desde Legado
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={s.importBtnSecondary}
+                                            activeOpacity={0.85}
+                                            onPress={() => {
+                                                setPickerInitialTab('journal_posts');
+                                                setPickerOpen(true);
+                                            }}
+                                        >
+                                            <Text style={s.importBtnSecondaryText}>
+                                                📰 Importar desde The Journal ({journalPosts.length + journalEvents.length})
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+
+                                    {importedSource ? (
+                                        <View style={s.importedBanner}>
+                                            {importedSource.thumbUrl ? (
+                                                <Image
+                                                    source={{ uri: importedSource.thumbUrl }}
+                                                    style={s.importedThumb}
+                                                    resizeMode="cover"
+                                                />
+                                            ) : (
+                                                <View style={s.importedThumbFallback}>
+                                                    <Text style={{ fontSize: 18 }}>✦</Text>
+                                                </View>
+                                            )}
+                                            <View style={{ flex: 1, gap: 2 }}>
+                                                <Text style={s.importedOrigin}>
+                                                    {importedSource.originLabel}
+                                                </Text>
+                                                <Text style={s.importedTitle} numberOfLines={2}>
+                                                    {importedSource.title}
+                                                </Text>
+                                                <Text style={s.importedSub} numberOfLines={1}>
+                                                    {importedSource.subtitle}
+                                                </Text>
+                                            </View>
+                                            <View style={s.importedActions}>
+                                                <TouchableOpacity
+                                                    style={s.miniActionBtn}
+                                                    onPress={() => {
+                                                        setPickerInitialTab(importedSource.tab);
+                                                        setPickerOpen(true);
+                                                    }}
+                                                >
+                                                    <Text style={s.miniActionBtnText}>Cambiar</Text>
+                                                </TouchableOpacity>
+                                                <TouchableOpacity
+                                                    style={s.miniActionBtnGhost}
+                                                    onPress={() => setImportedSource(null)}
+                                                >
+                                                    <Text style={s.miniActionBtnGhostText}>✕</Text>
+                                                </TouchableOpacity>
+                                            </View>
+                                        </View>
+                                    ) : null}
+                                </View>
 
                                 {/* Copiloto IA */}
                                 <View style={s.aiBox}>
@@ -1258,6 +1405,28 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
                                     <Text style={s.previewBrand}>BY KATHERINE CARROLL</Text>
                                     <Text style={s.previewSubBrand}>VISTA PREVIA DEL CORREO</Text>
                                 </View>
+                                {cSubject ? (
+                                    <View style={s.previewMetaStrip}>
+                                        <Text style={s.previewMetaLine} numberOfLines={1}>
+                                            <Text style={{ fontWeight: '800' }}>Asunto: </Text>
+                                            {cSubject}
+                                        </Text>
+                                        {cPreheader ? (
+                                            <Text style={s.previewMetaPre} numberOfLines={1}>
+                                                {cPreheader}
+                                            </Text>
+                                        ) : null}
+                                    </View>
+                                ) : null}
+                                {cHeroUrl.trim().startsWith('https://') ? (
+                                    <View style={s.previewHeroWrap}>
+                                        <Image
+                                            source={{ uri: cHeroUrl.trim() }}
+                                            style={s.previewHeroImg}
+                                            resizeMode="contain"
+                                        />
+                                    </View>
+                                ) : null}
                                 <View style={{ padding: 14, gap: 8 }}>
                                     <Text style={s.previewSubject}>
                                         {cTitle || cSubject || 'Título de tu campaña editorial'}
@@ -1724,6 +1893,18 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
                     </View>
                 </View>
             </Modal>
+
+            {/* MODAL SELECTOR EDITORIAL UNIFICADO (LEGADO + THE JOURNAL) */}
+            <CampaignContentPickerModal
+                visible={pickerOpen}
+                initialTab={pickerInitialTab}
+                journalPosts={journalPosts}
+                journalEvents={journalEvents}
+                onClose={() => setPickerOpen(false)}
+                onSelectArchiveEntry={handleImportArchiveEntry}
+                onSelectJournalPost={handleImportJournalPost}
+                onSelectJournalEvent={handleImportJournalEvent}
+            />
         </View>
     );
 };
@@ -1940,6 +2121,101 @@ const s = StyleSheet.create({
     previewHeader: { backgroundColor: '#171411', padding: 14, alignItems: 'center', borderBottomWidth: 2, borderBottomColor: '#C8A870' },
     previewBrand: { color: '#FAF6EE', fontSize: 15, fontWeight: '700', fontFamily: typography.serif, letterSpacing: 1 },
     previewSubBrand: { color: '#C8A870', fontSize: 9.5, fontWeight: '800', letterSpacing: 1.4, marginTop: 2 },
+    previewMetaStrip: {
+        backgroundColor: '#F3ECE0',
+        borderBottomWidth: 1,
+        borderBottomColor: '#E5DAC8',
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        gap: 2,
+    },
+    previewMetaLine: { fontSize: 11.5, color: '#2B241D' },
+    previewMetaPre: { fontSize: 11, color: '#7A6E61' },
+    previewHeroWrap: {
+        backgroundColor: '#EFE7DA',
+        borderBottomWidth: 1,
+        borderBottomColor: '#E5DAC8',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 8,
+    },
+    previewHeroImg: { width: '100%', height: 220 },
+    importBox: {
+        backgroundColor: '#FAF6EE',
+        borderWidth: 1,
+        borderColor: '#E0D0B5',
+        borderRadius: 10,
+        padding: 12,
+        gap: 10,
+        marginBottom: 8,
+    },
+    importBoxHeader: { gap: 2 },
+    importBoxTitle: { fontSize: 12.5, fontWeight: '800', color: '#171411' },
+    importBoxSub: { fontSize: 11.5, color: '#6E6359', lineHeight: 16 },
+    importBtnsRow: { flexDirection: 'row', gap: 8 },
+    importBtnPrimary: {
+        flex: 1,
+        backgroundColor: '#171411',
+        borderWidth: 1,
+        borderColor: '#C8A870',
+        borderRadius: 9,
+        paddingVertical: 10,
+        paddingHorizontal: 12,
+        alignItems: 'center',
+    },
+    importBtnPrimaryText: { color: '#F5E7CE', fontSize: 12, fontWeight: '800' },
+    importBtnSecondary: {
+        flex: 1,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#C8A870',
+        borderRadius: 9,
+        paddingVertical: 10,
+        paddingHorizontal: 12,
+        alignItems: 'center',
+    },
+    importBtnSecondaryText: { color: '#171411', fontSize: 12, fontWeight: '800' },
+    importedBanner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: '#D6BE93',
+        borderRadius: 9,
+        padding: 8,
+    },
+    importedThumb: { width: 52, height: 52, borderRadius: 6, backgroundColor: '#EFE7DA' },
+    importedThumbFallback: {
+        width: 52,
+        height: 52,
+        borderRadius: 6,
+        backgroundColor: '#F3ECE0',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    importedOrigin: { fontSize: 10, fontWeight: '800', color: '#8D6A35', letterSpacing: 0.7 },
+    importedTitle: { fontSize: 12.5, fontWeight: '700', color: '#171411', fontFamily: typography.serif },
+    importedSub: { fontSize: 11, color: '#6E6359' },
+    importedActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    miniActionBtn: {
+        paddingHorizontal: 9,
+        paddingVertical: 6,
+        borderRadius: 7,
+        backgroundColor: '#F3ECE0',
+        borderWidth: 1,
+        borderColor: '#D6BE93',
+    },
+    miniActionBtnText: { fontSize: 11, fontWeight: '700', color: '#171411' },
+    miniActionBtnGhost: {
+        paddingHorizontal: 8,
+        paddingVertical: 6,
+        borderRadius: 7,
+        backgroundColor: '#FDF3F2',
+        borderWidth: 1,
+        borderColor: '#E5B4AE',
+    },
+    miniActionBtnGhostText: { fontSize: 11, fontWeight: '700', color: '#9D3B32' },
     previewSubject: { fontSize: 16, fontWeight: '700', color: '#171411', fontFamily: typography.serif },
     previewBody: { fontSize: 12.5, lineHeight: 19, color: '#4A4036' },
     previewCta: { alignSelf: 'center', backgroundColor: '#171411', borderWidth: 1, borderColor: '#C8A870', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 6, marginTop: 4 },
