@@ -19,11 +19,13 @@ import type {
 
 export const PUBLIC_ROUTE_LABELS: Record<string, string> = {
     '/': 'Inicio · Atelier By Katherine Carroll',
+    '/inicio': 'Inicio · Atelier By Katherine Carroll',
     '/servicios': 'Servicios y Colecciones',
     '/diseno': 'Proceso de Diseño',
     '/creacion': 'Proceso de Creación',
     '/exclusividad': 'Exclusividad e Historia',
-    '/journal': 'The Journal · Índice Editorial',
+    '/legado': 'Legado · Archivo Histórico',
+    '/journal': 'The Journal · Eventos, Noticias y Prensa',
     '/contacto': 'Contacto y Citas',
     '/politica-privacidad': 'Política de Privacidad',
     '/aviso-privacidad': 'Aviso de Privacidad',
@@ -31,6 +33,18 @@ export const PUBLIC_ROUTE_LABELS: Record<string, string> = {
     '/terminos-condiciones': 'Términos y Condiciones',
     '/ia-transparencia': 'Transparencia de IA',
 };
+
+export const LEGAL_PUBLIC_ROUTES = new Set<string>([
+    '/politica-privacidad',
+    '/aviso-privacidad',
+    '/politica-cookies',
+    '/terminos-condiciones',
+    '/ia-transparencia',
+]);
+
+export function isLegalPublicRoute(rawPath?: string | null): boolean {
+    return LEGAL_PUBLIC_ROUTES.has(normalizeRoutePath(rawPath));
+}
 
 const EXACT_PUBLIC_ROUTES = new Set<string>(Object.keys(PUBLIC_ROUTE_LABELS));
 
@@ -123,11 +137,14 @@ export function isTrackablePublicRoute(rawPath?: string | null): boolean {
         return true;
     }
 
-    // Rutas dinámicas editoriales reales de The Journal
+    // Rutas dinámicas editoriales reales de The Journal y Legado
     if (/^\/journal\/[^/]+$/.test(path)) {
         return true;
     }
     if (/^\/journal\/evento\/[^/]+$/.test(path)) {
+        return true;
+    }
+    if (/^\/legado\/[^/]+$/.test(path)) {
         return true;
     }
 
@@ -311,10 +328,75 @@ export function normalizeTrafficBucket(source?: string | null, medium?: string |
     if (s.includes('whatsapp') || s === 'wa' || s.includes('wa.me')) {
         return 'WhatsApp';
     }
+    if (
+        s.includes('email_atelier') ||
+        s === 'email' ||
+        s.includes('newsletter') ||
+        s.includes('resend') ||
+        s.includes('brevo') ||
+        m === 'email' ||
+        (m === 'campaign' && s.includes('atelier'))
+    ) {
+        return 'Email / Campañas M15';
+    }
     if (s === '(direct)' || s === 'direct' || (!s && (m === '(none)' || m === 'none' || !m))) {
         return 'Tráfico directo';
     }
     return 'Otras referencias';
+}
+
+export function buildAnalyticsExecutiveInsight(report: WebAnalyticsReportResponse): string[] {
+    const bullets: string[] = [];
+    const summary = report.summary;
+    if (!summary || (summary.sessions === 0 && summary.pageViews === 0)) {
+        return [
+            'Aún no se registran visitas públicas en este período. A medida que lleguen visitas o clics desde Instagram y Campañas M15, verás aquí un resumen automático.',
+        ];
+    }
+
+    const pagesPerSession =
+        summary.pagesPerSession ??
+        (summary.sessions > 0 ? Math.round((summary.pageViews / summary.sessions) * 10) / 10 : 0);
+    bullets.push(
+        `Cada visita recorre en promedio ${pagesPerSession} página(s) durante ${formatEngagementDuration(summary.avgEngagementSeconds)}${
+            typeof summary.engagementRatePct === 'number'
+                ? ` (tasa de interacción: ${summary.engagementRatePct}%)`
+                : ''
+        }.`,
+    );
+
+    const topSource = [...(report.trafficSources || [])]
+        .filter((s) => s.sessions > 0)
+        .sort((a, b) => b.sessions - a.sessions)[0];
+    if (topSource) {
+        bullets.push(
+            `Tu principal origen de visitas es ${topSource.sourceBucket} (${topSource.sharePct}% · ${topSource.sessions} sesión(es)).`,
+        );
+    }
+
+    const topCommercialPage = (report.topPages || []).find(
+        (p) => p.path !== '/' && p.path !== '/inicio' && !isLegalPublicRoute(p.path),
+    );
+    if (topCommercialPage) {
+        bullets.push(
+            `Después del Inicio, la sección más consultada es "${resolvePublicPageTitle(topCommercialPage.path)}" (${topCommercialPage.pageViews} vistas).`,
+        );
+    }
+
+    const topGeo = (report.geoLocations || []).find((g) => g.sessions > 0);
+    if (topGeo) {
+        const place = topGeo.city && topGeo.city !== '(not set)' ? `${topGeo.city}, ${topGeo.country}` : topGeo.country;
+        bullets.push(`Principal ubicación de audiencia: ${place} (${topGeo.sharePct}% de sesiones).`);
+    }
+
+    const topDevice = [...(report.devices || [])]
+        .filter((d) => d.sessions > 0)
+        .sort((a, b) => b.sessions - a.sessions)[0];
+    if (topDevice) {
+        bullets.push(`El ${topDevice.sharePct}% de las sesiones ocurren desde ${topDevice.label.toLowerCase()}.`);
+    }
+
+    return bullets;
 }
 
 function escapeCsvCell(value: string | number): string {

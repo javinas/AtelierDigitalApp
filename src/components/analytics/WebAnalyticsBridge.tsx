@@ -52,10 +52,28 @@ export function WebAnalyticsBridge() {
             return;
         }
 
-        const onScroll = () => {
-            const docEl = document.documentElement;
-            const scrollTop = window.scrollY || docEl.scrollTop || 0;
-            const maxScrollable = (docEl.scrollHeight || 0) - window.innerHeight;
+        const onScroll = (event?: Event) => {
+            const target = event?.target as HTMLElement | Document | null;
+            let scrollTop = 0;
+            let maxScrollable = 0;
+
+            if (
+                target &&
+                target !== document &&
+                typeof (target as HTMLElement).scrollTop === 'number' &&
+                typeof (target as HTMLElement).scrollHeight === 'number' &&
+                typeof (target as HTMLElement).clientHeight === 'number' &&
+                (target as HTMLElement).scrollHeight - (target as HTMLElement).clientHeight > 100
+            ) {
+                const el = target as HTMLElement;
+                scrollTop = el.scrollTop;
+                maxScrollable = el.scrollHeight - el.clientHeight;
+            } else {
+                const docEl = document.documentElement;
+                scrollTop = window.scrollY || docEl.scrollTop || 0;
+                maxScrollable = (docEl.scrollHeight || 0) - window.innerHeight;
+            }
+
             if (maxScrollable <= 100) return;
             const pct = Math.round((scrollTop / maxScrollable) * 100);
             for (const threshold of SCROLL_THRESHOLDS) {
@@ -74,11 +92,13 @@ export function WebAnalyticsBridge() {
         };
 
         window.addEventListener('scroll', onScroll, { passive: true });
+        document.addEventListener('scroll', onScroll, { passive: true, capture: true });
         document.addEventListener('visibilitychange', onVisibilityChange);
         window.addEventListener('pagehide', onPageHide);
 
         return () => {
             window.removeEventListener('scroll', onScroll);
+            document.removeEventListener('scroll', onScroll, { capture: true });
             document.removeEventListener('visibilitychange', onVisibilityChange);
             window.removeEventListener('pagehide', onPageHide);
         };

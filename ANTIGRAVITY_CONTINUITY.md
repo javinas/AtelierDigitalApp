@@ -3,8 +3,31 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** M15 Campañas & Boletines (Email Marketing Parametrizable Zimbra/Resend/Brevo + Blindaje Legal Ley 1581 & Ley 2300) · M01–M14
-- **Fecha actualización:** 2026-12-25T15:52:00-05:00
-- **Avance actual (M11 · Paquete Completo: Integración M15 + Legado + M10 Habeas Data + M04 Diseño + Tarjeta Futura M16 E-commerce — `PASS`):**
+- **Fecha actualización:** 2026-12-25T16:38:00-05:00
+- **Avance actual (M13 · Paquete Completo: Corrección Visitantes/Usuarios, Títulos/Legado, Scroll RN-Web, Ubicación & Idioma, Atribución Email M15/UTM, Lectura Rápida y Excel `.xlsx` — `PASS`):**
+  - **Tipos, Helpers & Tracker (`src/types/webAnalytics.ts`, `src/utils/webAnalyticsHelpers.ts`, `src/services/webAnalyticsTracker.ts`, `src/components/analytics/WebAnalyticsBridge.tsx`):**
+    - Habilitado tracking de `/legado`, `/legado/*` e `/inicio` con títulos limpios en español y helper `isLegalPublicRoute`.
+    - Agregada fuente `'Email / Campañas M15'` en `normalizeTrafficBucket` (`email_atelier`, `newsletter`, `resend`, `brevo`), eventos `trackLegadoView` / `trackSeasonalGreetingInteraction` y generador puro `buildAnalyticsExecutiveInsight`.
+    - Corregido `WebAnalyticsBridge` con `document.addEventListener('scroll', ..., { capture: true })` para capturar scroll 25%/50%/75%/90% también dentro de `<ScrollView>` en React Native Web.
+  - **Edge Function GA4 (`supabase/functions/web-analytics-ga4/index.ts`):**
+    - Corregido doble conteo de usuarios en `topPages` consultando solo `pagePath` (sin duplicar por `pageTitle` histórico) + títulos amigables desde `PUBLIC_ROUTE_TITLES` + `engagementRate` y `pagesPerSession`.
+    - Añadido 3.er lote paralelo GA4: **Ubicación Geográfica** (`country`/`city`), **Idioma** (`language`) y **Campañas UTM** (`sessionSource`/`sessionMedium`/`sessionCampaignName`), más fuente `Email / Campañas M15` y eventos `legado_view` / `seasonal_greeting_interaction`.
+  - **Dashboard M13 (`src/components/analytics/WebAnalyticsModule.tsx`):**
+    - Agregada franja **`✦ LECTURA RÁPIDA DEL PERÍODO`** (`pág./sesión`, `% interacción` e interpretación en español), toggle **`Mostrar páginas legales`** en *3. Páginas Más Visitadas*, sección **`6. Ubicación Geográfica e Idioma`** bajo Dispositivos (eliminando el espacio en blanco), sección **`7. Rendimiento de Campañas (Email M15 & Enlaces UTM)`** y exportación a **Excel (`.xlsx`)** multi-hoja.
+  - **Validación (`PASS`):** `npx playwright test m13-analytics-upgrade.spec.ts` (`3/3 PASSED`), `npx eslint --quiet` (`Exit 0`), `npx tsc --noEmit` (`Exit 0`) y despliegue autorizado de `m11-integration-health` + `web-analytics-ga4`, GitHub y Vercel Production.
+- **Avance previo (M11 · Corrección de Datos Reales, Layout Balanceado sin Espacio Muerto, Hub Full-Width, Claridad Ejecutiva y Excel `.xlsx` — `PASS`):**
+  - **Corrección de datos reales (`src/services/executiveDashboardService.ts`, `supabase/functions/m11-integration-health/index.ts`):**
+    - `The Journal (M12)` corregido de `status='published'` a `publication_status='published'` (deja de mostrar `0 publicadas` y muestra las publicaciones reales).
+    - `Portal Zero-Trust (M09)` sincronizado con `client_registration_reviews` (`status='pending'`) para coincidir exactamente con el Radar de Alertas (`2 por aprobar` en vez de `0`).
+  - **Embudo y KPIs intuitivos (`src/components/executive/ExecutiveCharts.tsx`, `ExecutiveDashboardModule.tsx`):**
+    - Eliminado el confuso `400% paso` cuando entran clientas directas por WhatsApp/taller: ahora muestra `Multicanal (Web + Taller)`, etiqueta de período (`M13 → M06 · 30 días`) y guía rápida de lectura.
+    - Micro-explicaciones claras bajo cada KPI (`En curso hoy (todo el taller activo)`, `X entregada(s) de Y listas/cerradas` en Cumplimiento de Entregas, `Desde creación hasta entrega final` y `Clientas que han vuelto por otra prenda`).
+    - Exportación modernizada de CSV a **Excel `.xlsx`** multi-hoja (*Resumen Ejecutivo*, *Alertas*, *Integraciones*).
+  - **Eliminación del espacio blanco (X verde) + Hub Full-Width (`src/components/executive/IntegrationHubPanel.tsx`, `ExecutiveDashboardModule.tsx`):**
+    - `IntegrationHubPanel` movido a **ancho completo (`100%`)** en grilla responsive **1/2/3/4 columnas** (celular/tableta/portátil/PC), con filtros por categoría y atención (`Todos`, `⚠ Requieren atención`, `Marketing, Web & Legado`, `Taller, Diseño & Agenda`, `Portal, Correo & Legal`), íconos propios por módulo y textos completos sin truncar (`...`).
+    - Columna derecha balanceada con nueva tarjeta **`Pulso Editorial, Marketing & Legal`** (4 bloques clicables: M15, Legado, M12 Journal y M10 Legal).
+  - **Validación local (`PASS`):** `npx playwright test m11-executive-package.spec.ts` (`3/3 PASSED`), `npx eslint --quiet` (`Exit 0`), `npx tsc --noEmit` (`Exit 0`). Pendiente autorización del usuario para desplegar `m11-integration-health`, respaldar en GitHub y desplegar en Vercel.
+- **Avance previo (M11 · Paquete Completo: Integración M15 + Legado + M10 Habeas Data + M04 Diseño + Tarjeta Futura M16 E-commerce — `PASS`, commit `a3547d5` y Vercel `dpl_EhHbbxNEUhokeBy4WmHrsifXsxLN` `READY`):**
   - **`src/utils/executiveDashboardEngine.ts`:**
     - Extendida `buildActionableAlerts` (retrocompatible) con 5 alertas nuevas: **M10 Habeas Data** (`high`, prioridad #1 por plazos Ley 1581 de 10 y 15 días hábiles), **M15 Campañas programadas vencidas** (`medium`), **M15 Correos rebotados/quejas suprimidos** (`medium`), **M04 Creaciones activas sin boceto ni moodboard aprobado** (`info`) y **LEGADO Piezas en revisión/corrección** (`info`).
     - Agregado `photo_url?: string | null` a `CreationSliceRow`.

@@ -207,14 +207,13 @@ serve(async (req: Request): Promise<Response> => {
                 .select('id', { count: 'exact', head: true })
                 .eq('status', 'pending_review'),
             supabaseAdmin
-                .from('profiles')
+                .from('client_registration_reviews')
                 .select('id', { count: 'exact', head: true })
-                .eq('role', 'client')
-                .eq('portal_access_status', 'pending_approval'),
+                .eq('status', 'pending'),
             supabaseAdmin
                 .from('editorial_posts')
                 .select('id', { count: 'exact', head: true })
-                .eq('status', 'published'),
+                .eq('publication_status', 'published'),
             supabaseAdmin
                 .from('editorial_sources')
                 .select('id', { count: 'exact', head: true }),

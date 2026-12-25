@@ -17,6 +17,7 @@ import {
     View,
 } from 'react-native';
 import { router } from 'expo-router';
+import * as XLSX from 'xlsx';
 import { typography } from '../../theme/typography';
 import {
     buildExecutiveCsv,
@@ -184,25 +185,120 @@ export function ExecutiveDashboardModule({
         router.push(route as any);
     }, []);
 
-    const handleExportCsv = useCallback(async () => {
+    const handleExportExcel = useCallback(async () => {
         if (!snapshot) return;
-        const csvContent = buildExecutiveCsv(snapshot);
-        const filename = `atelier_m11_ejecutivo_${snapshot.period}_${snapshot.generatedAt.slice(0, 10)}.csv`;
+        const dateStamp = snapshot.generatedAt.slice(0, 10);
 
-        if (Platform.OS === 'web' && typeof document !== 'undefined') {
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-            const anchor = document.createElement('a');
-            anchor.href = url;
-            anchor.download = filename;
-            document.body.appendChild(anchor);
-            anchor.click();
-            document.body.removeChild(anchor);
-            URL.revokeObjectURL(url);
-            setExportNotice(`Reporte exportado: ${filename}`);
+        if (Platform.OS === 'web') {
+            const wb = XLSX.utils.book_new();
+            const resumenRows = [
+                {
+                    Seccion: 'Hero KPI',
+                    Indicador: 'Creaciones Activas (todo el taller)',
+                    Modulo: 'M03',
+                    Valor: snapshot.hero.activeCreationsCount,
+                    Detalle: 'Piezas en curso hoy (excluye canceladas y entregadas)',
+                },
+                {
+                    Seccion: 'Hero KPI',
+                    Indicador: 'Conversión de Cotizaciones',
+                    Modulo: 'M03',
+                    Valor:
+                        snapshot.hero.quoteConversionRate !== null
+                            ? `${snapshot.hero.quoteConversionRate}%`
+                            : 'Sin evaluar',
+                    Detalle: `${snapshot.hero.acceptedQuotesCount} aprobadas de ${snapshot.hero.evaluatedQuotesCount}`,
+                },
+                {
+                    Seccion: 'Hero KPI',
+                    Indicador: 'Precisión de Calce 1ª Prueba',
+                    Modulo: 'M06',
+                    Valor:
+                        snapshot.hero.firstTimeFitAccuracyPct !== null
+                            ? `${snapshot.hero.firstTimeFitAccuracyPct}%`
+                            : 'Sin pruebas',
+                    Detalle: `${snapshot.hero.evaluatedFittingsCount} sesión(es) evaluadas`,
+                },
+                {
+                    Seccion: 'Hero KPI',
+                    Indicador: 'Integraciones Operativas',
+                    Modulo: 'M11',
+                    Valor: `${snapshot.hero.healthyIntegrationsCount} / ${snapshot.hero.totalRealIntegrationsCount}`,
+                    Detalle: 'Conectores reales operando normal',
+                },
+                {
+                    Seccion: 'Comercial',
+                    Indicador: 'Ticket Promedio Cotizaciones',
+                    Modulo: 'M03/M07',
+                    Valor: formatCopCompact(snapshot.hero.averageTicketCop),
+                    Detalle: 'Promedio por cotización evaluada en el período',
+                },
+                {
+                    Seccion: 'Comercial',
+                    Indicador: 'Cumplimiento de Entregas',
+                    Modulo: 'M06',
+                    Valor:
+                        snapshot.hero.deliveryCompliancePct !== null
+                            ? `${snapshot.hero.deliveryCompliancePct}%`
+                            : 'Sin cierres',
+                    Detalle: 'Entregadas respecto a piezas listas o cerradas',
+                },
+                {
+                    Seccion: 'Operación',
+                    Indicador: 'Tiempo Promedio de Ciclo',
+                    Modulo: 'M03/M06',
+                    Valor: snapshot.avgCycleDays !== null ? `${snapshot.avgCycleDays} días` : 'Sin datos',
+                    Detalle: 'Desde creación hasta entrega final',
+                },
+                {
+                    Seccion: 'Operación',
+                    Indicador: 'Retención VIP (2+ piezas)',
+                    Modulo: 'M01/M03',
+                    Valor:
+                        snapshot.vipRetentionPct !== null
+                            ? `${snapshot.vipRetentionPct}% (${snapshot.vipRepeatClientsCount} clienta(s))`
+                            : 'Sin datos',
+                    Detalle: 'Clientas con 2 o más encargos',
+                },
+            ];
+            const wsResumen = XLSX.utils.json_to_sheet(resumenRows);
+            wsResumen['!cols'] = [{ wch: 14 }, { wch: 34 }, { wch: 10 }, { wch: 22 }, { wch: 46 }];
+            XLSX.utils.book_append_sheet(wb, wsResumen, 'Resumen Ejecutivo');
+
+            const wsAlertas = XLSX.utils.json_to_sheet(
+                snapshot.alerts.length > 0
+                    ? snapshot.alerts.map((a) => ({
+                          Prioridad: a.severity.toUpperCase(),
+                          Modulo: a.moduleCode,
+                          Alerta: a.title,
+                          Cantidad: a.count,
+                          Detalle: a.description,
+                      }))
+                    : [{ Prioridad: 'OK', Modulo: 'M11', Alerta: 'Sin alertas activas', Cantidad: 0, Detalle: 'Todo al día' }],
+            );
+            wsAlertas['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 36 }, { wch: 10 }, { wch: 52 }];
+            XLSX.utils.book_append_sheet(wb, wsAlertas, 'Alertas');
+
+            const wsInt = XLSX.utils.json_to_sheet(
+                snapshot.integrations.map((c) => ({
+                    Modulo: c.moduleCode,
+                    Conector: c.name,
+                    Tipo: c.category === 'real' ? 'Activo' : 'Próxima fase',
+                    Estado: c.statusLabel,
+                    Indicador: c.metricBadge || '',
+                    Resumen: c.summary,
+                })),
+            );
+            wsInt['!cols'] = [{ wch: 10 }, { wch: 28 }, { wch: 14 }, { wch: 18 }, { wch: 24 }, { wch: 56 }];
+            XLSX.utils.book_append_sheet(wb, wsInt, 'Integraciones');
+
+            const filename = `atelier_m11_ejecutivo_${snapshot.period}_${dateStamp}.xlsx`;
+            XLSX.writeFile(wb, filename);
+            setExportNotice(`Excel descargado: ${filename}`);
             return;
         }
 
+        const csvContent = buildExecutiveCsv(snapshot);
         await Share.share({
             title: 'Reporte Ejecutivo M11 · Atelier Digital',
             message: csvContent,
@@ -301,12 +397,12 @@ export function ExecutiveDashboardModule({
 
                             <TouchableOpacity
                                 style={styles.exportActionBtn}
-                                onPress={() => void handleExportCsv()}
+                                onPress={() => void handleExportExcel()}
                                 activeOpacity={0.85}
                                 disabled={!snapshot}
                             >
                                 <ExecutiveIcon name="export" size={15} color="#171411" fillAccent="transparent" />
-                                <Text style={styles.exportActionText}>CSV</Text>
+                                <Text style={styles.exportActionText}>Excel</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
@@ -382,7 +478,9 @@ export function ExecutiveDashboardModule({
                                                 <Text style={styles.kpiValue}>
                                                     {snapshot.hero.activeCreationsCount}
                                                 </Text>
-                                                <Text style={styles.kpiHint}>Piezas en curso hoy</Text>
+                                                <Text style={styles.kpiHint}>
+                                                    En curso hoy (todo el taller activo)
+                                                </Text>
                                             </View>
                                             <HeroSparklineSvg points={snapshot.hero.creationsTrendPoints} />
                                         </View>
@@ -432,7 +530,7 @@ export function ExecutiveDashboardModule({
                                                 </Text>
                                                 <Text style={styles.kpiHint}>
                                                     {snapshot.hero.evaluatedFittingsCount > 0
-                                                        ? `${snapshot.hero.evaluatedFittingsCount} sesión(es) evaluadas`
+                                                        ? `${snapshot.hero.evaluatedFittingsCount} prueba(s) sin ajustes críticos`
                                                         : 'Pendiente registro M06'}
                                                 </Text>
                                             </View>
@@ -457,7 +555,16 @@ export function ExecutiveDashboardModule({
                                                     {snapshot.hero.healthyIntegrationsCount} /{' '}
                                                     {snapshot.hero.totalRealIntegrationsCount}
                                                 </Text>
-                                                <Text style={styles.kpiHint}>Conectores reales operativos</Text>
+                                                <Text style={styles.kpiHint}>
+                                                    {snapshot.hero.totalRealIntegrationsCount -
+                                                        snapshot.hero.healthyIntegrationsCount >
+                                                    0
+                                                        ? `${snapshot.hero.healthyIntegrationsCount} normales · ${
+                                                              snapshot.hero.totalRealIntegrationsCount -
+                                                              snapshot.hero.healthyIntegrationsCount
+                                                          } con acción sugerida`
+                                                        : 'Todas las conexiones operando normal'}
+                                                </Text>
                                             </View>
                                             <ExecutiveIcon name="shield" size={26} color="#5B7562" fillAccent="rgba(91,117,98,0.2)" />
                                         </View>
@@ -465,13 +572,14 @@ export function ExecutiveDashboardModule({
                                 </View>
                             </View>
 
-                            {/* GRID PRINCIPAL 60 / 40 EN DESKTOP */}
+                            {/* GRID PRINCIPAL BALANCEADO 56 / 44 EN DESKTOP (SIN ESPACIO MUERTO) */}
                             <View style={[styles.mainGrid, !isTwoCol && styles.mainGridStacked]}>
                                 <View style={isTwoCol ? styles.leftCol : styles.fullCol}>
                                     <ExecutiveFunnelChartSvg
                                         stages={snapshot.funnel}
                                         roleMode={roleMode}
                                         isCompact={isMobile}
+                                        periodLabel={EXECUTIVE_PERIOD_LABELS[period]}
                                         onNavigateStage={handleNavigate}
                                     />
 
@@ -490,12 +598,15 @@ export function ExecutiveDashboardModule({
                                         }
                                     />
 
-                                    {/* Tarjeta compacta de cierre comercial sin duplicar M07 */}
+                                    {/* Tarjeta explicativa de cierre comercial sin duplicar M07 */}
                                     <View style={styles.commercialStripCard}>
                                         <View style={styles.commercialMetric}>
                                             <Text style={styles.commercialLabel}>TICKET PROMEDIO (COTIZACIONES)</Text>
                                             <Text style={styles.commercialValue}>
                                                 {formatCopCompact(snapshot.hero.averageTicketCop)}
+                                            </Text>
+                                            <Text style={styles.commercialHint}>
+                                                Promedio por cotización en el período
                                             </Text>
                                         </View>
                                         <View style={styles.commercialDivider} />
@@ -505,6 +616,19 @@ export function ExecutiveDashboardModule({
                                                 {snapshot.hero.deliveryCompliancePct !== null
                                                     ? `${snapshot.hero.deliveryCompliancePct}%`
                                                     : 'Sin cierres'}
+                                            </Text>
+                                            <Text style={styles.commercialHint}>
+                                                {(() => {
+                                                    const delivered =
+                                                        snapshot.stageFlow.find((s) => s.key === 'completed')
+                                                            ?.count ?? 0;
+                                                    const ready =
+                                                        snapshot.stageFlow.find((s) => s.key === 'approved')
+                                                            ?.count ?? 0;
+                                                    return delivered + ready > 0
+                                                        ? `${delivered} entregada(s) de ${delivered + ready} listas/cerradas`
+                                                        : 'Entregadas frente a piezas listas';
+                                                })()}
                                             </Text>
                                         </View>
                                         <TouchableOpacity
@@ -530,17 +654,90 @@ export function ExecutiveDashboardModule({
                                         onNavigate={handleNavigate}
                                     />
 
-                                    <IntegrationHubPanel
-                                        connectors={snapshot.integrations}
-                                        roleMode={roleMode}
-                                        isCompact={isMobile}
-                                        probingLive={probingLive}
-                                        healthBackendMode={snapshot.healthBackendMode}
-                                        onRunLiveProbes={() => void loadDashboard(true)}
-                                        onNavigate={handleNavigate}
-                                    />
+                                    {/* Tarjeta complementaria: Pulso Editorial, Marketing & Cumplimiento */}
+                                    <View style={styles.brandPulseCard}>
+                                        <View style={styles.brandPulseHeader}>
+                                            <View>
+                                                <Text style={styles.brandPulseTitle}>
+                                                    Pulso Editorial, Marketing & Legal
+                                                </Text>
+                                                <Text style={styles.brandPulseSub}>
+                                                    Resumen rápido de canales de marca y blindaje normativo
+                                                </Text>
+                                            </View>
+                                        </View>
+                                        <View style={styles.brandPulseGrid}>
+                                            {[
+                                                'campaigns_m15',
+                                                'brand_archive_legado',
+                                                'editorial_journal',
+                                                'security_legal_m10',
+                                            ]
+                                                .map((id) =>
+                                                    snapshot.integrations.find((c) => c.id === id),
+                                                )
+                                                .filter((c): c is NonNullable<typeof c> => Boolean(c))
+                                                .map((conn) => {
+                                                    const target =
+                                                        roleMode === 'admin'
+                                                            ? conn.adminTargetRoute || conn.designerRoute
+                                                            : conn.designerRoute;
+                                                    const needsAttention = conn.status !== 'operational';
+                                                    return (
+                                                        <TouchableOpacity
+                                                            key={conn.id}
+                                                            style={[
+                                                                styles.brandPulseTile,
+                                                                isMobile && { width: '100%' },
+                                                                needsAttention &&
+                                                                    styles.brandPulseTileWarn,
+                                                            ]}
+                                                            activeOpacity={0.84}
+                                                            onPress={() => target && handleNavigate(target)}
+                                                        >
+                                                            <View style={styles.brandPulseTileTop}>
+                                                                <Text style={styles.brandPulseCode}>
+                                                                    {conn.moduleCode}
+                                                                </Text>
+                                                                <Text
+                                                                    style={[
+                                                                        styles.brandPulseStatus,
+                                                                        needsAttention && {
+                                                                            color: '#9C5D1A',
+                                                                        },
+                                                                    ]}
+                                                                >
+                                                                    {conn.statusLabel}
+                                                                </Text>
+                                                            </View>
+                                                            <Text style={styles.brandPulseName}>
+                                                                {conn.name}
+                                                            </Text>
+                                                            <Text style={styles.brandPulseMetric}>
+                                                                {conn.metricBadge || conn.statusLabel}
+                                                            </Text>
+                                                            <Text style={styles.brandPulseDesc}>
+                                                                {conn.summary}
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    );
+                                                })}
+                                        </View>
+                                    </View>
                                 </View>
                             </View>
+
+                            {/* SECCIÓN INFERIOR DE ANCHO COMPLETO (100%): CENTRO DE INTEGRACIONES */}
+                            <IntegrationHubPanel
+                                connectors={snapshot.integrations}
+                                roleMode={roleMode}
+                                isCompact={isMobile}
+                                viewportWidth={effectiveWidth}
+                                probingLive={probingLive}
+                                healthBackendMode={snapshot.healthBackendMode}
+                                onRunLiveProbes={() => void loadDashboard(true)}
+                                onNavigate={handleNavigate}
+                            />
 
                             {snapshot.warnings.length > 0 ? (
                                 <View style={styles.warningBox}>
@@ -559,7 +756,7 @@ export function ExecutiveDashboardModule({
                                     Última actualización (Bogotá): {formatBogotaTimestamp(snapshot.generatedAt)}
                                 </Text>
                                 <Text style={styles.footerText}>
-                                    Fuentes reales M01–M09 & M13 · Aislado de M14 · Cero secretos expuestos
+                                    Fuentes reales M01–M13, M15 & Legado · Aislado de M14 · Cero secretos expuestos
                                 </Text>
                             </View>
                         </View>
@@ -947,6 +1144,91 @@ const styles = StyleSheet.create({
         fontWeight: '700',
         fontSize: 18,
         color: '#171411',
+    },
+    commercialHint: {
+        fontFamily: typography.sans,
+        fontSize: 11,
+        color: '#766B62',
+    },
+    brandPulseCard: {
+        backgroundColor: '#F5EDE2',
+        borderRadius: 18,
+        padding: 16,
+        borderWidth: 1,
+        borderColor: '#E6D9C8',
+        gap: 12,
+    },
+    brandPulseHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    brandPulseTitle: {
+        fontFamily: typography.serif,
+        fontWeight: '700',
+        fontSize: 17,
+        color: '#171411',
+    },
+    brandPulseSub: {
+        fontFamily: typography.sans,
+        fontSize: 12,
+        color: '#766B62',
+        marginTop: 2,
+    },
+    brandPulseGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    brandPulseTile: {
+        width: '48.2%',
+        backgroundColor: '#FFFDF9',
+        borderRadius: 12,
+        padding: 12,
+        borderWidth: 1,
+        borderColor: '#E5D8C5',
+        gap: 4,
+    },
+    brandPulseTileWarn: {
+        borderColor: '#D6B172',
+        backgroundColor: '#FDF8EE',
+    },
+    brandPulseTileTop: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 6,
+    },
+    brandPulseCode: {
+        fontFamily: typography.sans,
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#8A6A4A',
+        letterSpacing: 0.7,
+    },
+    brandPulseStatus: {
+        fontFamily: typography.sans,
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#3F6A4F',
+    },
+    brandPulseName: {
+        fontFamily: typography.serif,
+        fontWeight: '700',
+        fontSize: 14,
+        color: '#171411',
+    },
+    brandPulseMetric: {
+        fontFamily: typography.sans,
+        fontWeight: '700',
+        fontSize: 12,
+        color: '#8A6A4A',
+    },
+    brandPulseDesc: {
+        fontFamily: typography.sans,
+        fontSize: 11.5,
+        color: '#63584F',
+        lineHeight: 16,
     },
     commercialDivider: {
         width: 1,

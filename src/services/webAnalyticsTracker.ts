@@ -427,6 +427,18 @@ export function trackImageInteraction(contextSlug: string, imageKind: string): b
     });
 }
 
+export function trackLegadoView(pieceTitleOrSlug: string): boolean {
+    return dispatchGtagEvent('legado_view', {
+        content_slug: pieceTitleOrSlug,
+    });
+}
+
+export function trackSeasonalGreetingInteraction(action: string): boolean {
+    return dispatchGtagEvent('seasonal_greeting_interaction', {
+        interaction_action: action,
+    });
+}
+
 /**
  * Utilidad solo para tests unitarios en memoria para reiniciar estado entre casos.
  */

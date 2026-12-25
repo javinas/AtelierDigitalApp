@@ -38,6 +38,8 @@ export interface AnalyticsKpiSummary {
     avgEngagementSeconds: number;
     previousAvgEngagementSeconds: number;
     avgEngagementChangePct: number | null;
+    pagesPerSession?: number;
+    engagementRatePct?: number | null;
 }
 
 export interface AnalyticsTimeSeriesPoint {
@@ -62,6 +64,7 @@ export type TrafficSourceBucketName =
     | 'Instagram'
     | 'Facebook'
     | 'WhatsApp'
+    | 'Email / Campañas M15'
     | 'Tráfico directo'
     | 'Otras referencias';
 
@@ -116,6 +119,31 @@ export interface AnalyticsDeviceRow {
     sharePct: number;
 }
 
+export interface AnalyticsGeoRow {
+    country: string;
+    city: string;
+    visitors: number;
+    sessions: number;
+    sharePct: number;
+}
+
+export interface AnalyticsLanguageRow {
+    language: string;
+    label: string;
+    visitors: number;
+    sessions: number;
+    sharePct: number;
+}
+
+export interface AnalyticsUtmCampaignRow {
+    source: string;
+    medium: string;
+    campaign: string;
+    sessions: number;
+    visitors: number;
+    engagementRatePct: number | null;
+}
+
 export interface AnalyticsConfigStatus {
     hasPropertyId: boolean;
     hasServiceAccount: boolean;
@@ -140,4 +168,7 @@ export interface WebAnalyticsReportResponse {
     trafficSources?: AnalyticsTrafficSourceRow[];
     behavior?: AnalyticsBehaviorSection;
     devices?: AnalyticsDeviceRow[];
+    geoLocations?: AnalyticsGeoRow[];
+    languages?: AnalyticsLanguageRow[];
+    utmCampaigns?: AnalyticsUtmCampaignRow[];
 }

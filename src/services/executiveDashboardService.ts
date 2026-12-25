@@ -585,7 +585,7 @@ export async function fetchExecutiveDashboardSnapshot(params: {
         supabase
             .from('editorial_posts')
             .select('id', { count: 'exact', head: true })
-            .eq('status', 'published'),
+            .eq('publication_status', 'published'),
         fetchRegistrationReviews(),
         fetchWebAnalyticsReport({ range: ga4Range, viewerRole: params.roleMode }),
         supabase.functions.invoke('fetch-live-trm', { body: {} }),
@@ -968,9 +968,28 @@ export async function fetchExecutiveDashboardSnapshot(params: {
 
     if (edgeHealthOk) {
         const edgePayload = healthFnSettled.value.data as M11IntegrationHealthResponse;
-        const baseFromEdge = edgePayload.connectors.map((c) =>
-            params.roleMode === 'admin' ? c : { ...c, adminDetails: null },
-        );
+        const baseFromEdge = edgePayload.connectors.map((c) => {
+            let synced = params.roleMode === 'admin' ? c : { ...c, adminDetails: null };
+            if (synced.id === 'editorial_journal' && publishedPostsCount > 0) {
+                synced = {
+                    ...synced,
+                    metricBadge: `${publishedPostsCount} publicadas`,
+                    summary: `${publishedPostsCount} publicación(es) editoriales visibles en la web pública (/journal y Landing).`,
+                };
+            }
+            if (synced.id === 'portal_zero_trust_m09') {
+                synced = {
+                    ...synced,
+                    status: pendingRegistrationsCount > 0 ? 'attention' : synced.status,
+                    statusLabel:
+                        pendingRegistrationsCount > 0
+                            ? `${pendingRegistrationsCount} por aprobar`
+                            : synced.statusLabel,
+                    summary: `${activePortalsCount} portal(es) activos · ${pendingRegistrationsCount} registro(s) landing por aprobar · ${pendingPortalInteractionsCount} interacción(es) pendientes.`,
+                };
+            }
+            return synced;
+        });
         integrations = mergeExecutiveConnectors(baseFromEdge, extendedConnectors);
         if (edgePayload.warnings?.length) {
             warnings.push(...edgePayload.warnings);

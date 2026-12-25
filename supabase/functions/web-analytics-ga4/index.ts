@@ -22,20 +22,38 @@ const DATA_SOURCE_LABEL = 'Google Analytics 4 (Data API v1beta)';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GA4_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly';
 
-const PUBLIC_EXACT_ROUTES = new Set<string>([
-    '/',
-    '/servicios',
-    '/diseno',
-    '/creacion',
-    '/exclusividad',
-    '/journal',
-    '/contacto',
-    '/politica-privacidad',
-    '/aviso-privacidad',
-    '/politica-cookies',
-    '/terminos-condiciones',
-    '/ia-transparencia',
-]);
+const PUBLIC_ROUTE_TITLES: Record<string, string> = {
+    '/': 'Inicio · Atelier By Katherine Carroll',
+    '/inicio': 'Inicio · Atelier By Katherine Carroll',
+    '/servicios': 'Servicios y Colecciones',
+    '/diseno': 'Proceso de Diseño',
+    '/creacion': 'Proceso de Creación',
+    '/exclusividad': 'Exclusividad e Historia',
+    '/legado': 'Legado · Archivo Histórico',
+    '/journal': 'The Journal · Eventos, Noticias y Prensa',
+    '/contacto': 'Contacto y Citas',
+    '/politica-privacidad': 'Política de Privacidad',
+    '/aviso-privacidad': 'Aviso de Privacidad',
+    '/politica-cookies': 'Política de Cookies',
+    '/terminos-condiciones': 'Términos y Condiciones',
+    '/ia-transparencia': 'Transparencia de IA',
+};
+
+const PUBLIC_EXACT_ROUTES = new Set<string>(Object.keys(PUBLIC_ROUTE_TITLES));
+
+function resolveFriendlyTitle(path: string): string {
+    if (PUBLIC_ROUTE_TITLES[path]) return PUBLIC_ROUTE_TITLES[path];
+    if (path.startsWith('/journal/evento/')) {
+        return `Evento Journal · ${decodeURIComponent(path.replace('/journal/evento/', '')).replace(/-/g, ' ')}`;
+    }
+    if (path.startsWith('/journal/')) {
+        return `Artículo Journal · ${decodeURIComponent(path.replace('/journal/', '')).replace(/-/g, ' ')}`;
+    }
+    if (path.startsWith('/legado/')) {
+        return `Legado · ${decodeURIComponent(path.replace('/legado/', '')).replace(/-/g, ' ')}`;
+    }
+    return path;
+}
 
 const PRIVATE_PREFIXES = [
     '/(admin)',
@@ -102,7 +120,11 @@ function isPublicCommercialPath(rawPath: string): boolean {
         }
     }
     if (PUBLIC_EXACT_ROUTES.has(p)) return true;
-    return /^\/journal\/[^/]+$/.test(p) || /^\/journal\/evento\/[^/]+$/.test(p);
+    return (
+        /^\/journal\/[^/]+$/.test(p) ||
+        /^\/journal\/evento\/[^/]+$/.test(p) ||
+        /^\/legado\/[^/]+$/.test(p)
+    );
 }
 
 function base64UrlEncode(input: Uint8Array | string): string {
@@ -254,6 +276,17 @@ function normalizeTrafficBucket(source: string, medium: string) {
     if (s.includes('instagram') || s === 'ig') return 'Instagram';
     if (s.includes('facebook') || s === 'fb') return 'Facebook';
     if (s.includes('whatsapp') || s === 'wa' || s.includes('wa.me')) return 'WhatsApp';
+    if (
+        s.includes('email_atelier') ||
+        s === 'email' ||
+        s.includes('newsletter') ||
+        s.includes('resend') ||
+        s.includes('brevo') ||
+        m === 'email' ||
+        (m === 'campaign' && s.includes('atelier'))
+    ) {
+        return 'Email / Campañas M15';
+    }
     if (s === '(direct)' || s === 'direct' || (!s && (m === '(none)' || m === 'none' || !m))) {
         return 'Tráfico directo';
     }
@@ -367,7 +400,7 @@ serve(async (req: Request): Promise<Response> => {
                 body: JSON.stringify({ requests: batchRequests }),
             });
 
-        const [ga4Res1, ga4Res2] = await Promise.all([
+        const [ga4Res1, ga4Res2, ga4Res3] = await Promise.all([
             runBatch([
                 // 0: Resumen KPI actual + anterior
                 {
@@ -377,6 +410,7 @@ serve(async (req: Request): Promise<Response> => {
                         { name: 'sessions' },
                         { name: 'screenPageViews' },
                         { name: 'userEngagementDuration' },
+                        { name: 'engagementRate' },
                     ],
                 },
                 // 1: Evolución diaria (actual y anterior por índice/fecha)
@@ -390,10 +424,10 @@ serve(async (req: Request): Promise<Response> => {
                     orderBys: [{ dimension: { dimensionName: 'date' } }],
                     limit: 400,
                 },
-                // 2: Páginas más visitadas
+                // 2: Páginas más visitadas (solo pagePath para NO duplicar usuarios por cambios de título)
                 {
                     dateRanges: [{ startDate, endDate }],
-                    dimensions: [{ name: 'pagePath' }, { name: 'pageTitle' }],
+                    dimensions: [{ name: 'pagePath' }],
                     metrics: [
                         { name: 'screenPageViews' },
                         { name: 'activeUsers' },
@@ -445,6 +479,46 @@ serve(async (req: Request): Promise<Response> => {
                     limit: 30,
                 },
             ]),
+            runBatch([
+                // 7: Ubicación Geográfica (País y Ciudad agregados)
+                {
+                    dateRanges: [{ startDate, endDate }],
+                    dimensions: [{ name: 'country' }, { name: 'city' }],
+                    metrics: [
+                        { name: 'activeUsers' },
+                        { name: 'sessions' },
+                    ],
+                    orderBys: [{ metric: { metricName: 'sessions' }, desc: true }],
+                    limit: 15,
+                },
+                // 8: Idioma del navegador (ES / EN / otros)
+                {
+                    dateRanges: [{ startDate, endDate }],
+                    dimensions: [{ name: 'language' }],
+                    metrics: [
+                        { name: 'activeUsers' },
+                        { name: 'sessions' },
+                    ],
+                    orderBys: [{ metric: { metricName: 'sessions' }, desc: true }],
+                    limit: 8,
+                },
+                // 9: Campañas UTM (Email M15, Instagram, Runway 7, etc.)
+                {
+                    dateRanges: [{ startDate, endDate }],
+                    dimensions: [
+                        { name: 'sessionSource' },
+                        { name: 'sessionMedium' },
+                        { name: 'sessionCampaignName' },
+                    ],
+                    metrics: [
+                        { name: 'sessions' },
+                        { name: 'activeUsers' },
+                        { name: 'engagementRate' },
+                    ],
+                    orderBys: [{ metric: { metricName: 'sessions' }, desc: true }],
+                    limit: 20,
+                },
+            ]),
         ]);
 
         if (!ga4Res1.ok || !ga4Res2.ok) {
@@ -471,17 +545,20 @@ serve(async (req: Request): Promise<Response> => {
             }, 502);
         }
 
-        const [ga4Data1, ga4Data2] = (await Promise.all([
+        const [ga4Data1, ga4Data2, ga4Data3] = (await Promise.all([
             ga4Res1.json(),
             ga4Res2.json(),
-        ])) as [{ reports?: any[] }, { reports?: any[] }];
+            ga4Res3.ok ? ga4Res3.json() : Promise.resolve({ reports: [] }),
+        ])) as [{ reports?: any[] }, { reports?: any[] }, { reports?: any[] }];
         const reports = [...(ga4Data1.reports || []), ...(ga4Data2.reports || [])];
+        const extraReports = ga4Data3.reports || [];
 
         // 4.0 Resumen KPI
         let curUsers = 0;
         let curSessions = 0;
         let curViews = 0;
         let curEngTotal = 0;
+        let curEngRate: number | null = null;
         let prevUsers = 0;
         let prevSessions = 0;
         let prevViews = 0;
@@ -499,11 +576,16 @@ serve(async (req: Request): Promise<Response> => {
                 curSessions += metricNumber(row, 1);
                 curViews += metricNumber(row, 2);
                 curEngTotal += metricNumber(row, 3);
+                const rawRate = metricNumber(row, 4);
+                if (rawRate >= 0 && rawRate <= 1) {
+                    curEngRate = Math.round(rawRate * 1000) / 10;
+                }
             }
         }
 
         const curAvgEng = curSessions > 0 ? Math.round(curEngTotal / curSessions) : 0;
         const prevAvgEng = prevSessions > 0 ? Math.round(prevEngTotal / prevSessions) : 0;
+        const pagesPerSession = curSessions > 0 ? Math.round((curViews / curSessions) * 10) / 10 : 0;
 
         const summary = {
             visitors: curUsers,
@@ -518,6 +600,8 @@ serve(async (req: Request): Promise<Response> => {
             avgEngagementSeconds: curAvgEng,
             previousAvgEngagementSeconds: prevAvgEng,
             avgEngagementChangePct: computeVariationPct(curAvgEng, prevAvgEng),
+            pagesPerSession,
+            engagementRatePct: curEngRate,
         };
 
         // 4.1 Serie diaria actual vs anterior (alineada por índice cronológico)
@@ -549,16 +633,17 @@ serve(async (req: Request): Promise<Response> => {
         // 4.2 Páginas más visitadas (filtrando exclusivamente rutas públicas comerciales)
         const topPagesMap = new Map<string, { path: string; title: string; pageViews: number; visitors: number; engTotal: number }>();
         for (const row of reports[2]?.rows || []) {
-            const path = normalizePath(dimValue(row, 0));
+            const rawPath = normalizePath(dimValue(row, 0));
+            const path = rawPath === '/inicio' ? '/' : rawPath;
             if (!isPublicCommercialPath(path)) continue;
-            const title = dimValue(row, 1) || path;
+            const title = resolveFriendlyTitle(path);
             const views = metricNumber(row, 0);
             const users = metricNumber(row, 1);
             const eng = metricNumber(row, 2);
             const prev = topPagesMap.get(path);
             if (prev) {
                 prev.pageViews += views;
-                prev.visitors += users;
+                prev.visitors = Math.max(prev.visitors, users);
                 prev.engTotal += eng;
             } else {
                 topPagesMap.set(path, { path, title, pageViews: views, visitors: users, engTotal: eng });
@@ -573,10 +658,18 @@ serve(async (req: Request): Promise<Response> => {
                 avgEngagementSeconds: p.visitors > 0 ? Math.round(p.engTotal / p.visitors) : 0,
             }))
             .sort((a, b) => b.pageViews - a.pageViews)
-            .slice(0, 15);
+            .slice(0, 20);
 
         // 4.3 Distribución por fuente
-        const bucketOrder = ['Google', 'Instagram', 'Facebook', 'WhatsApp', 'Tráfico directo', 'Otras referencias'];
+        const bucketOrder = [
+            'Google',
+            'Instagram',
+            'Facebook',
+            'WhatsApp',
+            'Email / Campañas M15',
+            'Tráfico directo',
+            'Otras referencias',
+        ];
         const sourceTotals = new Map<string, { sessions: number; visitors: number }>(
             bucketOrder.map((b) => [b, { sessions: 0, visitors: 0 }]),
         );
@@ -624,8 +717,10 @@ serve(async (req: Request): Promise<Response> => {
         };
         const relevantEventsCatalog: [string, string][] = [
             ['collection_view', 'Consultas de colecciones y servicios'],
+            ['legado_view', 'Exploración de Archivo Histórico (/legado)'],
             ['journal_article_view', 'Lecturas de artículos en The Journal'],
             ['runway7_content_view', 'Vistas de contenido Runway 7'],
+            ['seasonal_greeting_interaction', 'Interacciones con Postal de Bienvenida'],
             ['gallery_interaction', 'Interacciones con galerías editoriales'],
             ['image_interaction', 'Ampliaciones de fotografías'],
             ['contact_click', 'Clics hacia página de contacto'],
@@ -692,6 +787,85 @@ serve(async (req: Request): Promise<Response> => {
             };
         });
 
+        // 4.6 Ubicación Geográfica (País / Ciudad)
+        const geoRowsRaw = (extraReports[0]?.rows || []).map((row: any) => ({
+            country: dimValue(row, 0) || 'No definido',
+            city: dimValue(row, 1) || '',
+            visitors: metricNumber(row, 0),
+            sessions: metricNumber(row, 1),
+        }));
+        const totalGeoSessions = geoRowsRaw.reduce((acc: number, r: any) => acc + r.sessions, 0);
+        const geoLocations = geoRowsRaw
+            .filter((r: any) => r.sessions > 0)
+            .slice(0, 10)
+            .map((r: any) => ({
+                ...r,
+                sharePct: totalGeoSessions > 0 ? Math.round((r.sessions / totalGeoSessions) * 1000) / 10 : 0,
+            }));
+
+        // 4.7 Idioma del visitante
+        const langRowsRaw = (extraReports[1]?.rows || []).map((row: any) => {
+            const rawLang = (dimValue(row, 0) || 'Sin definir').trim();
+            const low = rawLang.toLowerCase();
+            const label = low.startsWith('es') || low.includes('spanish')
+                ? 'Español'
+                : low.startsWith('en') || low.includes('english')
+                ? 'Inglés'
+                : rawLang;
+            return {
+                language: rawLang,
+                label,
+                visitors: metricNumber(row, 0),
+                sessions: metricNumber(row, 1),
+            };
+        });
+        const langAgg = new Map<string, { language: string; label: string; visitors: number; sessions: number }>();
+        for (const lr of langRowsRaw) {
+            const existing = langAgg.get(lr.label);
+            if (existing) {
+                existing.visitors += lr.visitors;
+                existing.sessions += lr.sessions;
+            } else {
+                langAgg.set(lr.label, { ...lr });
+            }
+        }
+        const totalLangSessions = Array.from(langAgg.values()).reduce((acc, r) => acc + r.sessions, 0);
+        const languages = Array.from(langAgg.values())
+            .sort((a, b) => b.sessions - a.sessions)
+            .slice(0, 6)
+            .map((r) => ({
+                ...r,
+                sharePct: totalLangSessions > 0 ? Math.round((r.sessions / totalLangSessions) * 1000) / 10 : 0,
+            }));
+
+        // 4.8 Campañas UTM (M15 Email Marketing, Instagram, Runway 7)
+        const utmCampaigns = (extraReports[2]?.rows || [])
+            .map((row: any) => {
+                const source = dimValue(row, 0);
+                const medium = dimValue(row, 1);
+                const campaign = dimValue(row, 2);
+                const sessions = metricNumber(row, 0);
+                const visitors = metricNumber(row, 1);
+                const rawEng = metricNumber(row, 2);
+                return {
+                    source,
+                    medium,
+                    campaign,
+                    sessions,
+                    visitors,
+                    engagementRatePct: rawEng >= 0 && rawEng <= 1 ? Math.round(rawEng * 1000) / 10 : null,
+                };
+            })
+            .filter(
+                (r: any) =>
+                    r.sessions > 0 &&
+                    r.campaign &&
+                    !['(not set)', '(direct)', '(organic)', '(referral)', '(none)'].includes(
+                        r.campaign.toLowerCase(),
+                    ),
+            )
+            .slice(0, 12);
+
         return jsonResponse({
             status: 'ok',
             dataSource: DATA_SOURCE_LABEL,
@@ -716,6 +890,9 @@ serve(async (req: Request): Promise<Response> => {
                 contactClicks,
             },
             devices,
+            geoLocations,
+            languages,
+            utmCampaigns,
         });
     } catch (err: any) {
         return jsonResponse(

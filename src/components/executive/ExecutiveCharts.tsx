@@ -132,6 +132,7 @@ interface ExecutiveFunnelChartProps {
     stages: ExecutiveFunnelStage[];
     roleMode: ExecutiveRoleMode;
     isCompact: boolean;
+    periodLabel?: string;
     onNavigateStage: (route: string) => void;
 }
 
@@ -139,6 +140,7 @@ export function ExecutiveFunnelChartSvg({
     stages,
     roleMode,
     isCompact,
+    periodLabel,
     onNavigateStage,
 }: ExecutiveFunnelChartProps) {
     const svgW = 540;
@@ -188,13 +190,23 @@ export function ExecutiveFunnelChartSvg({
                     </View>
                 </View>
                 <View style={styles.goldTag}>
-                    <Text style={styles.goldTagText}>M13 → M06</Text>
+                    <Text style={styles.goldTagText}>
+                        M13 → M06{periodLabel ? ` · ${periodLabel}` : ''}
+                    </Text>
                 </View>
             </View>
 
             <View style={[styles.funnelMetricsGrid, isCompact && styles.funnelMetricsGridCompact]}>
                 {stages.map((st) => {
                     const target = roleMode === 'admin' ? st.adminRoute || st.designerRoute : st.designerRoute;
+                    const stepLabel =
+                        st.key === 'web_visitors'
+                            ? 'Tráfico web'
+                            : st.conversionFromPrevPct === null
+                            ? 'Sin base previa'
+                            : st.conversionFromPrevPct > 100
+                            ? 'Multicanal (Web + Taller)'
+                            : `${st.conversionFromPrevPct}% del paso previo`;
                     return (
                         <TouchableOpacity
                             key={st.key}
@@ -209,12 +221,8 @@ export function ExecutiveFunnelChartSvg({
                             <Text style={styles.funnelColNumber}>
                                 {st.count !== null ? st.count.toLocaleString('es-CO') : 'N/D'}
                             </Text>
-                            <Text style={styles.funnelColConv}>
-                                {st.conversionFromPrevPct !== null
-                                    ? `${st.conversionFromPrevPct}% paso`
-                                    : st.key === 'web_visitors'
-                                    ? 'Origen web'
-                                    : 'Base activa'}
+                            <Text style={styles.funnelColConv} numberOfLines={2}>
+                                {stepLabel}
                             </Text>
                         </TouchableOpacity>
                     );
@@ -295,6 +303,12 @@ export function ExecutiveFunnelChartSvg({
                     </View>
                 )}
             </View>
+
+            <Text style={styles.funnelExplainNote}>
+                Lectura rápida: mide el movimiento dentro del período seleccionado. Cuando una etapa
+                recibe clientas directo por WhatsApp o taller presencial (sin formulario web), marca
+                «Multicanal» en vez de superar 100%.
+            </Text>
         </View>
     );
 }
@@ -368,6 +382,7 @@ export function AtelierStageFlowCard({
                     <Text style={styles.craftFootVal}>
                         {avgCycleDays !== null ? `${avgCycleDays} días` : 'Pendiente de entregas'}
                     </Text>
+                    <Text style={styles.craftFootHint}>Desde creación hasta entrega final</Text>
                 </View>
                 <View style={styles.craftFootPill}>
                     <Text style={styles.craftFootLabel}>RETENCIÓN VIP (2+ PIEZAS)</Text>
@@ -376,6 +391,7 @@ export function AtelierStageFlowCard({
                             ? `${vipRetentionPct}% · ${vipRepeatClientsCount} clienta(s)`
                             : 'Sin datos'}
                     </Text>
+                    <Text style={styles.craftFootHint}>Clientas que han vuelto por otra prenda</Text>
                 </View>
             </View>
         </View>
@@ -592,5 +608,21 @@ const styles = StyleSheet.create({
         fontSize: 15,
         color: '#171411',
         marginTop: 3,
+    },
+    craftFootHint: {
+        fontFamily: typography.sans,
+        fontSize: 11,
+        color: '#766B62',
+        marginTop: 2,
+    },
+    funnelExplainNote: {
+        fontFamily: typography.sans,
+        fontSize: 11,
+        color: '#A99C8B',
+        lineHeight: 16,
+        marginTop: 10,
+        borderTopWidth: 1,
+        borderTopColor: 'rgba(255,255,255,0.08)',
+        paddingTop: 8,
     },
 });
