@@ -81,6 +81,7 @@ serve(async (req: Request) => {
             servicioNombre?: string;
             descripcion?: string;
             privacyAccepted?: boolean;
+            marketingOptIn?: boolean;
             website?: string;
         } = {};
 
@@ -137,6 +138,8 @@ serve(async (req: Request) => {
         });
 
         const folio = buildFolio();
+        const marketingOptIn = body.marketingOptIn === true;
+        const nowIso = new Date().toISOString();
 
         const { data: insertedRow, error: insertErr } = await supabaseAdmin
             .from('contact_inquiries')
@@ -149,6 +152,9 @@ serve(async (req: Request) => {
                 service_title: servicioNombre,
                 message: descripcion,
                 privacy_accepted: true,
+                marketing_email_opt_in: marketingOptIn,
+                marketing_opt_in_at: marketingOptIn ? nowIso : null,
+                marketing_opt_in_source: marketingOptIn ? 'contact_form' : null,
                 email_dispatched: false,
                 email_status: 'queued',
             })
@@ -157,6 +163,32 @@ serve(async (req: Request) => {
 
         if (insertErr) {
             console.warn('[send-contact-inquiry-email] Error insertando consulta:', insertErr.code);
+        }
+
+        // Si autorizó expresamente comunicaciones comerciales (Ley 1581 & Ley 2300),
+        // registrar evidencia auditable en marketing_email_preferences sin bloquear el formulario.
+        if (marketingOptIn) {
+            try {
+                await supabaseAdmin.from('marketing_email_preferences').upsert(
+                    {
+                        email,
+                        email_normalized: email,
+                        full_name: nombre,
+                        audience_type: 'lead',
+                        status: 'subscribed',
+                        allow_events_news: true,
+                        allow_promotions: true,
+                        opt_in_source: 'contact_form',
+                        opt_in_evidence: `Casilla opcional marcada voluntariamente en /contacto (Folio ${folio})`,
+                        opt_in_at: nowIso,
+                        unsubscribed_at: null,
+                        updated_at: nowIso,
+                    },
+                    { onConflict: 'email_normalized' },
+                );
+            } catch (prefErr) {
+                console.warn('[send-contact-inquiry-email] Error registrando opt-in marketing:', prefErr);
+            }
         }
 
         const { data: settingsRow } = await supabaseAdmin

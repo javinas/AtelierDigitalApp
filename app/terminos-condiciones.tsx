@@ -28,7 +28,8 @@ const TERMS_SECTIONS: LegalSectionItem[] = [
         bullets: [
             'Exposición editorial de las líneas de diseño y confección de By Katherine Carroll (Alta Costura y Gala, Primera Comunión y Pajecitos, Disfraces y Comparsas, Carnaval de Barranquilla, Uniformes y Dotaciones, Textiles para el Hogar, Accesorios y Arreglos).',
             'Solicitud de asesorías personalizadas, cotizaciones y consultas de diseño a medida.',
-            'Portal privado de clientas para consultar el estado de sus prendas, fichas de medidas registradas, propuestas económicas y programación de pruebas de vestuario (fittings).',
+            'Portal privado de clientas para consultar el estado de sus prendas, fichas de medidas registradas, propuestas económicas, preferencias de comunicaciones comerciales y programación de pruebas de vestuario (fittings).',
+            'Boletines editoriales, invitaciones a eventos, prensa, promociones y, a futuro, catálogo de comercio electrónico (E-commerce), enviados exclusivamente a quienes otorguen autorización expresa y verificable bajo la Ley 1581 de 2012 y la Ley 2300 de 2023, con revocatoria inmediata en un (1) clic en /baja-comunicaciones.',
             'Módulos técnicos de uso exclusivo interno del Atelier (banco de patrones CAD 2D, escalado anatómico, inventario textil y expediente técnico de confección).',
         ],
     },
@@ -150,7 +151,7 @@ export default function TerminosCondicionesScreen() {
             title="Términos y Condiciones de Uso"
             subtitle="Condiciones que regulan el acceso, registro de cuenta, propiedad intelectual, uso de herramientas tecnológicas y servicios de diseño a medida en Atelier Digital · By Katherine Carroll."
             version={LEGAL_DOCUMENT_VERSIONS.TERMS_OF_SERVICE}
-            normativeReference="Ley 527/1999 · Ley 1480/2011 · Ley 27/1977"
+            normativeReference="Ley 527/1999 · Ley 1480/2011 · Ley 27/1977 · Ley 2300/2023"
             heroImage={require('../assets/editorial/legal_atelier_workspace.jpg')}
             heroImageCaption="Imagen editorial ilustrativa generada con asistencia de IA · Dirección creativa Atelier By Katherine Carroll"
             sections={TERMS_SECTIONS}

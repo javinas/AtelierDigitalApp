@@ -184,6 +184,8 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
             currentGroup === 'legado' ||
             pathname === '/legado' ||
             pathname?.startsWith('/legado/') ||
+            currentGroup === 'baja-comunicaciones' ||
+            pathname === '/baja-comunicaciones' ||
             currentGroup === 'preview-modulo3' ||
             currentGroup === 'preview-modulo4' ||
             currentGroup === 'mannequin-preview' ||

@@ -48,7 +48,7 @@ const PRIVACY_NOTICE_SECTIONS: LegalSectionItem[] = [
             'Desarrollar moldes anatómicos personalizados, confeccionar sus prendas de alta costura y coordinar citas de prueba (fittings).',
             'Llevar el historial técnico de sus órdenes, materiales seleccionados y entregas.',
             'Cumplir con las obligaciones legales, contractuales y contables vigentes en Colombia.',
-            'Enviar comunicaciones sobre nuevas colecciones o eventos del Atelier, única y exclusivamente si usted otorgó su consentimiento separado y opcional para ello.',
+            'Enviar boletines, invitaciones a eventos, prensa, noticias, promociones y novedades del futuro módulo de comercio electrónico del Atelier, única y exclusivamente si usted otorgó su consentimiento separado, opcional y verificable. En cumplimiento de la Ley 2300 de 2023, estos envíos solo se realizan en días y horarios autorizados en Colombia (lunes a viernes 7:00 a.m.–7:00 p.m., sábados 8:00 a.m.–3:00 p.m., excluyendo domingos y festivos) y pueden incluir medición técnica de entrega y lectura. Puede cancelar su suscripción en 1 clic en /baja-comunicaciones o desde su Portal Privado VIP.',
         ],
     },
     {
@@ -70,7 +70,7 @@ export default function AvisoPrivacidadScreen() {
             title="Aviso de Privacidad"
             subtitle="Resumen ejecutivo, claro y accesible sobre quién trata su información personal en Atelier Digital, con qué propósito y cómo ejercer sus derechos constitucionales de Habeas Data."
             version={LEGAL_DOCUMENT_VERSIONS.PRIVACY_NOTICE}
-            normativeReference="Art. 2.2.2.25.3.2 Decreto 1074/2015"
+            normativeReference="Art. 2.2.2.25.3.2 Decreto 1074/2015 · Ley 2300/2023"
             heroImage={require('../assets/editorial/legal_privacy_custody.jpg')}
             heroImageCaption="Imagen editorial ilustrativa generada con asistencia de IA · Dirección creativa Atelier By Katherine Carroll"
             sections={PRIVACY_NOTICE_SECTIONS}

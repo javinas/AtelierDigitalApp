@@ -304,6 +304,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     }
 
                     await supabase.from('user_legal_consents').insert(consentRows);
+
+                    if (consents.marketingOptIn) {
+                        const normalizedEmail = email.trim().toLowerCase();
+                        await supabase.from('marketing_email_preferences').upsert(
+                            {
+                                email: email.trim(),
+                                email_normalized: normalizedEmail,
+                                full_name: fullName.trim() || normalizedEmail,
+                                audience_type: 'client',
+                                status: 'subscribed',
+                                allow_events_news: true,
+                                allow_promotions: true,
+                                opt_in_source: 'register_form',
+                                opt_in_evidence: 'Casilla opcional marcada al registrar cuenta (/register)',
+                                opt_in_at: acceptedAtIso,
+                                unsubscribed_at: null,
+                                updated_at: acceptedAtIso,
+                            },
+                            { onConflict: 'email_normalized' },
+                        );
+                    }
                 } catch (consentErr) {
                     console.warn(
                         '[Atelier Auth] Los consentimientos iniciales fueron delegados al trigger de base de datos:',

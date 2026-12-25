@@ -23,6 +23,9 @@ export type {
 export { PortalLegalCard } from './PortalLegalCard';
 export type { PortalLegalCardProps } from './PortalLegalCard';
 
+export { PortalEmailPreferencesCard } from './PortalEmailPreferencesCard';
+export type { PortalEmailPreferencesCardProps } from './PortalEmailPreferencesCard';
+
 export { PortalSectionNav } from './PortalSectionNav';
 export type { PortalSectionNavProps } from './PortalSectionNav';
 

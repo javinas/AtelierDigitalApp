@@ -2,15 +2,38 @@
 
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
-- **Módulo:** M03 Creaciones del Atelier (`CreationsModule`, `CreationsListView`, `CreationsModals`, `CreationDetailView`), M02 Flujos A/B/C/D + Estación Guiada 3 Columnas, M01 Directorio de Clientas (`PASS` local pendiente commit/push)
-- **Fecha actualización:** 2026-12-24T16:23:00-05:00
-- **Avance actual (The Journal · Control 1-Clic de Postal de Bienvenida + Exclusividad `is_featured` — `PASS` local y migración aplicada en Supabase):**
+- **Módulo:** M15 Campañas & Boletines (Email Marketing Parametrizable Zimbra/Resend/Brevo + Blindaje Legal Ley 1581 & Ley 2300) · M01–M14
+- **Fecha actualización:** 2026-12-25T14:15:00-05:00
+- **Avance actual (M15 · Campañas & Boletines — Módulo Propio, Anti-Spam, Ley 1581/2012 & Ley 2300/2023 — `PASS` completo, migración y 4 Edge Functions en producción):**
+  - **Base de Datos (`supabase/migrations/20261225140000_email_campaigns_module_m15.sql` — aplicada con `supabase db push --remote`):**
+    - Columnas no destructivas `marketing_email_opt_in BOOLEAN NOT NULL DEFAULT FALSE` en `clients`, `contact_inquiries` y `atelier_suppliers` (máximo blindaje legal: todos arrancan en `FALSE` salvo quienes ya habían marcado `MARKETING_OPT_IN` en `user_legal_consents`).
+    - Tablas con RLS estricto: `marketing_email_preferences` (opt-in/baja global, `unsubscribe_token`, autogestión clienta por JWT), `marketing_email_config`, `marketing_email_secrets` (solo `service_role`), `marketing_campaigns`, `marketing_campaign_recipients`, `marketing_campaign_events` y RPC `recompute_marketing_campaign_stats(UUID)`.
+  - **Edge Functions en Producción (`trgoqqvsprknswobvniu`, todas desplegadas `Exit 0`):**
+    - `marketing-campaigns-engine`: transporte parametrizable (**Zimbra SMTP** vía `_atelier_email_resolve_account` + `validateAccountForSmtp`, **Resend API** o **Brevo API**), envío en lotes con pausa anti-spam y límite diario, encabezados RFC 8058 (`List-Unsubscribe` + `List-Unsubscribe-Post: List-Unsubscribe=One-Click`), verificación horaria Ley 2300/2023 Colombia, borrador IA con Gemini y procesamiento de campañas programadas.
+    - `marketing-email-track`: píxel 1×1 GIF de aperturas, redirección segura HTTPS anti Open-Redirect con UTM para M13 GA4, consulta y baja en 1 clic (`/baja-comunicaciones`).
+    - `marketing-email-webhook`: receptor **fail-closed** (`403` si no hay secreto configurado, `401` si no coincide) para Resend y Brevo con auto-supresión de rebotes y quejas de spam.
+    - `send-contact-inquiry-email`: actualizado para persistir `marketing_email_opt_in` en `contact_inquiries` y registrar evidencia auditable en `marketing_email_preferences` cuando la persona marca la casilla opcional.
+  - **Frontend, Portal VIP y Blindaje Legal (`src/components/campaigns/CampaignsStudioScreen.tsx`, `src/services/marketingCampaignService.ts`, `src/utils/marketingCompliance.ts`, `src/types/marketingCampaigns.ts`, `src/components/portalClient/PortalEmailPreferencesCard.tsx`, `app/(admin)/campaigns.tsx`, `app/(designer)/campaigns.tsx`, `app/baja-comunicaciones.tsx`):**
+    - Estudio móvil-first de 4 pestañas (Dashboard & Campañas con Excel `.xlsx`, Compositor 3 pasos con importación 1-clic desde The Journal + Copiloto IA + guard Ley 2300, Audiencia & Consentimientos con activación manual y evidencia auditable, Configuración Anti-Spam Zimbra/Resend/Brevo).
+    - Accesos directos agregados en Dashboards de Admin (`app/(admin)/index.tsx`) y Diseñadora (`app/(designer)/index.tsx`), ruta pública `/baja-comunicaciones` habilitada en `app/_layout.tsx`.
+    - Casilla opcional no premarcada agregada en `app/contacto.tsx`, sincronización automática en `app/(auth)/register.tsx` + `src/context/AuthContext.tsx`, y tarjeta de autogestión **`Preferencias de Correo del Atelier`** en Portal VIP (`app/(client)/index.tsx`).
+    - Documentos legales blindados (`app/politica-privacidad.tsx`, `app/aviso-privacidad.tsx`, `app/terminos-condiciones.tsx`) incorporando Ley 2300/2023, horarios Colombia, baja en 1 clic, medición estadística de boletines, proveedores Zimbra/Resend/Brevo y futuro E-commerce.
+  - **Validación Automatizada (`PASS`):**
+    - `npx tsc --noEmit` (`Exit 0`, 0 errores).
+    - `npx eslint --quiet` sobre todos los archivos M15 y modificados (`Exit 0`, 0 errores).
+    - `npx expo export --platform web` (`Exit 0`, 1,370 módulos en `dist/`).
+    - `npx playwright test m15-compliance.spec.ts --project=chromium` (`5/5 PASSED`: Ley 2300, elegibilidad Ley 1581, anti Open-Redirect + UTM, métricas y smoke tests en vivo contra las Edge Functions en producción).
+- **Avance previo (The Journal · Control 1-Clic de Postal de Bienvenida + Exclusividad `is_featured` — `PASS` local y migración aplicada en Supabase):**
   - **`src/components/journal/JournalPostEditorModal.tsx` & `EditorialJournalManager.tsx`:**
     - Agregado interruptor **`✦ POSTAL DE BIENVENIDA (LANDING + PORTAL VIP)`** en pestaña *4. Publicación & SEO* del editor de noticias.
     - Agregada etiqueta **`✦ BIENVENIDA ACTIVA`** y botón rápido **`✦ Usar en Bienvenida` / `✦ Quitar de Bienvenida`** directamente en cada tarjeta del listado de Noticias y Artículos (funciona con **cualquier categoría**; al activar una noticia, desmarca automáticamente cualquier otra previa para mantener siempre máximo 1 activa).
   - **`src/utils/editorialShareActions.ts`, `src/data/editorialDefaults.ts` & `supabase/migrations/20261224162000_ensure_single_featured_journal_post.sql`:**
     - `findActiveMaisonGreetingPost` habilitado para cualquier categoría publicada con `is_featured = true` e imagen de portada; migración aplicada en Supabase (`trgoqqvsprknswobvniu`) dejando únicamente `feliz-navidad-by-katherine-carroll-2026` como `is_featured = TRUE`.
-  - **Validación:** `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` sobre los 4 archivos modificados (`Exit 0`, 0 errores). Pendiente commit/push a GitHub/Vercel cuando el usuario indique.
+  - **Validación y Despliegue (`PASS`):**
+    - `npx tsc --noEmit` (`Exit 0`, 0 errores) y `npx eslint --quiet` sobre los 4 archivos modificados (`Exit 0`, 0 errores).
+    - Migración `20261224162000_ensure_single_featured_journal_post.sql` aplicada en Supabase (`trgoqqvsprknswobvniu`).
+    - Respaldo en GitHub: commit `4f49160` en `origin/main` (`40763ef..4f49160`, 8 archivos).
+    - Despliegue en **Vercel Production** confirmado **`READY`**: deployment `dpl_GFqSE73kdTuMPL2EyfGG4zy7pj1B` en `https://www.bykatherinecarroll.com` (`aliasError: null`).
 - **Avance previo (The Journal + Landing + Portal VIP · Opción 3: Postal Oficial de Feliz Navidad 2026, Modal de Bienvenida, Carta 2 Columnas y Saludo VIP Personalizado — `PASS` y desplegado en producción):**
   - **Publicación directa en Supabase (`supabase/migrations/20261224150000_publish_christmas_greeting_journal.sql` — aplicada con `db push --remote`):**
     - Insertado/actualizado en `public.editorial_posts` el artículo bilingüe ES/EN `feliz-navidad-by-katherine-carroll-2026` (`publication_status = 'published'`, `is_featured = TRUE`, `vip_portal_only = FALSE`, `category = 'backstage_experiences'`, `display_order = 0`, `cover_image_path = 'local:journal/navidad-2026'`).

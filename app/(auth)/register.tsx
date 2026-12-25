@@ -359,9 +359,11 @@ export default function RegisterScreen() {
                                             disabled={loading}
                                             testID="checkbox-marketing-optin"
                                         >
-                                            Deseo recibir invitaciones a lanzamientos de colección,
-                                            eventos de alta costura y novedades editoriales de By
-                                            Katherine Carroll.
+                                            Deseo recibir boletines, invitaciones a eventos, prensa,
+                                            noticias, promociones y novedades de futuro comercio
+                                            electrónico de By Katherine Carroll (Ley 1581/2012 y
+                                            Ley 2300/2023; puedes desactivarlo en 1 clic desde tu
+                                            portal o en cualquier correo).
                                         </LegalConsentCheckbox>
                                     </View>
 

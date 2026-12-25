@@ -472,6 +472,15 @@ export default function DesignerHomeScreen() {
                             </TouchableOpacity>
 
                             <TouchableOpacity
+                                style={styles.analyticsHeaderBtn}
+                                onPress={() => router.push('/(designer)/campaigns' as any)}
+                                activeOpacity={0.85}
+                                accessibilityLabel="Abrir Módulo 15 de Campañas y Boletines"
+                            >
+                                <Text style={styles.analyticsHeaderBtnText}>✉ Campañas M15</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
                                 style={styles.publicNavBtn}
                                 onPress={() => router.push('/inicio' as any)}
                                 activeOpacity={0.85}
@@ -1087,6 +1096,49 @@ export default function DesignerHomeScreen() {
                             >
                                 <Text style={styles.experienceButtonText}>
                                     ABRIR M14 · FINANZAS PERSONALES
+                                </Text>
+                                <Text style={styles.experienceButtonArrow}>→</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
+                    {/* M15 · Campañas & Boletines */}
+                    <View style={styles.featureWideCard}>
+                        <View style={styles.featureWideImageWrap}>
+                            <Image
+                                source={CARD_FINANCES}
+                                style={styles.experienceImage}
+                                resizeMode="cover"
+                            />
+                            <View style={styles.experienceImageDimmer} />
+                            <View style={styles.experienceTag}>
+                                <Text style={styles.experienceTagText}>
+                                    M15 · EMAIL MARKETING · LEY 2300
+                                </Text>
+                            </View>
+                        </View>
+                        <View style={styles.featureWideBody}>
+                            <View style={styles.featureWideTextTop}>
+                                <Text style={styles.featureWideEyebrow}>
+                                    COMUNICACIÓN EDITORIAL & E-COMMERCE
+                                </Text>
+                                <Text style={styles.featureWideTitle}>
+                                    Campañas & Boletines (M15)
+                                </Text>
+                                <Text style={styles.featureWideDesc}>
+                                    Crea y programa boletines de Eventos, Noticias, Prensa,
+                                    Promociones y futuro E-commerce con envío anti-spam por lotes,
+                                    asistencia IA, métricas de entrega/clics y consentimiento Ley
+                                    1581 & Ley 2300.
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                style={styles.experienceButton}
+                                onPress={() => router.push('/(designer)/campaigns' as any)}
+                                activeOpacity={0.88}
+                            >
+                                <Text style={styles.experienceButtonText}>
+                                    ABRIR M15 · CAMPAÑAS & BOLETINES
                                 </Text>
                                 <Text style={styles.experienceButtonArrow}>→</Text>
                             </TouchableOpacity>

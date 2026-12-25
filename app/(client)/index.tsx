@@ -77,6 +77,7 @@ import {
     PortalAccessRestrictedCard,
     PortalAppointmentCard,
     PortalDemoModeBanner,
+    PortalEmailPreferencesCard,
     PortalErrorBanner,
     PortalLegalCard,
     PortalMaisonJournalSection,
@@ -1550,6 +1551,14 @@ export default function ClientHomeScreen() {
                                 </View>
                             </View>
                         </Modal>
+
+                        {/* Preferencias de Comunicaciones y Boletines (Ley 1581 & Ley 2300) */}
+                        <PortalEmailPreferencesCard
+                            email={displayEmail}
+                            fullName={viewProfile?.full_name || profile?.full_name}
+                            responsive={responsive}
+                            isDemoMode={Boolean(dashboard?.isDemoMode)}
+                        />
 
                         {/* Tarjeta de Privacidad, Derechos ARCO y Transparencia Legal (Ley 1581 de 2012) */}
                         <PortalLegalCard

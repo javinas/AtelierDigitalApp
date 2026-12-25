@@ -51,6 +51,7 @@ export default function ContactoScreen() {
     );
     const [descripcion, setDescripcion] = useState('');
     const [privacyAccepted, setPrivacyAccepted] = useState(false);
+    const [marketingOptIn, setMarketingOptIn] = useState(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
 
     if (params.servicio && params.servicio !== prevServicioParam) {
@@ -149,6 +150,7 @@ export default function ContactoScreen() {
                     servicioNombre: currentService,
                     descripcion: descripcion.trim(),
                     privacyAccepted: true,
+                    marketingOptIn,
                     website: '',
                 },
             });
@@ -192,6 +194,7 @@ export default function ContactoScreen() {
         setTelefono('');
         setDescripcion('');
         setPrivacyAccepted(false);
+        setMarketingOptIn(false);
         setErrors({});
         setSubmitError(null);
         setIsSubmitted(false);
@@ -531,6 +534,20 @@ export default function ContactoScreen() {
                                     {errors.privacidad && (
                                         <Text style={styles.errorMessage}>{errors.privacidad}</Text>
                                     )}
+                                </View>
+
+                                <View style={styles.fieldGroup}>
+                                    <LegalConsentCheckbox
+                                        checked={marketingOptIn}
+                                        onToggle={() => setMarketingOptIn(!marketingOptIn)}
+                                        required={false}
+                                        testID="contact-marketing-checkbox"
+                                    >
+                                        Deseo recibir boletines, invitaciones a eventos, prensa,
+                                        noticias, promociones y novedades de futuro comercio
+                                        electrónico de By Katherine Carroll (Ley 1581/2012 y Ley
+                                        2300/2023; puedes darte de baja en 1 clic cuando quieras).
+                                    </LegalConsentCheckbox>
                                 </View>
 
                                 {submitError ? (

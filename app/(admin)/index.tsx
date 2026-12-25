@@ -568,6 +568,15 @@ export default function AdminHomeScreen() {
                         </TouchableOpacity>
 
                         <TouchableOpacity
+                            onPress={() => router.push('/(admin)/campaigns' as any)}
+                            style={[styles.topActionPill, styles.topAnalyticsPill]}
+                            activeOpacity={0.82}
+                            accessibilityLabel="Abrir Módulo 15 de Campañas y Boletines"
+                        >
+                            <Text style={styles.topAnalyticsPillText}>✉ Campañas M15</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
                             onPress={() => router.push('/(admin)/settings')}
                             style={styles.topActionPill}
                             activeOpacity={0.82}
@@ -1605,6 +1614,30 @@ export default function AdminHomeScreen() {
                     >
                         <Text style={styles.openSettingsButtonText}>
                             Abrir M13 – Analítica Web →
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+
+                <View style={styles.moduleCard}>
+                    <View style={styles.moduleCardHeader}>
+                        <Text style={styles.moduleTitle}>M15 – Campañas & Boletines</Text>
+                        <View style={styles.activeBadge}>
+                            <Text style={styles.activeBadgeText}>LEY 2300 · ANTI-SPAM</Text>
+                        </View>
+                    </View>
+                    <Text style={styles.moduleDescription}>
+                        Envía y programa boletines de Eventos, Noticias, Prensa, Promociones y
+                        futuro E-commerce con Zimbra SMTP o Resend/Brevo, copiloto IA, analítica de
+                        entrega/aperturas/clics y blindaje legal Ley 1581 & Ley 2300.
+                    </Text>
+
+                    <TouchableOpacity
+                        onPress={() => router.push('/(admin)/campaigns' as any)}
+                        style={styles.openSettingsButton}
+                        activeOpacity={0.85}
+                    >
+                        <Text style={styles.openSettingsButtonText}>
+                            Abrir M15 – Campañas & Boletines →
                         </Text>
                     </TouchableOpacity>
                 </View>
