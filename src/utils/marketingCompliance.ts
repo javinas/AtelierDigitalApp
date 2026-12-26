@@ -167,14 +167,20 @@ export function isContactEligibleForCampaign(
     >,
     segments: MarketingAudienceType[],
     requirePromotionsOptIn: boolean,
+    manualRecipientEmails?: string[] | null,
 ): boolean {
     if (!contact.emailNormalized || !contact.emailNormalized.includes('@')) return false;
-    if (!segments.includes(contact.audienceType)) return false;
     if (contact.status !== 'subscribed') return false;
     if (requirePromotionsOptIn) {
-        return Boolean(contact.allowPromotions);
+        if (!contact.allowPromotions) return false;
+    } else if (!contact.allowEventsNews && !contact.allowPromotions) {
+        return false;
     }
-    return Boolean(contact.allowEventsNews || contact.allowPromotions);
+    if (Array.isArray(manualRecipientEmails)) {
+        const set = new Set(manualRecipientEmails.map((e) => e.trim().toLowerCase()).filter(Boolean));
+        return set.has(contact.emailNormalized.trim().toLowerCase());
+    }
+    return segments.includes(contact.audienceType);
 }
 
 /**

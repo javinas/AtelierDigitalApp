@@ -21,8 +21,8 @@ const DEFAULT_CONFIG: MarketingEmailConfig = {
     transport_provider: 'zimbra_smtp',
     zimbra_account_purpose: 'contact_support',
     from_name: 'By Katherine Carroll · Atelier',
-    from_email: 'info@bykatherinecarroll.com',
-    reply_to_email: 'info@bykatherinecarroll.com',
+    from_email: 'notificaciones@bykatherinecarroll.com',
+    reply_to_email: 'notificaciones@bykatherinecarroll.com',
     batch_size: 20,
     delay_between_emails_ms: 600,
     daily_send_limit: 250,
@@ -311,6 +311,7 @@ export async function saveMarketingCampaign(payload: {
     journal_source_type?: 'event' | 'post' | null;
     journal_source_id?: string | null;
     target_segments: MarketingAudienceType[];
+    target_recipient_emails?: string[] | null;
     require_promotions_opt_in: boolean;
     status?: MarketingCampaignStatus;
     scheduled_at?: string | null;
@@ -330,6 +331,17 @@ export async function saveMarketingCampaign(payload: {
         journal_source_id: payload.journal_source_id || null,
         target_segments:
             payload.target_segments.length > 0 ? payload.target_segments : ['client'],
+        target_recipient_emails:
+            Array.isArray(payload.target_recipient_emails) &&
+            payload.target_recipient_emails.length > 0
+                ? Array.from(
+                      new Set(
+                          payload.target_recipient_emails
+                              .map((e) => e.trim().toLowerCase())
+                              .filter(Boolean),
+                      ),
+                  )
+                : null,
         require_promotions_opt_in: payload.require_promotions_opt_in,
         status: payload.status || 'draft',
         scheduled_at: payload.scheduled_at || null,

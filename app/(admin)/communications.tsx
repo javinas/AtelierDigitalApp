@@ -920,7 +920,7 @@ export default function CommunicationsScreen() {
 
                                 <FormInput
                                     label="Correo de respuesta (Reply-To)"
-                                    placeholder="info@bykatherinecarroll.com"
+                                    placeholder="notificaciones@bykatherinecarroll.com"
                                     value={editForm.reply_to_email || ''}
                                     onChangeText={(text) =>
                                         setEditForm({ ...editForm, reply_to_email: text || null })

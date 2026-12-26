@@ -186,7 +186,7 @@ export const PortalMaisonJournalSection: React.FC<PortalMaisonJournalSectionProp
             openExternalSafely(wa);
             return;
         }
-        const email = (publicSettings.contact_email || 'info@bykatherinecarroll.com').trim();
+        const email = (publicSettings.contact_email || 'notificaciones@bykatherinecarroll.com').trim();
         openExternalSafely(`mailto:${email}?subject=${encodeURIComponent(subject)}`);
     };
 

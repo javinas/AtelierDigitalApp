@@ -30,6 +30,7 @@ import {
     resolveEditorialPreviewSource,
     resolveJournalPostCoverUrl,
 } from './CampaignContentPickerModal';
+import { CampaignRecipientPickerModal } from './CampaignRecipientPickerModal';
 import {
     deleteMarketingCampaign,
     dispatchCampaignBatch,
@@ -114,12 +115,15 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
     const [cJournalType, setCJournalType] = useState<'event' | 'post' | null>(null);
     const [cJournalId, setCJournalId] = useState<string | null>(null);
     const [cSegments, setCSegments] = useState<MarketingAudienceType[]>(['client', 'lead']);
+    const [cSelectionMode, setCSelectionMode] = useState<'segments' | 'manual'>('segments');
+    const [cSelectedEmails, setCSelectedEmails] = useState<string[]>([]);
+    const [recipientPickerOpen, setRecipientPickerOpen] = useState(false);
     const [cRequirePromo, setCRequirePromo] = useState(false);
     const [cScheduleDate, setCScheduleDate] = useState(''); // YYYY-MM-DD
     const [cScheduleTime, setCScheduleTime] = useState('09:30'); // HH:mm
     const [aiPrompt, setAiPrompt] = useState('');
     const [aiBusy, setAiBusy] = useState(false);
-    const [testEmail, setTestEmail] = useState('info@bykatherinecarroll.com');
+    const [testEmail, setTestEmail] = useState('notificaciones@bykatherinecarroll.com');
     const [testSending, setTestSending] = useState(false);
     const [savingCampaign, setSavingCampaign] = useState(false);
     const [pickerOpen, setPickerOpen] = useState(false);
@@ -147,8 +151,8 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
     const [cfgProvider, setCfgProvider] = useState<MarketingTransportProvider>('zimbra_smtp');
     const [cfgZimbraPurpose, setCfgZimbraPurpose] = useState('contact_support');
     const [cfgFromName, setCfgFromName] = useState('By Katherine Carroll · Atelier');
-    const [cfgFromEmail, setCfgFromEmail] = useState('info@bykatherinecarroll.com');
-    const [cfgReplyTo, setCfgReplyTo] = useState('info@bykatherinecarroll.com');
+    const [cfgFromEmail, setCfgFromEmail] = useState('notificaciones@bykatherinecarroll.com');
+    const [cfgReplyTo, setCfgReplyTo] = useState('notificaciones@bykatherinecarroll.com');
     const [cfgBatchSize, setCfgBatchSize] = useState('20');
     const [cfgDelayMs, setCfgDelayMs] = useState('600');
     const [cfgDailyLimit, setCfgDailyLimit] = useState('250');
@@ -173,8 +177,8 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
         setCfgProvider(ws.config.transport_provider);
         setCfgZimbraPurpose(ws.config.zimbra_account_purpose || 'contact_support');
         setCfgFromName(ws.config.from_name || 'By Katherine Carroll · Atelier');
-        setCfgFromEmail(ws.config.from_email || 'info@bykatherinecarroll.com');
-        setCfgReplyTo(ws.config.reply_to_email || 'info@bykatherinecarroll.com');
+        setCfgFromEmail(ws.config.from_email || 'notificaciones@bykatherinecarroll.com');
+        setCfgReplyTo(ws.config.reply_to_email || 'notificaciones@bykatherinecarroll.com');
         setCfgBatchSize(String(ws.config.batch_size || 20));
         setCfgDelayMs(String(ws.config.delay_between_emails_ms || 600));
         setCfgDailyLimit(String(ws.config.daily_send_limit || 250));
@@ -243,9 +247,22 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
 
     const eligibleComposerCount = useMemo(
         () =>
-            audience.filter((c) => isContactEligibleForCampaign(c, cSegments, cRequirePromo)).length,
-        [audience, cSegments, cRequirePromo],
+            audience.filter((c) =>
+                isContactEligibleForCampaign(
+                    c,
+                    cSegments,
+                    cRequirePromo,
+                    cSelectionMode === 'manual' ? cSelectedEmails : null,
+                ),
+            ).length,
+        [audience, cSegments, cRequirePromo, cSelectionMode, cSelectedEmails],
     );
+
+    const selectedContactsPreview = useMemo(() => {
+        if (cSelectionMode !== 'manual' || cSelectedEmails.length === 0) return [];
+        const set = new Set(cSelectedEmails.map((e) => e.trim().toLowerCase()));
+        return audience.filter((c) => set.has(c.emailNormalized));
+    }, [audience, cSelectionMode, cSelectedEmails]);
 
     const totalInSelectedSegments = useMemo(
         () => audience.filter((c) => cSegments.includes(c.audienceType)).length,
@@ -307,6 +324,8 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
         setCJournalType(null);
         setCJournalId(null);
         setCSegments(['client', 'lead']);
+        setCSelectionMode('segments');
+        setCSelectedEmails([]);
         setCRequirePromo(false);
         setCScheduleDate('');
         setCScheduleTime('09:30');
@@ -332,6 +351,13 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
                 ? camp.target_segments
                 : ['client'],
         );
+        if (Array.isArray(camp.target_recipient_emails) && camp.target_recipient_emails.length > 0) {
+            setCSelectionMode('manual');
+            setCSelectedEmails(camp.target_recipient_emails);
+        } else {
+            setCSelectionMode('segments');
+            setCSelectedEmails([]);
+        }
         setCRequirePromo(Boolean(camp.require_promotions_opt_in));
         if (camp.scheduled_at && !duplicate) {
             const bogota = new Date(new Date(camp.scheduled_at).getTime() - 5 * 60 * 60 * 1000);
@@ -520,7 +546,10 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
 
         if ((mode === 'schedule' || mode === 'send_now') && eligibleComposerCount === 0) {
             setBanner({
-                text: 'No hay destinatarios con autorización comercial (Opt-In) en los segmentos seleccionados. Activa consentimientos verificados en la pestaña "Audiencia & Consentimientos".',
+                text:
+                    cSelectionMode === 'manual'
+                        ? 'Selecciona al menos 1 persona autorizada en el Paso 2 antes de programar o enviar.'
+                        : 'No hay destinatarios con autorización comercial (Opt-In) en los segmentos seleccionados. Activa consentimientos verificados en la pestaña "Audiencia & Permisos".',
                 isError: true,
             });
             return;
@@ -540,6 +569,7 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
             journal_source_type: cJournalType,
             journal_source_id: cJournalId,
             target_segments: cSegments,
+            target_recipient_emails: cSelectionMode === 'manual' ? cSelectedEmails : null,
             require_promotions_opt_in: cRequirePromo,
             status: mode === 'schedule' ? 'scheduled' : 'draft',
             scheduled_at: scheduledIso,
@@ -1240,31 +1270,126 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
                                 </View>
                             </View>
 
-                            {/* PASO 2: AUDIENCIA LEGAL */}
+                            {/* PASO 2: AUDIENCIA LEGAL Y SELECCIÓN DE DESTINATARIOS */}
                             <View style={s.card}>
-                                <Text style={s.sectionEyebrow}>PASO 2 · AUDIENCIA Y FILTRO LEGAL AUTOMÁTICO</Text>
-                                <View style={s.chipsRow}>
-                                    {AUDIENCE_SEGMENTS.map((seg) => {
-                                        const active = cSegments.includes(seg);
-                                        return (
+                                <Text style={s.sectionEyebrow}>PASO 2 · AUDIENCIA Y DESTINATARIOS</Text>
+
+                                {/* Selector de modo: Segmentos completos vs Personas específicas */}
+                                <View style={[s.importBtnsRow, isMobile && { flexDirection: 'column' }]}>
+                                    <TouchableOpacity
+                                        style={
+                                            cSelectionMode === 'segments'
+                                                ? s.importBtnPrimary
+                                                : s.importBtnSecondary
+                                        }
+                                        activeOpacity={0.85}
+                                        onPress={() => setCSelectionMode('segments')}
+                                    >
+                                        <Text
+                                            style={
+                                                cSelectionMode === 'segments'
+                                                    ? s.importBtnPrimaryText
+                                                    : s.importBtnSecondaryText
+                                            }
+                                        >
+                                            {cSelectionMode === 'segments' ? '✓ ' : ''}Todos los autorizados del segmento
+                                        </Text>
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                        style={
+                                            cSelectionMode === 'manual'
+                                                ? s.importBtnPrimary
+                                                : s.importBtnSecondary
+                                        }
+                                        activeOpacity={0.85}
+                                        onPress={() => {
+                                            setCSelectionMode('manual');
+                                            setRecipientPickerOpen(true);
+                                        }}
+                                    >
+                                        <Text
+                                            style={
+                                                cSelectionMode === 'manual'
+                                                    ? s.importBtnPrimaryText
+                                                    : s.importBtnSecondaryText
+                                            }
+                                        >
+                                            {cSelectionMode === 'manual' ? '✓ ' : ''}👥 Elegir personas específicas ({cSelectedEmails.length})
+                                        </Text>
+                                    </TouchableOpacity>
+                                </View>
+
+                                {cSelectionMode === 'segments' ? (
+                                    <View style={s.chipsRow}>
+                                        {AUDIENCE_SEGMENTS.map((seg) => {
+                                            const active = cSegments.includes(seg);
+                                            return (
+                                                <TouchableOpacity
+                                                    key={seg}
+                                                    style={[s.chip, active && s.chipActiveGold]}
+                                                    onPress={() =>
+                                                        setCSegments((prev) =>
+                                                            prev.includes(seg)
+                                                                ? prev.filter((x) => x !== seg)
+                                                                : [...prev, seg],
+                                                        )
+                                                    }
+                                                >
+                                                    <Text style={[s.chipText, active && s.chipTextActive]}>
+                                                        {active ? '✓ ' : ''}{AUDIENCE_TYPE_LABELS[seg]}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
+                                ) : (
+                                    <View style={s.manualRecipientBox}>
+                                        <View style={s.manualRecipientTop}>
+                                            <Text style={s.manualRecipientTitle}>
+                                                Selección individual activa ({selectedContactsPreview.length} persona(s))
+                                            </Text>
                                             <TouchableOpacity
-                                                key={seg}
-                                                style={[s.chip, active && s.chipActiveGold]}
-                                                onPress={() =>
-                                                    setCSegments((prev) =>
-                                                        prev.includes(seg)
-                                                            ? prev.filter((x) => x !== seg)
-                                                            : [...prev, seg],
-                                                    )
-                                                }
+                                                style={s.miniActionBtn}
+                                                onPress={() => setRecipientPickerOpen(true)}
                                             >
-                                                <Text style={[s.chipText, active && s.chipTextActive]}>
-                                                    {active ? '✓ ' : ''}{AUDIENCE_TYPE_LABELS[seg]}
+                                                <Text style={s.miniActionBtnText}>
+                                                    👥 Abrir lista / Editar
                                                 </Text>
                                             </TouchableOpacity>
-                                        );
-                                    })}
-                                </View>
+                                        </View>
+                                        {selectedContactsPreview.length === 0 ? (
+                                            <Text style={s.legalCounterSub}>
+                                                Toca «Abrir lista / Editar» para marcar exactamente a quiénes enviar esta campaña.
+                                            </Text>
+                                        ) : (
+                                            <View style={s.chipsRow}>
+                                                {selectedContactsPreview.slice(0, 8).map((c) => (
+                                                    <TouchableOpacity
+                                                        key={c.emailNormalized}
+                                                        style={[s.chip, s.chipActiveGold]}
+                                                        onPress={() =>
+                                                            setCSelectedEmails((prev) =>
+                                                                prev.filter((e) => e !== c.emailNormalized),
+                                                            )
+                                                        }
+                                                    >
+                                                        <Text style={[s.chipText, s.chipTextActive]}>
+                                                            {c.fullName} ✕
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                ))}
+                                                {selectedContactsPreview.length > 8 ? (
+                                                    <View style={s.chip}>
+                                                        <Text style={s.chipText}>
+                                                            +{selectedContactsPreview.length - 8} más
+                                                        </Text>
+                                                    </View>
+                                                ) : null}
+                                            </View>
+                                        )}
+                                    </View>
+                                )}
 
                                 <TouchableOpacity
                                     style={[s.chip, { alignSelf: 'flex-start', marginTop: 4 }, cRequirePromo && s.chipActiveDark]}
@@ -1282,7 +1407,9 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
                                         ✓ {eligibleComposerCount} destinatario(s) elegibles con autorización Opt-In
                                     </Text>
                                     <Text style={s.legalCounterSub}>
-                                        De {totalInSelectedSegments} contactos en los segmentos seleccionados. El sistema excluye automáticamente a quienes no han autorizado, se dieron de baja o rebotaron (Ley 1581/2012).
+                                        {cSelectionMode === 'manual'
+                                            ? 'Envío restringido exclusivamente a las personas que marcaste (con doble verificación de autorización Ley 1581 al despachar).'
+                                            : `De ${totalInSelectedSegments} contactos en los segmentos seleccionados. El sistema excluye automáticamente a quienes no han autorizado, se dieron de baja o rebotaron (Ley 1581/2012).`}
                                     </Text>
                                 </View>
                             </View>
@@ -1662,8 +1789,8 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
                                 <Text style={s.fieldLabel}>Cuenta Zimbra Vault vinculada</Text>
                                 <View style={s.chipsRow}>
                                     {[
-                                        ['contact_support', 'Contacto (info@bykatherinecarroll.com)'],
-                                        ['agenda_reminders', 'Agenda M08 (info@bykatherinecarroll.com)'],
+                                        ['contact_support', 'Contacto (notificaciones@bykatherinecarroll.com)'],
+                                        ['agenda_reminders', 'Agenda M08 (notificaciones@bykatherinecarroll.com)'],
                                     ].map(([pKey, pLbl]) => (
                                         <TouchableOpacity
                                             key={pKey}
@@ -1908,6 +2035,17 @@ export const CampaignsStudioScreen: React.FC<CampaignsStudioScreenProps> = ({
                 onSelectArchiveEntry={handleImportArchiveEntry}
                 onSelectJournalPost={handleImportJournalPost}
                 onSelectJournalEvent={handleImportJournalEvent}
+            />
+
+            {/* MODAL SELECTOR INDIVIDUAL DE DESTINATARIOS */}
+            <CampaignRecipientPickerModal
+                visible={recipientPickerOpen}
+                audience={audience}
+                requirePromotionsOptIn={cRequirePromo}
+                selectedEmails={cSelectedEmails}
+                onChangeSelectedEmails={setCSelectedEmails}
+                onGoToAudienceTab={() => setActiveTab('audience')}
+                onClose={() => setRecipientPickerOpen(false)}
             />
         </View>
     );
@@ -2220,6 +2358,22 @@ const s = StyleSheet.create({
         borderColor: '#E5B4AE',
     },
     miniActionBtnGhostText: { fontSize: 11, fontWeight: '700', color: '#9D3B32' },
+    manualRecipientBox: {
+        backgroundColor: '#FAF6EE',
+        borderWidth: 1,
+        borderColor: '#E0D0B5',
+        borderRadius: 10,
+        padding: 10,
+        gap: 8,
+    },
+    manualRecipientTop: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 8,
+    },
+    manualRecipientTitle: { fontSize: 12, fontWeight: '800', color: '#171411' },
     previewSubject: { fontSize: 16, fontWeight: '700', color: '#171411', fontFamily: typography.serif },
     previewBody: { fontSize: 12.5, lineHeight: 19, color: '#4A4036' },
     previewCta: { alignSelf: 'center', backgroundColor: '#171411', borderWidth: 1, borderColor: '#C8A870', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 6, marginTop: 4 },

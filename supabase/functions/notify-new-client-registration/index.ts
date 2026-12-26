@@ -176,7 +176,7 @@ serve(async (req: Request) => {
                   .find((e): e is string => Boolean(e)) || null
             : null;
         const atelierRecipient =
-            settingsEmail || designerEmail || 'info@bykatherinecarroll.com';
+            settingsEmail || designerEmail || 'notificaciones@bykatherinecarroll.com';
 
         const atelierName = (
             settingsRow?.commercial_name || 'Atelier de Autor · By Katherine Carroll'

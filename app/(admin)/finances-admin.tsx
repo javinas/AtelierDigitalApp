@@ -31,6 +31,12 @@ export default function AdminFinancesRoute() {
             <FinancialStudioScreen
                 onBack={() => router.replace('/(admin)')}
                 backLabel="← Volver a Administración"
+                onOpenCreation={(creationId) =>
+                    router.push({
+                        pathname: '/(admin)/clients',
+                        params: { creation_id: creationId },
+                    } as any)
+                }
                 onOpenCreations={() => router.push('/(admin)/clients')}
                 creationsButtonLabel="Directorio de Clientes →"
                 roleLabel="ROL: ADMINISTRADOR"

@@ -204,7 +204,7 @@ function buildIcsContent(params: {
         `SUMMARY:${escapeIcsText(params.summary)}`,
         `LOCATION:${escapeIcsText(params.location)}`,
         `DESCRIPTION:${escapeIcsText(params.description)}`,
-        `ORGANIZER;CN=${escapeIcsText(params.atelierName)}:mailto:info@bykatherinecarroll.com`,
+        `ORGANIZER;CN=${escapeIcsText(params.atelierName)}:mailto:notificaciones@bykatherinecarroll.com`,
         `ATTENDEE;CN=${escapeIcsText(params.clientName)};RSVP=TRUE:mailto:${params.recipientEmail}`,
         'STATUS:CONFIRMED',
         'SEQUENCE:0',
@@ -526,7 +526,7 @@ serve(async (req: Request) => {
                     : dispatchResult.reason === 'account_inactive' ||
                         dispatchResult.reason === 'account_not_found' ||
                         dispatchResult.reason === 'missing_smtp_credentials'
-                      ? 'La cuenta SMTP «Recordatorios de Agenda (M08)» (info@bykatherinecarroll.com) aún no está activa o configurada en Panel Admin → Comunicaciones & Correo.'
+                      ? 'La cuenta SMTP «Recordatorios de Agenda (M08)» (notificaciones@bykatherinecarroll.com) aún no está activa o configurada en Panel Admin → Comunicaciones & Correo.'
                       : dispatchResult.error ||
                         'No fue posible despachar el recordatorio de cita por correo.';
 

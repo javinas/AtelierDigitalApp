@@ -584,7 +584,7 @@ export const AtelierSettingsEditor: React.FC<AtelierSettingsEditorProps> = ({
                         <View style={styles.halfCol}>
                             <FormInput
                                 label="Correo institucional de contacto *"
-                                placeholder="info@bykatherinecarroll.com"
+                                placeholder="notificaciones@bykatherinecarroll.com"
                                 value={settings.contact_email}
                                 onChangeText={(text) => updateField('contact_email', text)}
                                 keyboardType="email-address"

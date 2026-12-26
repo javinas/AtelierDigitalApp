@@ -24,8 +24,27 @@ export interface AdminUserItem {
     role: UserRole;
     phone: string | null;
     avatar_url: string | null;
+    city?: string | null;
+    notes?: string | null;
+    client_id?: string | null;
+    portal_status?: 'active' | 'invited' | 'suspended' | 'revoked' | null;
+    is_suspended?: boolean;
+    last_sign_in_at?: string | null;
     created_at: string;
     updated_at?: string;
+}
+
+export interface UpdateAdminUserFullPayload {
+    targetUserId: string;
+    targetOriginalEmail?: string | null;
+    fullName: string;
+    email: string;
+    phone?: string | null;
+    city?: string | null;
+    notes?: string | null;
+    role: UserRole;
+    newPassword?: string;
+    isSuspended?: boolean;
 }
 
 /**
@@ -404,6 +423,130 @@ export async function createAdminUser(
         return {
             success: false,
             error: 'Ocurrió un error inesperado al conectar con el servidor de administración.',
+        };
+    }
+}
+
+/**
+ * Actualiza de forma integral los datos de cualquier usuario del sistema:
+ * nombre, correo, teléfono, ciudad, notas, rol, contraseña temporal y suspensión.
+ * Invoca la Edge Function 'admin-users' con action: 'update_user', con fallback
+ * seguro sobre public.profiles / public.clients si la función remota aún no se desplegó.
+ */
+export async function updateAdminUserFull(
+    payload: UpdateAdminUserFullPayload,
+): Promise<{
+    success: boolean;
+    message?: string;
+    user?: AdminUserItem;
+    error: string | null;
+}> {
+    const cleanName = payload.fullName.trim();
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const cleanPassword = (payload.newPassword || '').trim();
+
+    if (!cleanName || cleanName.length < 2) {
+        return { success: false, error: 'El nombre completo debe tener al menos 2 caracteres.' };
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { success: false, error: 'Ingresa un correo electrónico válido.' };
+    }
+    if (cleanPassword && cleanPassword.length < 6) {
+        return { success: false, error: 'La nueva contraseña debe tener al menos 6 caracteres.' };
+    }
+
+    try {
+        const { data, error } = await supabase.functions.invoke('admin-users', {
+            body: {
+                action: 'update_user',
+                targetUserId: payload.targetUserId,
+                fullName: cleanName,
+                email: cleanEmail,
+                phone: payload.phone?.trim() || null,
+                city: payload.city?.trim() || null,
+                notes: payload.notes?.trim() || null,
+                role: payload.role,
+                newPassword: cleanPassword || undefined,
+                isSuspended: payload.isSuspended,
+            },
+        });
+
+        if (!error && data?.success) {
+            return {
+                success: true,
+                message: data.message || `Usuario "${cleanName}" actualizado correctamente.`,
+                user: data.user as AdminUserItem,
+                error: null,
+            };
+        }
+
+        const edgeMsg = error
+            ? await extractFunctionErrorMessage(error, 'Error actualizando usuario.')
+            : data?.error || '';
+
+        // Si la Edge Function remota aún no tiene action:'update_user' desplegada, aplicamos fallback seguro en profiles/clients
+        if (edgeMsg.includes('no reconocida') || edgeMsg.includes('no está desplegada')) {
+            const origEmail = (payload.targetOriginalEmail || '').trim().toLowerCase();
+            const emailChanged = Boolean(origEmail && origEmail !== cleanEmail);
+            if (emailChanged || cleanPassword || payload.isSuspended !== undefined) {
+                return {
+                    success: false,
+                    error: 'Para cambiar el correo de acceso, restablecer contraseña o suspender cuentas se requiere desplegar la versión actualizada de la Edge Function "admin-users".',
+                };
+            }
+            const nowIso = new Date().toISOString();
+            const { data: profData, error: profErr } = await supabase
+                .from('profiles')
+                .update({
+                    full_name: cleanName,
+                    email: cleanEmail,
+                    phone: payload.phone?.trim() || null,
+                    role: payload.role,
+                    updated_at: nowIso,
+                })
+                .eq('id', payload.targetUserId)
+                .select('id, full_name, email, role, phone, avatar_url, created_at, updated_at')
+                .single();
+
+            if (profErr) {
+                return { success: false, error: profErr.message };
+            }
+
+            if (payload.targetOriginalEmail || cleanEmail) {
+                const lookup = (payload.targetOriginalEmail || cleanEmail).trim().toLowerCase();
+                await supabase
+                    .from('clients')
+                    .update({
+                        full_name: cleanName,
+                        email: cleanEmail,
+                        phone: payload.phone?.trim() || null,
+                        city: payload.city?.trim() || null,
+                        notes: payload.notes?.trim() || null,
+                        updated_at: nowIso,
+                    })
+                    .ilike('email', lookup);
+            }
+
+            return {
+                success: true,
+                message: `Perfil de "${cleanName}" actualizado en base de datos (sincronización de acceso Auth quedará lista al desplegar admin-users).`,
+                user: {
+                    ...(profData as AdminUserItem),
+                    city: payload.city?.trim() || null,
+                    notes: payload.notes?.trim() || null,
+                },
+                error: null,
+            };
+        }
+
+        return {
+            success: false,
+            error: edgeMsg || 'No se pudo actualizar el usuario.',
+        };
+    } catch (err: any) {
+        return {
+            success: false,
+            error: err?.message || 'Error inesperado actualizando el usuario.',
         };
     }
 }

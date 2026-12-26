@@ -70,7 +70,7 @@ export const PortalConciergeModal: React.FC<PortalConciergeModalProps> = ({
         publicSettings.contact_phone,
     );
     const displayPhone = (publicSettings.whatsapp_number || publicSettings.contact_phone || '').trim();
-    const email = (publicSettings.contact_email || 'info@bykatherinecarroll.com').trim();
+    const email = (publicSettings.contact_email || 'notificaciones@bykatherinecarroll.com').trim();
     const igHandle = (publicSettings.instagram_handle || '').trim();
     const igUrl = normalizeInstagramUrl(igHandle);
     const directorName = (publicSettings.creative_director_name || 'Katherine Carroll').trim();

@@ -157,7 +157,7 @@ export default function UnsubscribePreferencesPage() {
                                 ) : null}
 
                                 <Text style={s.legalNote}>
-                                    Esta gestión es gratuita, inmediata y no afecta en ningún caso tus procesos activos de confección, citas, cotizaciones ni tu acceso al Salón Privado VIP. También puedes escribir a info@bykatherinecarroll.com.
+                                    Esta gestión es gratuita, inmediata y no afecta en ningún caso tus procesos activos de confección, citas, cotizaciones ni tu acceso al Salón Privado VIP. También puedes escribir a notificaciones@bykatherinecarroll.com.
                                 </Text>
 
                                 <TouchableOpacity

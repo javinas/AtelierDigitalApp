@@ -82,7 +82,7 @@ export const DEFAULT_PUBLIC_ATELIER_SETTINGS: PublicAtelierSettings = {
     logo_storage_path: null,
     city: 'Barranquilla',
     country: 'Colombia',
-    contact_email: 'info@bykatherinecarroll.com',
+    contact_email: 'notificaciones@bykatherinecarroll.com',
     contact_phone: '+573052430400',
     whatsapp_number: '',
     instagram_handle: '@carrollkatherine',

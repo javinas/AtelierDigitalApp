@@ -71,6 +71,32 @@ test.describe('M15 · Campañas & Boletines — Motor Ley 2300, Anti-Spam y Segu
 
         // Suscrita completa: pasa ambos
         expect(isContactEligibleForCampaign({ ...base, status: 'subscribed' }, ['client'], true)).toBe(true);
+
+        // Selección individual manual: solo incluye correos marcados Y suscritos (doble candado Ley 1581)
+        expect(
+            isContactEligibleForCampaign(
+                { ...base, status: 'subscribed' },
+                ['lead'],
+                false,
+                ['clienta@ejemplo.com'],
+            ),
+        ).toBe(true);
+        expect(
+            isContactEligibleForCampaign(
+                { ...base, status: 'subscribed' },
+                ['client'],
+                false,
+                ['otra@ejemplo.com'],
+            ),
+        ).toBe(false);
+        expect(
+            isContactEligibleForCampaign(
+                { ...base, status: 'unsubscribed' },
+                ['client'],
+                false,
+                ['clienta@ejemplo.com'],
+            ),
+        ).toBe(false);
     });
 
     test('Seguridad de enlaces CTA (anti Open-Redirect) y etiquetado UTM para M13 GA4', () => {

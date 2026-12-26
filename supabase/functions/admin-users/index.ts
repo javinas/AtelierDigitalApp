@@ -156,12 +156,20 @@ serve(async (req: Request) => {
 
         const action = typeof body.action === 'string' ? body.action.trim() : 'list';
 
-        // ACCIÓN: LISTAR USUARIOS
+        // ACCIÓN: LISTAR USUARIOS (enriquecido con Auth + ficha M01)
         if (action === 'list') {
-            const { data: profiles, error: listError } = await adminClient
-                .from('profiles')
-                .select('id, full_name, email, role, phone, avatar_url, created_at, updated_at')
-                .order('created_at', { ascending: false });
+            const [{ data: profiles, error: listError }, authListRes, clientsRes] =
+                await Promise.all([
+                    adminClient
+                        .from('profiles')
+                        .select('id, full_name, email, role, phone, avatar_url, created_at, updated_at')
+                        .order('created_at', { ascending: false }),
+                    adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 }).catch(() => ({ data: null })),
+                    adminClient
+                        .from('clients')
+                        .select('id, email, phone, city, notes, status')
+                        .limit(1000),
+                ]);
 
             if (listError) {
                 console.error('[admin-users] Error consultando perfiles:', listError.message);
@@ -171,9 +179,242 @@ serve(async (req: Request) => {
                 );
             }
 
+            const authMap = new Map<string, { banned_until?: string | null; last_sign_in_at?: string | null }>();
+            for (const au of authListRes?.data?.users || []) {
+                authMap.set(au.id, {
+                    banned_until: (au as any).banned_until ?? null,
+                    last_sign_in_at: au.last_sign_in_at ?? null,
+                });
+            }
+
+            const clientByEmail = new Map<
+                string,
+                { id: string; city: string | null; notes: string | null; phone: string | null }
+            >();
+            for (const cl of clientsRes?.data || []) {
+                const em = String(cl.email || '').trim().toLowerCase();
+                if (em && !clientByEmail.has(em)) {
+                    clientByEmail.set(em, {
+                        id: cl.id,
+                        city: cl.city ?? null,
+                        notes: cl.notes ?? null,
+                        phone: cl.phone ?? null,
+                    });
+                }
+            }
+
+            const nowMs = Date.now();
+            const enriched = (profiles ?? []).map((p: any) => {
+                const au = authMap.get(p.id);
+                const cl = p.email ? clientByEmail.get(String(p.email).trim().toLowerCase()) : undefined;
+                const bannedUntil = au?.banned_until || null;
+                const isSuspended = Boolean(bannedUntil && Date.parse(bannedUntil) > nowMs);
+                return {
+                    ...p,
+                    phone: p.phone || cl?.phone || null,
+                    city: cl?.city ?? null,
+                    notes: cl?.notes ?? null,
+                    client_id: cl?.id ?? null,
+                    is_suspended: isSuspended,
+                    last_sign_in_at: au?.last_sign_in_at ?? null,
+                };
+            });
+
             return jsonResponse({
                 success: true,
-                users: profiles ?? [],
+                users: enriched,
+            });
+        }
+
+        // ACCIÓN: EDICIÓN INTEGRAL DE USUARIO (Auth + Profiles + Ficha M01 + Marketing M15)
+        if (action === 'update_user') {
+            const targetUserId =
+                typeof body.targetUserId === 'string' ? body.targetUserId.trim() : '';
+            const fullName =
+                typeof body.fullName === 'string' ? body.fullName.trim() : '';
+            const rawEmail =
+                typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+            const phone =
+                typeof body.phone === 'string' ? body.phone.trim() : null;
+            const city =
+                typeof body.city === 'string' ? body.city.trim() : null;
+            const notes =
+                typeof body.notes === 'string' ? body.notes.trim() : null;
+            const rawRole =
+                typeof body.role === 'string' ? body.role.trim().toLowerCase() : '';
+            const newPassword =
+                typeof body.newPassword === 'string' ? body.newPassword.trim() : '';
+            const suspendAccount =
+                typeof body.isSuspended === 'boolean' ? body.isSuspended : undefined;
+
+            if (!targetUserId) {
+                return jsonResponse({ error: 'Parámetro targetUserId requerido.' }, 400);
+            }
+            if (!fullName || fullName.length < 2) {
+                return jsonResponse({ error: 'El nombre completo debe tener al menos 2 caracteres.' }, 400);
+            }
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!rawEmail || !emailRegex.test(rawEmail)) {
+                return jsonResponse({ error: 'Ingresa un correo electrónico válido.' }, 400);
+            }
+            if (!ALLOWED_ROLES.includes(rawRole as UserRole)) {
+                return jsonResponse({ error: `Rol no válido. Usa: ${ALLOWED_ROLES.join(', ')}.` }, 400);
+            }
+            if (newPassword && newPassword.length < 6) {
+                return jsonResponse(
+                    { error: 'La nueva contraseña debe tener al menos 6 caracteres.' },
+                    400,
+                );
+            }
+
+            const { data: targetProfile, error: targetErr } = await adminClient
+                .from('profiles')
+                .select('id, email, full_name, role, phone')
+                .eq('id', targetUserId)
+                .single();
+
+            if (targetErr || !targetProfile) {
+                return jsonResponse({ error: 'El usuario destino no existe en el sistema.' }, 404);
+            }
+
+            const prevEmail = String(targetProfile.email || '').trim().toLowerCase();
+            const isTargetMainAdmin =
+                targetProfile.id === MAIN_ADMIN_ID ||
+                prevEmail === MAIN_ADMIN_EMAIL.toLowerCase();
+
+            if (isTargetMainAdmin && rawRole !== 'admin') {
+                return jsonResponse(
+                    { error: 'El rol del Administrador Principal está protegido y no puede degradarse.' },
+                    400,
+                );
+            }
+            if (targetUserId === user.id && rawRole !== 'admin') {
+                return jsonResponse(
+                    { error: 'No puedes retirar tus propios privilegios de administrador.' },
+                    400,
+                );
+            }
+            if ((isTargetMainAdmin || targetUserId === user.id) && suspendAccount === true) {
+                return jsonResponse(
+                    { error: 'No es posible suspender la cuenta del Administrador Principal ni tu propia sesión.' },
+                    400,
+                );
+            }
+
+            // 1. Actualizar Supabase Auth (email confirmado, contraseña opcional, suspensión y metadata)
+            const authUpdatePayload: Record<string, unknown> = {
+                email: rawEmail,
+                email_confirm: true,
+                user_metadata: {
+                    full_name: fullName,
+                    phone: phone || null,
+                    role: rawRole,
+                },
+            };
+            if (newPassword) {
+                authUpdatePayload.password = newPassword;
+            }
+            if (suspendAccount === true) {
+                authUpdatePayload.ban_duration = '876000h';
+            } else if (suspendAccount === false) {
+                authUpdatePayload.ban_duration = 'none';
+            }
+
+            const { data: updatedAuthUserData, error: authUpdErr } =
+                await adminClient.auth.admin.updateUserById(
+                    targetUserId,
+                    authUpdatePayload as any,
+                );
+            if (authUpdErr) {
+                const msg = authUpdErr.message || 'No se pudo actualizar el usuario en Auth.';
+                return jsonResponse(
+                    {
+                        error: msg.toLowerCase().includes('already')
+                            ? 'Ese correo electrónico ya pertenece a otra cuenta.'
+                            : msg,
+                    },
+                    400,
+                );
+            }
+
+            const nowIso = new Date().toISOString();
+
+            // 2. Actualizar public.profiles
+            const { data: updatedProfile, error: profUpdErr } = await adminClient
+                .from('profiles')
+                .update({
+                    full_name: fullName,
+                    email: rawEmail,
+                    phone: phone || null,
+                    role: rawRole,
+                    updated_at: nowIso,
+                })
+                .eq('id', targetUserId)
+                .select('id, full_name, email, role, phone, avatar_url, created_at, updated_at')
+                .single();
+
+            if (profUpdErr) {
+                return jsonResponse(
+                    { error: `Auth actualizado, pero falló public.profiles: ${profUpdErr.message}` },
+                    500,
+                );
+            }
+
+            // 3. Sincronizar ficha vinculada en public.clients si existe (por correo previo o actual)
+            let syncedClientId: string | null = null;
+            if (prevEmail || rawEmail) {
+                const { data: matchedClients } = await adminClient
+                    .from('clients')
+                    .select('id')
+                    .or(
+                        prevEmail && prevEmail !== rawEmail
+                            ? `email.ilike.${prevEmail},email.ilike.${rawEmail}`
+                            : `email.ilike.${rawEmail}`,
+                    )
+                    .limit(1);
+                if (matchedClients && matchedClients.length > 0) {
+                    syncedClientId = matchedClients[0].id;
+                    const clientPatch: Record<string, unknown> = {
+                        full_name: fullName,
+                        email: rawEmail,
+                        phone: phone || null,
+                        updated_at: nowIso,
+                    };
+                    if (city !== null) clientPatch.city = city || null;
+                    if (notes !== null) clientPatch.notes = notes || null;
+                    await adminClient.from('clients').update(clientPatch).eq('id', syncedClientId);
+                }
+            }
+
+            // 4. Sincronizar public.marketing_email_preferences si existe el correo previo
+            if (prevEmail) {
+                await adminClient
+                    .from('marketing_email_preferences')
+                    .update({
+                        full_name: fullName,
+                        email: rawEmail,
+                        email_normalized: rawEmail,
+                        updated_at: nowIso,
+                    })
+                    .eq('email_normalized', prevEmail);
+            }
+
+            const resultBannedUntil = (updatedAuthUserData?.user as any)?.banned_until ?? null;
+            const computedSuspended =
+                suspendAccount !== undefined
+                    ? suspendAccount
+                    : Boolean(resultBannedUntil && Date.parse(resultBannedUntil) > Date.now());
+
+            return jsonResponse({
+                success: true,
+                message: `Usuario "${fullName}" actualizado correctamente${newPassword ? ' (contraseña restablecida)' : ''}.`,
+                user: {
+                    ...updatedProfile,
+                    city,
+                    notes,
+                    client_id: syncedClientId,
+                    is_suspended: computedSuspended,
+                },
             });
         }
 
@@ -474,7 +715,7 @@ serve(async (req: Request) => {
         }
 
         return jsonResponse(
-            { error: `Acción '${action}' no reconocida o no soportada. Acciones admitidas: 'list', 'update_role', 'delete_user', 'create_user'.` },
+            { error: `Acción '${action}' no reconocida o no soportada. Acciones admitidas: 'list', 'update_user', 'update_role', 'delete_user', 'create_user'.` },
             400,
         );
     } catch (err: any) {

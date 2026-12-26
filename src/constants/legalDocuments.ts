@@ -29,7 +29,7 @@ export const LEGAL_ENTITY_INFO = {
     addressPlaceholder:
         'Villa Carolina, Barranquilla, Atlántico · Colombia (Atención personalizada previa cita)',
     cityCountry: 'Barranquilla, Atlántico · República de Colombia',
-    contactEmailPlaceholder: 'info@bykatherinecarroll.com',
+    contactEmailPlaceholder: 'notificaciones@bykatherinecarroll.com',
     phonePlaceholder: '+57 305 243 0400',
     instagramOfficial: '@carrollkatherine',
     contactRoute: '/contacto',

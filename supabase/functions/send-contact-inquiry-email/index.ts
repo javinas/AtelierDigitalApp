@@ -201,7 +201,7 @@ serve(async (req: Request) => {
             settingsRow?.commercial_name || 'Atelier de Autor · By Katherine Carroll'
         ).trim();
         const atelierRecipient =
-            extractEmailAddress(settingsRow?.contact_email || '') || 'info@bykatherinecarroll.com';
+            extractEmailAddress(settingsRow?.contact_email || '') || 'notificaciones@bykatherinecarroll.com';
 
         const subject = `Nueva Consulta Web (${folio}) · ${nombre} — ${servicioNombre}`;
 

@@ -380,7 +380,7 @@ export function resolveSmtpConfig(
             purpose: PORTAL_INVITATIONS_PURPOSE,
             display_name: displayName,
             from_email: normalizedFrom,
-            reply_to_email: 'info@bykatherinecarroll.com',
+            reply_to_email: 'notificaciones@bykatherinecarroll.com',
             smtp_host: CANONICAL_SMTP_HOST,
             smtp_port: CANONICAL_SMTP_PORT,
             smtp_secure: true,

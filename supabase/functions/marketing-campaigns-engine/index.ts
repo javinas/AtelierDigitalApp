@@ -3,7 +3,7 @@
 // Archivo: supabase/functions/marketing-campaigns-engine/index.ts
 // ==============================================================================
 // Transporte parametrizable:
-//   - zimbra_smtp (activo por defecto con info@bykatherinecarroll.com)
+//   - zimbra_smtp (activo por defecto con notificaciones@bykatherinecarroll.com)
 //   - resend (API Key en marketing_email_secrets)
 //   - brevo (API Key en marketing_email_secrets)
 // Cumplimiento legal & anti-spam:
@@ -248,8 +248,8 @@ async function sendSingleEmail(params: {
     campaignId: string;
     cachedZimbraAccount?: any;
 }): Promise<{ ok: boolean; status: 'smtp_accepted' | 'delivered' | 'failed'; messageId?: string; error?: string }> {
-    const fromHeader = `${params.config.from_name || 'By Katherine Carroll · Atelier'} <${params.config.from_email || 'info@bykatherinecarroll.com'}>`;
-    const replyTo = params.config.reply_to_email || params.config.from_email || 'info@bykatherinecarroll.com';
+    const fromHeader = `${params.config.from_name || 'By Katherine Carroll · Atelier'} <${params.config.from_email || 'notificaciones@bykatherinecarroll.com'}>`;
+    const replyTo = params.config.reply_to_email || params.config.from_email || 'notificaciones@bykatherinecarroll.com';
     const headers: Record<string, string> = {
         'List-Unsubscribe': `<${params.oneClickPostUrl}>, <${params.unsubscribeUrl}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
@@ -305,7 +305,7 @@ async function sendSingleEmail(params: {
                 body: JSON.stringify({
                     sender: {
                         name: params.config.from_name || 'By Katherine Carroll · Atelier',
-                        email: params.config.from_email || 'info@bykatherinecarroll.com',
+                        email: params.config.from_email || 'notificaciones@bykatherinecarroll.com',
                     },
                     to: [{ email: params.toEmail }],
                     replyTo: { email: replyTo },
@@ -425,8 +425,8 @@ Deno.serve(async (req: Request) => {
         transport_provider: 'zimbra_smtp',
         zimbra_account_purpose: 'contact_support',
         from_name: 'By Katherine Carroll · Atelier',
-        from_email: 'info@bykatherinecarroll.com',
-        reply_to_email: 'info@bykatherinecarroll.com',
+        from_email: 'notificaciones@bykatherinecarroll.com',
+        reply_to_email: 'notificaciones@bykatherinecarroll.com',
         batch_size: 20,
         delay_between_emails_ms: 600,
         daily_send_limit: 250,
@@ -485,8 +485,8 @@ Deno.serve(async (req: Request) => {
                     zimbra_account_purpose:
                         String(payload.zimbra_account_purpose || config.zimbra_account_purpose || 'contact_support').trim(),
                     from_name: String(payload.from_name || config.from_name || 'By Katherine Carroll · Atelier').trim(),
-                    from_email: String(payload.from_email || config.from_email || 'info@bykatherinecarroll.com').trim(),
-                    reply_to_email: String(payload.reply_to_email || config.reply_to_email || 'info@bykatherinecarroll.com').trim(),
+                    from_email: String(payload.from_email || config.from_email || 'notificaciones@bykatherinecarroll.com').trim(),
+                    reply_to_email: String(payload.reply_to_email || config.reply_to_email || 'notificaciones@bykatherinecarroll.com').trim(),
                     batch_size: batchSize,
                     delay_between_emails_ms: delayMs,
                     daily_send_limit: dailyLimit,
@@ -694,12 +694,24 @@ Devuelve EXCLUSIVAMENTE JSON válido con estas claves exactas:
             const segments = Array.isArray(camp.target_segments) && camp.target_segments.length > 0
                 ? camp.target_segments
                 : ['client'];
+            const manualEmails = Array.isArray(camp.target_recipient_emails)
+                ? camp.target_recipient_emails
+                      .map((e: unknown) => String(e || '').trim().toLowerCase())
+                      .filter(Boolean)
+                : [];
 
             let prefQuery = supabaseAdmin
                 .from('marketing_email_preferences')
                 .select('*')
-                .eq('status', 'subscribed')
-                .in('audience_type', segments);
+                .eq('status', 'subscribed');
+
+            if (manualEmails.length > 0) {
+                // Modo selección individual: despachar EXCLUSIVAMENTE a los correos elegidos
+                // verificando que continúen con status='subscribed' (doble candado Ley 1581).
+                prefQuery = prefQuery.in('email_normalized', manualEmails);
+            } else {
+                prefQuery = prefQuery.in('audience_type', segments);
+            }
 
             if (camp.require_promotions_opt_in) {
                 prefQuery = prefQuery.eq('allow_promotions', true);
@@ -721,7 +733,10 @@ Devuelve EXCLUSIVAMENTE JSON válido con estas claves exactas:
             if (rowsToInsert.length === 0) {
                 return {
                     ok: false,
-                    error: 'No hay contactos con autorización comercial activa (Opt-In) en los segmentos elegidos.',
+                    error:
+                        manualEmails.length > 0
+                            ? 'Ninguno de los destinatarios seleccionados conserva autorización Opt-In activa.'
+                            : 'No hay contactos con autorización comercial activa (Opt-In) en los segmentos elegidos.',
                 };
             }
 

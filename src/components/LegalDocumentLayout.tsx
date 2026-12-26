@@ -182,7 +182,7 @@ export default function LegalDocumentLayout({
                                 bajo la legislación colombiana vigente (Ley 1581 de 2012, Decreto 1074
                                 de 2015, Ley 527 de 1999 y Ley 1480 de 2011). Para atención directa al
                                 titular escriba a{' '}
-                                <Text style={styles.boldDark}>info@bykatherinecarroll.com</Text>.
+                                <Text style={styles.boldDark}>notificaciones@bykatherinecarroll.com</Text>.
                             </Text>
                         </View>
                     </View>

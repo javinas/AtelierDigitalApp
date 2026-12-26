@@ -6,8 +6,8 @@
 // implícito con validación estricta de certificado TLS >= 1.2) para:
 // - M09: portal_invitations (invitaciones@bykatherinecarroll.com)
 // - M03: commercial_quotes (gerente@bykatherinecarroll.com)
-// - M08: agenda_reminders (info@bykatherinecarroll.com)
-// - Contacto: contact_support (info@bykatherinecarroll.com)
+// - M08: agenda_reminders (notificaciones@bykatherinecarroll.com)
+// - Contacto: contact_support (notificaciones@bykatherinecarroll.com)
 // - Facturación: billing_notifications (inactivo hasta definir cuenta)
 //
 // REGLAS DE SEGURIDAD Y HONESTIDAD DE ENTREGA:

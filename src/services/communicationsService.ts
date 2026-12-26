@@ -56,14 +56,14 @@ export const EMAIL_PURPOSE_META: Record<
         moduleBadge: 'M08',
         description:
             'Recordatorios de citas en el atelier, pruebas de calce y entregas preservando privacidad M08.',
-        defaultSenderHint: 'info@bykatherinecarroll.com',
+        defaultSenderHint: 'notificaciones@bykatherinecarroll.com',
     },
     contact_support: {
         title: 'Contacto Institucional y Soporte',
         moduleBadge: 'CONTACTO',
         description:
             'Comunicaciones generales, atención institucional y solicitudes de Habeas Data.',
-        defaultSenderHint: 'info@bykatherinecarroll.com',
+        defaultSenderHint: 'notificaciones@bykatherinecarroll.com',
     },
     billing_notifications: {
         title: 'Notificaciones de Facturación y Pagos',
@@ -467,7 +467,7 @@ export function prepareAgendaReminderEmailEnvelope(
     return {
         purpose: 'agenda_reminders' as const,
         moduleOrigin: 'M08' as const,
-        expectedSender: 'info@bykatherinecarroll.com',
+        expectedSender: 'notificaciones@bykatherinecarroll.com',
         dedupeKey: `m08_reminder_${dto.appointmentId}`,
         recipientEmail: dto.recipientEmail.trim().toLowerCase(),
         clientName: dto.clientName.trim(),

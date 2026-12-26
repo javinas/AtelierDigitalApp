@@ -96,6 +96,7 @@ export interface MarketingCampaign {
     journal_source_type: 'event' | 'post' | null;
     journal_source_id: string | null;
     target_segments: MarketingAudienceType[];
+    target_recipient_emails?: string[] | null;
     require_promotions_opt_in: boolean;
     status: MarketingCampaignStatus;
     scheduled_at: string | null;

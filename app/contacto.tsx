@@ -203,7 +203,7 @@ export default function ContactoScreen() {
 
     const instagramHandle = normalizeInstagramHandle(publicSettings.instagram_handle);
     const instagramUrl = buildInstagramUrl(publicSettings.instagram_handle);
-    const atelierEmail = (publicSettings.contact_email || 'info@bykatherinecarroll.com').trim();
+    const atelierEmail = (publicSettings.contact_email || 'notificaciones@bykatherinecarroll.com').trim();
     const atelierPhone = (publicSettings.whatsapp_number || publicSettings.contact_phone || '+57 305 243 0400').trim();
 
     const openInstagram = () => {
