@@ -516,14 +516,35 @@ export const pfStyles = StyleSheet.create({
         color: colors.textSecondary,
         lineHeight: 17,
     },
-    // Subnav strip when inside a module section
+    // Subnav wrapped strip when inside a module section (no horizontal clipping)
+    subNavWrapCard: {
+        backgroundColor: '#FFFDF9',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: colors.border,
+        padding: 8,
+        width: '100%',
+    },
+    subNavWrapCardMobile: {
+        padding: 7,
+        borderRadius: 12,
+    },
     subNavScroll: {
         flexGrow: 0,
     },
     subNavRow: {
         flexDirection: 'row',
-        gap: 8,
-        paddingVertical: 2,
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 6,
+        width: '100%',
+    },
+    subNavChipCompact: {
+        paddingHorizontal: 10,
+        paddingVertical: 6.5,
+    },
+    subNavChipTextCompact: {
+        fontSize: 11.5,
     },
     chip: {
         paddingHorizontal: 13,

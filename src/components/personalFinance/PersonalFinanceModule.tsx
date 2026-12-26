@@ -1204,60 +1204,70 @@ function PersonalFinanceModuleInner() {
                         </View>
                     ) : null}
 
-                    {/* Barra rápida entre secciones cuando estamos dentro de una subvista */}
+                    {/* Barra rápida entre secciones (wrap limpio sin recortes en móvil/tableta/PC) */}
                     {!loading && bundle && !bundle.schemaNotReady && section !== 'home' ? (
-                        <ScrollView
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            style={pfStyles.subNavScroll}
-                            contentContainerStyle={pfStyles.subNavRow}
-                        >
-                            <TouchableOpacity
-                                style={[
-                                    pfStyles.chip,
-                                    { flexDirection: 'row', alignItems: 'center', gap: 6 },
-                                ]}
-                                onPress={() => setSection('home')}
-                            >
-                                <PersonalAtelierIcon
-                                    icon="home"
-                                    color={colors.champagneGold}
-                                    size={14}
-                                />
-                                <Text style={pfStyles.chipText}>Inicio M14</Text>
-                            </TouchableOpacity>
-                            {MENU_TILES.map((item) => {
-                                const isSel = section === item.key;
-                                return (
-                                    <TouchableOpacity
-                                        key={item.key}
+                        <View style={[pfStyles.subNavWrapCard, isPhone && pfStyles.subNavWrapCardMobile]}>
+                            <View style={pfStyles.subNavRow}>
+                                <TouchableOpacity
+                                    style={[
+                                        pfStyles.chip,
+                                        isPhone && pfStyles.subNavChipCompact,
+                                        { flexDirection: 'row', alignItems: 'center', gap: 5 },
+                                    ]}
+                                    onPress={() => setSection('home')}
+                                    activeOpacity={0.82}
+                                >
+                                    <PersonalAtelierIcon
+                                        icon="home"
+                                        color={colors.champagneGold}
+                                        size={isPhone ? 12 : 14}
+                                    />
+                                    <Text
                                         style={[
-                                            pfStyles.chip,
-                                            isSel && pfStyles.chipActive,
-                                            { flexDirection: 'row', alignItems: 'center', gap: 6 },
+                                            pfStyles.chipText,
+                                            isPhone && pfStyles.subNavChipTextCompact,
                                         ]}
-                                        onPress={() => {
-                                            setSelectedLedgerAccountId(null);
-                                            setSection(item.key);
-                                        }}
                                     >
-                                        <PersonalAtelierIcon
-                                            icon={item.icon}
-                                            color={isSel ? colors.ivoryWarm : item.accentColor}
-                                            size={14}
-                                        />
-                                        <Text
+                                        Inicio M14
+                                    </Text>
+                                </TouchableOpacity>
+                                {MENU_TILES.map((item) => {
+                                    const isSel = section === item.key;
+                                    return (
+                                        <TouchableOpacity
+                                            key={item.key}
                                             style={[
-                                                pfStyles.chipText,
-                                                isSel && pfStyles.chipTextActive,
+                                                pfStyles.chip,
+                                                isPhone && pfStyles.subNavChipCompact,
+                                                isSel && pfStyles.chipActive,
+                                                { flexDirection: 'row', alignItems: 'center', gap: 5 },
                                             ]}
+                                            onPress={() => {
+                                                setSelectedLedgerAccountId(null);
+                                                setSection(item.key);
+                                            }}
+                                            activeOpacity={0.82}
                                         >
-                                            {item.title}
-                                        </Text>
-                                    </TouchableOpacity>
-                                );
-                            })}
-                        </ScrollView>
+                                            <PersonalAtelierIcon
+                                                icon={item.icon}
+                                                color={isSel ? colors.ivoryWarm : item.accentColor}
+                                                size={isPhone ? 12 : 14}
+                                            />
+                                            <Text
+                                                style={[
+                                                    pfStyles.chipText,
+                                                    isPhone && pfStyles.subNavChipTextCompact,
+                                                    isSel && pfStyles.chipTextActive,
+                                                ]}
+                                                numberOfLines={1}
+                                            >
+                                                {item.title}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
+                        </View>
                     ) : null}
 
                     {/* Contenido por sección */}
