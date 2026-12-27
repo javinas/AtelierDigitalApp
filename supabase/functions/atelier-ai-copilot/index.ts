@@ -88,6 +88,38 @@ const VALID_GARMENTS = new Set([
     'denim_couture_jacket',
 ]);
 
+const VALID_MATERIAL_CATEGORIES = new Set([
+    'fabric',
+    'lining',
+    'interfacing',
+    'notions',
+    'trims',
+    'hardware',
+    'beading',
+    'embroidery',
+]);
+
+const VALID_MATERIAL_UNITS = new Set(['m', 'cm', 'unit', 'pair', 'dozen', 'roll', 'pkg']);
+
+const VALID_DRAPE_PROFILES = new Set([
+    'fluid',
+    'structured',
+    'crisp',
+    'sheer',
+    'heavy',
+    'stretch',
+    'delicate',
+]);
+
+const VALID_DESIGN_CATEGORIES = new Set([
+    'silhouette',
+    'neckline',
+    'sleeve',
+    'fabric_drape',
+    'embroidery_finish',
+    'historical_archive',
+]);
+
 const MAX_MEDIA_BASE64_LENGTH = 6_000_000;
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -452,6 +484,333 @@ Deno.serve(async (req: Request) => {
                     contact_name: data.contact_name ? String(data.contact_name).trim().slice(0, 120) : null,
                     notes: String(data.notes || '').trim().slice(0, 260),
                     confidence_note: String(data.confidence_note || '').trim().slice(0, 220),
+                },
+            });
+        }
+
+        // ----------------------------------------------------------------------
+        // 4. M05 · MATERIALES / TELAS: FOTO DE FACTURA/ETIQUETA O DICTADO -> FICHA
+        // ----------------------------------------------------------------------
+        if (action === 'm05_parse_material') {
+            const text = String(body.text || '').trim().slice(0, 1800);
+            const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+            const imageMimeType = String(body.imageMimeType || 'image/jpeg').trim();
+
+            if (!text && !imageBase64) {
+                return jsonResponse(
+                    { ok: false, error: 'Escribe/dicta el material o adjunta foto de la etiqueta o factura.' },
+                    400,
+                );
+            }
+            if (imageBase64.length > MAX_MEDIA_BASE64_LENGTH) {
+                return jsonResponse({ ok: false, error: 'La imagen es demasiado grande.' }, 400);
+            }
+
+            const parts: Record<string, unknown>[] = [
+                {
+                    text: [
+                        text ? `Descripción o dictado: "${text}"` : 'Analiza la foto de la etiqueta, factura o muestra textil adjunta.',
+                        'Extrae los campos técnicos para registrar el material en M05 en español elegante.',
+                        'Interpreta precios en Colombia ("95 mil el metro" -> unit_price_cop: 95000). No inventes precios que no aparezcan.',
+                        'Devuelve EXACTAMENTE este JSON:',
+                        '{ "name": "...", "category": "...", "unit": "...", "unit_price_cop": number|null, "unit_price_usd": number|null, "composition": "...", "width_cm": number|null, "weight_gsm": number|null, "drape_profile": "...|null", "color_name": "...", "color_code": "#RRGGBB|null", "care_instructions": "...", "tags": ["..."], "supplier_name": "...", "notes": "..." }',
+                        `category permitida: ${Array.from(VALID_MATERIAL_CATEGORIES).join(', ')}.`,
+                        `unit permitida: ${Array.from(VALID_MATERIAL_UNITS).join(', ')}.`,
+                        `drape_profile permitido: ${Array.from(VALID_DRAPE_PROFILES).join(', ')} o null.`,
+                    ].join('\n'),
+                },
+            ];
+
+            if (imageBase64) {
+                parts.push({ inlineData: { mimeType: imageMimeType, data: imageBase64 } });
+            }
+
+            const { data, model } = await callGeminiJson({
+                geminiKey,
+                systemInstruction:
+                    'Eres especialista en textiles de alta costura y compras de taller para By Katherine Carroll. Clasificas telas, forros, pedrería y avíos con precisión técnica.',
+                parts,
+            });
+
+            const cat = String(data.category || 'fabric').trim();
+            const unit = String(data.unit || 'm').trim();
+            const drape = data.drape_profile ? String(data.drape_profile).trim() : '';
+            const rawHex = String(data.color_code || '').trim().toUpperCase();
+            const cop = Number(data.unit_price_cop);
+            const usd = Number(data.unit_price_usd);
+            const wCm = Number(data.width_cm);
+            const wGsm = Number(data.weight_gsm);
+            const tags = Array.isArray(data.tags)
+                ? data.tags.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 8)
+                : [];
+
+            return jsonResponse({
+                ok: true,
+                provider: model,
+                data: {
+                    name: String(data.name || '').trim().slice(0, 140),
+                    category: VALID_MATERIAL_CATEGORIES.has(cat) ? cat : 'fabric',
+                    unit: VALID_MATERIAL_UNITS.has(unit) ? unit : 'm',
+                    unit_price_cop: Number.isFinite(cop) && cop > 0 ? Math.round(cop * 100) / 100 : null,
+                    unit_price_usd: Number.isFinite(usd) && usd > 0 ? Math.round(usd * 100) / 100 : null,
+                    composition: String(data.composition || '').trim().slice(0, 180),
+                    width_cm: Number.isFinite(wCm) && wCm > 0 && wCm <= 400 ? Math.round(wCm * 10) / 10 : null,
+                    weight_gsm: Number.isFinite(wGsm) && wGsm > 0 && wGsm <= 2000 ? Math.round(wGsm) : null,
+                    drape_profile: VALID_DRAPE_PROFILES.has(drape) ? drape : null,
+                    color_name: String(data.color_name || '').trim().slice(0, 80),
+                    color_code: /^#[0-9A-F]{6}$/.test(rawHex) ? rawHex : null,
+                    care_instructions: String(data.care_instructions || '').trim().slice(0, 220),
+                    tags,
+                    supplier_name: String(data.supplier_name || '').trim().slice(0, 120),
+                    notes: String(data.notes || '').trim().slice(0, 400),
+                },
+            });
+        }
+
+        // ----------------------------------------------------------------------
+        // 5. M04 · DISEÑO & BIBLIOTECA VISUAL: CURADURÍA Y NARRATIVA CONCEPTUAL
+        // ----------------------------------------------------------------------
+        if (action === 'm04_curate_design_resource') {
+            const text = String(body.text || '').trim().slice(0, 1600);
+            const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+            const imageMimeType = String(body.imageMimeType || 'image/jpeg').trim();
+
+            if (!text && !imageBase64) {
+                return jsonResponse(
+                    { ok: false, error: 'Describe la referencia visual o adjunta una foto/boceto.' },
+                    400,
+                );
+            }
+            if (imageBase64.length > MAX_MEDIA_BASE64_LENGTH) {
+                return jsonResponse({ ok: false, error: 'La imagen es demasiado grande.' }, 400);
+            }
+
+            const parts: Record<string, unknown>[] = [
+                {
+                    text: [
+                        text ? `Nota de la diseñadora: "${text}"` : 'Curaduría visual de referencia de alta costura adjunta.',
+                        'Propón metadatos editoriales y técnicos refinados para la Biblioteca Visual M04.',
+                        'Devuelve EXACTAMENTE este JSON:',
+                        '{ "title": "...", "subtitle": "...", "category": "...", "description": "...", "technical_notes": "...", "tags": ["..."] }',
+                        `category permitida: ${Array.from(VALID_DESIGN_CATEGORIES).join(', ')}.`,
+                    ].join('\n'),
+                },
+            ];
+
+            if (imageBase64) {
+                parts.push({ inlineData: { mimeType: imageMimeType, data: imageBase64 } });
+            }
+
+            const { data, model } = await callGeminiJson({
+                geminiKey,
+                systemInstruction:
+                    'Eres curadora editorial de la casa de alta costura By Katherine Carroll. Escribes descripciones poéticas pero concretas sobre siluetas, escotes, caídas textiles y bordados artesanales.',
+                parts,
+            });
+
+            const cat = String(data.category || 'silhouette').trim();
+            const tags = Array.isArray(data.tags)
+                ? data.tags.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 8)
+                : [];
+
+            return jsonResponse({
+                ok: true,
+                provider: model,
+                data: {
+                    title: String(data.title || '').trim().slice(0, 120),
+                    subtitle: String(data.subtitle || 'Sello de Autor · By Katherine Carroll').trim().slice(0, 120),
+                    category: VALID_DESIGN_CATEGORIES.has(cat) ? cat : 'silhouette',
+                    description: String(data.description || '').trim().slice(0, 500),
+                    technical_notes: String(data.technical_notes || '').trim().slice(0, 400),
+                    tags,
+                },
+            });
+        }
+
+        // ----------------------------------------------------------------------
+        // 6. M11 / M13 · DIAGNÓSTICO EJECUTIVO ACCIONABLE (SOLO MÉTRICAS AGREGADAS)
+        // ----------------------------------------------------------------------
+        if (action === 'executive_insight') {
+            const sourceModule = body.sourceModule === 'm13' ? 'm13' : 'm11';
+            const periodLabel = String(body.periodLabel || 'período actual').trim().slice(0, 80);
+            const metricsJson = JSON.stringify(body.metrics || {}).slice(0, 4000);
+
+            const { data, model } = await callGeminiJson({
+                geminiKey,
+                systemInstruction:
+                    'Eres asesora ejecutiva de negocio y marketing digital para un atelier de alta costura en Colombia (By Katherine Carroll). Hablas en español claro, directo y accionable sin inventar cifras fuera de los datos entregados.',
+                parts: [
+                    {
+                        text: [
+                            `Módulo analizado: ${sourceModule === 'm13' ? 'M13 · Analítica Web GA4' : 'M11 · Tablero Ejecutivo del Atelier'}.`,
+                            `Período: ${periodLabel}.`,
+                            `Métricas agregadas reales (CERO datos personales): ${metricsJson}`,
+                            'Genera un diagnóstico ejecutivo breve y práctico.',
+                            'Devuelve EXACTAMENTE este JSON:',
+                            '{ "headline": "frase titular de máx 16 palabras", "bullets": ["hallazgo/acción 1", "hallazgo/acción 2", "hallazgo/acción 3", "hallazgo/acción 4"], "priority_action": "acción #1 recomendada esta semana" }',
+                        ].join('\n'),
+                    },
+                ],
+            });
+
+            const bullets = Array.isArray(data.bullets)
+                ? data.bullets.map((b) => String(b || '').trim()).filter(Boolean).slice(0, 5)
+                : [];
+
+            return jsonResponse({
+                ok: true,
+                provider: model,
+                data: {
+                    headline: String(data.headline || 'Lectura ejecutiva del período').trim().slice(0, 180),
+                    bullets,
+                    priority_action: String(data.priority_action || '').trim().slice(0, 260),
+                },
+            });
+        }
+
+        // ----------------------------------------------------------------------
+        // 7. M01 · CLIENTELING ANONIMIZADO: BRIEF PRE-CITA (15 SEGUNDOS)
+        // ----------------------------------------------------------------------
+        if (action === 'm01_client_brief') {
+            const summaryPayload = JSON.stringify(body.context || {}).slice(0, 3500);
+            const { data, model } = await callGeminiJson({
+                geminiKey,
+                systemInstruction:
+                    'Eres directora de clienteling de alta costura en By Katherine Carroll. Recibes datos ANONIMIZADOS (sin nombre, correo, teléfono ni documento) y entregas un brief ejecutivo de 15 segundos para preparar la cita en el salón privado. Nunca inventes medidas ni hechos ausentes.',
+                parts: [
+                    {
+                        text: [
+                            `Contexto creativo anonimizado de la ficha M01: ${summaryPayload}`,
+                            'Devuelve EXACTAMENTE este JSON en español elegante y conciso:',
+                            '{ "headline": "resumen ejecutivo de 1 frase", "style_preferences": "preferencias observadas o por explorar", "preparation_tips": ["tip 1", "tip 2", "tip 3"], "follow_up_message": "saludo cordial breve para WhatsApp sin usar nombres ni datos privados" }',
+                        ].join('\n'),
+                    },
+                ],
+            });
+
+            const tips = Array.isArray(data.preparation_tips)
+                ? data.preparation_tips.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 4)
+                : [];
+
+            return jsonResponse({
+                ok: true,
+                provider: model,
+                data: {
+                    headline: String(data.headline || 'Brief pre-cita listo').trim().slice(0, 200),
+                    style_preferences: String(data.style_preferences || '').trim().slice(0, 320),
+                    preparation_tips: tips,
+                    follow_up_message: String(data.follow_up_message || '').trim().slice(0, 450),
+                },
+            });
+        }
+
+        // ----------------------------------------------------------------------
+        // 8. M07 · FINANZAS ATELIER: PULSO DE CARTERA & RECORDATORIO DIPLOMÁTICO
+        // ----------------------------------------------------------------------
+        if (action === 'm07_collection_message') {
+            const metricsJson = JSON.stringify(body.metrics || {}).slice(0, 2500);
+            const balanceContext = String(body.balanceContext || '').trim().slice(0, 300);
+
+            const { data, model } = await callGeminiJson({
+                geminiKey,
+                systemInstruction:
+                    'Eres asesora financiera de lujo para By Katherine Carroll · Atelier de Autor. Redactas recordatorios de abono o saldo extremadamente respetuosos, cálidos y elegantes (cero tono de cobranza agresiva) y resúmenes claros de flujo de caja.',
+                parts: [
+                    {
+                        text: [
+                            `Métricas agregadas M07 (sin PII): ${metricsJson}`,
+                            balanceContext ? `Contexto opcional del saldo: "${balanceContext}"` : '',
+                            'Devuelve EXACTAMENTE este JSON:',
+                            '{ "summary": "diagnóstico financiero breve en 2 frases", "whatsapp_reminder": "recordatorio cordial para WhatsApp (no uses nombres ni montos inventados)", "email_subject": "asunto formal sutil", "email_body": "correo cordial breve" }',
+                        ]
+                            .filter(Boolean)
+                            .join('\n'),
+                    },
+                ],
+            });
+
+            return jsonResponse({
+                ok: true,
+                provider: model,
+                data: {
+                    summary: String(data.summary || '').trim().slice(0, 400),
+                    whatsapp_reminder: String(data.whatsapp_reminder || '').trim().slice(0, 500),
+                    email_subject: String(data.email_subject || '').trim().slice(0, 140),
+                    email_body: String(data.email_body || '').trim().slice(0, 700),
+                },
+            });
+        }
+
+        // ----------------------------------------------------------------------
+        // 9. M08 · AGENDA: MENSAJE ELEGANTE DE CONFIRMACIÓN / RECORDATORIO / CAMBIO
+        // ----------------------------------------------------------------------
+        if (action === 'm08_appointment_message') {
+            const tone =
+                body.tone === 'reminder' || body.tone === 'reschedule' ? body.tone : 'confirm';
+            const detailsJson = JSON.stringify(body.details || {}).slice(0, 1500);
+
+            const toneLabel =
+                tone === 'reminder'
+                    ? 'recordatorio cercano del día anterior'
+                    : tone === 'reschedule'
+                      ? 'solicitud amable de reprogramación'
+                      : 'confirmación cálida de cita en el Atelier';
+
+            const { data, model } = await callGeminiJson({
+                geminiKey,
+                systemInstruction:
+                    'Eres concierge del Atelier By Katherine Carroll en Barranquilla. Redactas invitaciones y confirmaciones de citas breves, cálidas y de alta costura. Respeta estrictamente la fecha, hora y etiqueta de prenda entregadas.',
+                parts: [
+                    {
+                        text: [
+                            `Objetivo del mensaje: ${toneLabel}.`,
+                            `Datos permitidos de la cita (sin notas internas): ${detailsJson}`,
+                            'Devuelve EXACTAMENTE este JSON:',
+                            '{ "subject": "asunto breve y refinado", "body": "mensaje editable cálido en español (máx 100 palabras, listo para correo o WhatsApp)" }',
+                        ].join('\n'),
+                    },
+                ],
+            });
+
+            return jsonResponse({
+                ok: true,
+                provider: model,
+                data: {
+                    subject: String(data.subject || '').trim().slice(0, 140),
+                    body: String(data.body || '').trim().slice(0, 750),
+                },
+            });
+        }
+
+        // ----------------------------------------------------------------------
+        // 10. M09 · BANDEJA P4: BORRADOR DE RESPUESTA CORDIAL A OBSERVACIÓN
+        // ----------------------------------------------------------------------
+        if (action === 'm09_p4_reply_draft') {
+            const topic = String(body.topic || '').trim().slice(0, 120);
+            const interactionType = String(body.interactionType || '').trim().slice(0, 80);
+            const clientMessage = String(body.clientMessage || '').trim().slice(0, 800);
+
+            const { data, model } = await callGeminiJson({
+                geminiKey,
+                systemInstruction:
+                    'Eres asistente editorial de Katherine Carroll respondiendo una observación dentro del Salón Privado VIP (Portal M09). Tono empático, sereno, elegante y breve (máx 2-3 frases). Nunca prometas fechas nuevas ni precios.',
+                parts: [
+                    {
+                        text: [
+                            `Tipo de interacción: ${interactionType || 'nota'}. Tema: ${topic || 'expediente'}.`,
+                            clientMessage ? `Mensaje recibido (anonimizado): "${clientMessage}"` : 'La clienta dejó una confirmación o aprobación sin texto.',
+                            'Devuelve EXACTAMENTE este JSON:',
+                            '{ "reply": "respuesta cordial y breve del Atelier" }',
+                        ].join('\n'),
+                    },
+                ],
+            });
+
+            return jsonResponse({
+                ok: true,
+                provider: model,
+                data: {
+                    reply: String(data.reply || '').trim().slice(0, 500),
                 },
             });
         }

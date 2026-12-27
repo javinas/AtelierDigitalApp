@@ -4,8 +4,8 @@
 // Atelier Digital · By Katherine Carroll
 // ==============================================================================
 
-import React from 'react';
-import { Image, Platform, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Image, Platform, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { Client } from '../../../types/client';
 import { Creation } from '../../../types/creation';
 import { MeasuredPerson } from '../../../types/personGroup';
@@ -15,6 +15,11 @@ import { GarmentType, PatternExecution, PatternStatus } from '../../../types/pat
 import { ConceptualPatternGroup } from '../../../utils/clientPatternLineageHelper';
 import { DossierTab } from './DossierClientHeader';
 import { styles } from './clientDossierStyles';
+import { generateClientBriefWithAi } from '../../../services/atelierAiCopilotService';
+import {
+    buildAnonymizedClientBriefContext,
+    ClientBriefAiResult,
+} from '../../../utils/atelierAiCopilotHelpers';
 
 interface DossierOverviewTabProps {
     client: Client;
@@ -67,6 +72,10 @@ export const DossierOverviewTab: React.FC<DossierOverviewTabProps> = ({
 }) => {
     const { width: windowWidth } = useWindowDimensions();
     const isTwoCol = windowWidth >= 860;
+    const [briefBusy, setBriefBusy] = useState(false);
+    const [briefError, setBriefError] = useState<string | null>(null);
+    const [briefResult, setBriefResult] = useState<ClientBriefAiResult | null>(null);
+    const [copiedBriefWa, setCopiedBriefWa] = useState(false);
 
     const journeySteps = [
         {
@@ -141,6 +150,112 @@ export const DossierOverviewTab: React.FC<DossierOverviewTabProps> = ({
                         <Text style={ovStyles.journeySub}>{step.sub} →</Text>
                     </TouchableOpacity>
                 ))}
+            </View>
+
+            {/* Brief Pre-Cita Anonimizado (15 s) · Copiloto IA M01 (Ley 1581) */}
+            <View
+                style={{
+                    backgroundColor: '#171411',
+                    borderWidth: 1,
+                    borderColor: 'rgba(200, 168, 112, 0.5)',
+                    borderRadius: 12,
+                    padding: 14,
+                    marginBottom: 14,
+                    gap: 8,
+                }}
+            >
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <View style={{ flex: 1, minWidth: 200 }}>
+                        <Text style={{ color: '#DFBD83', fontSize: 9.5, fontWeight: '800', letterSpacing: 1.2 }}>
+                            ✦ M01 · BRIEF PRE-CITA (15 SEGUNDOS) · ANONIMIZADO
+                        </Text>
+                        <Text style={{ color: '#FAF6EE', fontSize: 14.5, fontWeight: '700', marginTop: 1 }}>
+                            {briefResult ? briefResult.headline : 'Preparar reunión con apoyo de Gemini IA'}
+                        </Text>
+                        <Text style={{ color: '#C7BBA9', fontSize: 11 }}>
+                            Nunca envía nombre, correo, teléfono ni documento de la clienta.
+                        </Text>
+                    </View>
+                    <TouchableOpacity
+                        style={{
+                            backgroundColor: '#DFBD83',
+                            borderRadius: 8,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            opacity: briefBusy ? 0.6 : 1,
+                        }}
+                        disabled={briefBusy}
+                        onPress={async () => {
+                            setBriefBusy(true);
+                            setBriefError(null);
+                            const ctx = buildAnonymizedClientBriefContext({
+                                isInstitutional,
+                                personsCount: persons.length,
+                                sessionsTotal: sessionMetrics.total,
+                                sessionsCompleted: sessionMetrics.completed,
+                                garmentTypes: creations.map((c) => String(c.garment_type || '')),
+                                occasions: creations.map((c) => String(c.occasion || '')),
+                                creationStatuses: creations.map((c) => String(c.status || '')),
+                                styleNotes: client.style_preferences,
+                            });
+                            const res = await generateClientBriefWithAi(ctx);
+                            setBriefBusy(false);
+                            if (!res.ok || !res.data) {
+                                setBriefError(res.error || 'No se pudo generar el brief pre-cita.');
+                                return;
+                            }
+                            setBriefResult(res.data);
+                            setCopiedBriefWa(false);
+                        }}
+                    >
+                        {briefBusy ? (
+                            <ActivityIndicator size="small" color="#171411" />
+                        ) : (
+                            <Text style={{ color: '#171411', fontSize: 12, fontWeight: '800' }}>
+                                {briefResult ? '↻ Regenerar brief' : '✨ Generar brief pre-cita'}
+                            </Text>
+                        )}
+                    </TouchableOpacity>
+                </View>
+
+                {briefError ? (
+                    <Text style={{ color: '#F6A5A5', fontSize: 11.5, fontWeight: '600' }}>⚠ {briefError}</Text>
+                ) : null}
+
+                {briefResult ? (
+                    <View style={{ borderTopWidth: 1, borderTopColor: 'rgba(200,168,112,0.25)', paddingTop: 8, gap: 6 }}>
+                        {briefResult.style_preferences ? (
+                            <Text style={{ color: '#EFE5D5', fontSize: 12 }}>
+                                Preferencias: {briefResult.style_preferences}
+                            </Text>
+                        ) : null}
+                        {briefResult.preparation_tips.map((tip, i) => (
+                            <Text key={i} style={{ color: '#D8C9B0', fontSize: 12 }}>
+                                ✦ {tip}
+                            </Text>
+                        ))}
+                        {briefResult.follow_up_message ? (
+                            <View style={{ marginTop: 4, backgroundColor: '#241F1A', borderRadius: 8, padding: 9, gap: 6 }}>
+                                <Text style={{ color: '#F3DFB6', fontSize: 11.5, fontStyle: 'italic' }}>
+                                    “{briefResult.follow_up_message}”
+                                </Text>
+                                {typeof navigator !== 'undefined' && navigator.clipboard ? (
+                                    <TouchableOpacity
+                                        style={{ alignSelf: 'flex-start', borderWidth: 1, borderColor: '#C8A870', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 5 }}
+                                        onPress={() => {
+                                            void navigator.clipboard.writeText(briefResult.follow_up_message);
+                                            setCopiedBriefWa(true);
+                                        }}
+                                    >
+                                        <Text style={{ color: '#F3DFB6', fontSize: 11, fontWeight: '700' }}>
+                                            {copiedBriefWa ? '✓ Saludo copiado' : 'Copiar saludo WhatsApp'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ) : null}
+                            </View>
+                        ) : null}
+                    </View>
+                ) : null}
             </View>
 
             {/* Resumen de Medidas / Resumen Institucional (H-01) */}

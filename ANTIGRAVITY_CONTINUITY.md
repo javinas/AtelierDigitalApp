@@ -3,8 +3,31 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** Panel de Administración Integral (Centro de Mando 3 Pestañas + Backups Locales BD + Edición Total de Usuarios + M07 Finanzas) · M15 Campañas & Boletines · M01–M14
-- **Fecha actualización:** 2026-12-26T20:19:00-05:00
-- **Avance actual (Copiloto IA Central — Fase 1: M06 · M03 · M14 — `PASS` local, pendiente autorización para Supabase / GitHub / Vercel):**
+- **Fecha actualización:** 2026-12-26T21:58:00-05:00
+- **Avance actual (Copiloto IA Central — Fases 2 & 3 COMPLETAS: M05 · M04 · M11 · M13 · M01 · M07 · M08 · M09 + Ley 1581 Transparencia — `PASS` local, pendiente autorización para Supabase / GitHub / Vercel):**
+  - **Edge Function central (`supabase/functions/atelier-ai-copilot/index.ts`, 10 acciones totales en Fases 1–3):**
+    - Fase 1 (ya desplegada en `45a06e6`): `m06_voice_fitting_note`, `m03_creation_brief`, `m14_parse_movement` (**solo `designer`**).
+    - Fase 2 (local): `m05_parse_material`, `m04_curate_design_resource`, `executive_insight`.
+    - Fase 3 (local): `m01_client_brief` (anonimizado: excluye nombre/correo/teléfono/documento/`internal_notes`), `m07_collection_message` (solo métricas agregadas), `m08_appointment_message` (`confirm`/`reminder`/`reschedule`), `m09_p4_reply_draft`.
+  - **Integraciones Fase 3:**
+    - **M01 (`src/components/clients/dossier/DossierOverviewTab.tsx`):** tarjeta **`✦ Brief Pre-Cita (15 s) · Anonimizado`** usando `buildAnonymizedClientBriefContext` y `client.style_preferences` (sin PII).
+    - **M07 (`src/components/commercial/FinancialStudioScreen.tsx`):** tarjeta **`✦ Pulso Financiero & Recordatorio Cordial`** con borrador diplomático copiable para WhatsApp.
+    - **M08 (`src/components/agenda/ClientAppointmentNotifyModal.tsx`):** 3 botones en 1 toque (`✨ Redactar confirmación`, `✨ Recordatorio amable`, `✨ Reprogramar`).
+    - **M09 P4 (`src/components/portal/RealPortalDesignerConsole.tsx`):** pill **`✨ Sugerir respuesta cordial (IA)`** en cada observación pendiente (revisión humana antes de marcar revisada).
+    - **Transparencia Legal (`app/ia-transparencia.tsx`, `app/politica-privacidad.tsx`):** actualizado con total honestidad bajo Ley 1581/2012 (Human-in-the-Loop, anonimización, cero entrenamiento externo).
+  - **Validación local (`PASS`):** `npx playwright test atelier-ai-copilot.spec.ts --project=chromium` (`5/5 PASSED`), `npx eslint --quiet` (`Exit 0`) y `npx tsc --noEmit` (`Exit 0`).
+  - **Pendiente autorización explícita del usuario:** desplegar `atelier-ai-copilot` actualizado en Supabase Producción, respaldar Fases 2 + 3 en GitHub y desplegar en Vercel Producción.
+- **Avance previo (Copiloto IA Central — Fase 2: M05 · M04 · M11 · M13 — `PASS` local):**
+  - **Edge Function extendida (`supabase/functions/atelier-ai-copilot/index.ts`):**
+    - 3 nuevas acciones tipadas (`admin`|`designer`): `m05_parse_material` (foto etiqueta/factura o dictado → ficha técnica textil completa), `m04_curate_design_resource` (foto/boceto o nota → curaduría editorial y tags) y `executive_insight` (solo métricas agregadas reales, cero PII → titular + 4 hallazgos + acción #1).
+  - **Helpers, servicio y tarjeta ejecutiva:** `src/utils/atelierAiCopilotHelpers.ts` (`mergeUniqueTags`), `src/services/atelierAiCopilotService.ts` y `src/components/ai/ExecutiveInsightAiCard.tsx`.
+  - **Integraciones Fase 2:**
+    - **M05 (`src/components/commercial/MaterialFormModal.tsx`):** foto etiqueta/factura o dictado → precarga nombre, categoría, unidad, precio COP/USD, composición, ancho, gramaje, caída, color HEX, cuidados, tags, proveedor y notas.
+    - **M04 (`src/components/design/DesignResourceEditorModal.tsx`):** foto/boceto o nota → título, subtítulo, categoría, descripción poética, notas técnicas y tags sin duplicados.
+    - **M11 (`src/components/executive/ExecutiveDashboardModule.tsx`) & M13 (`src/components/analytics/WebAnalyticsModule.tsx`):** tarjeta **`✨ Explicar este período`** con cero PII y recomendaciones semanales accionables.
+  - **Validación local (`PASS`):** `npx playwright test atelier-ai-copilot.spec.ts --project=chromium` (`4/4 PASSED`), `npx eslint --quiet` (`Exit 0`) y `npx tsc --noEmit` (`Exit 0`).
+  - **Pendiente autorización del usuario:** desplegar `atelier-ai-copilot` actualizado en Supabase, respaldar en GitHub y desplegar en Vercel Producción (o avanzar antes a Fase 3).
+- **Avance previo (Copiloto IA Central — Fase 1 DESPLEGADA EN PRODUCCIÓN: GitHub `45a06e6` + Vercel `dpl_5tXDRiGZFeAYZxTzkGqYgFaQkj4Z` `READY` + Supabase `atelier-ai-copilot` `Exit 0`):**
   - **Edge Function central (`supabase/functions/atelier-ai-copilot/index.ts`):**
     - Acciones tipadas con Gemini (`gemini-2.5-flash` + fallback `gemini-2.0-flash`, JSON estricto, cero logging de PII/montos/audios): `m06_voice_fitting_note` (`admin`|`designer`), `m03_creation_brief` (`admin`|`designer`) y `m14_parse_movement` (**exclusivo `designer`** para aislamiento absoluto de M14).
   - **Servicio, helpers y UI reutilizable:**

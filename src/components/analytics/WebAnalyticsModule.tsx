@@ -38,6 +38,7 @@ import {
 } from '../../utils/webAnalyticsHelpers';
 import { DualLineChart, HorizontalDistributionBars } from './WebAnalyticsCharts';
 import { typography } from '../../theme/typography';
+import { ExecutiveInsightAiCard } from '../ai/ExecutiveInsightAiCard';
 
 export interface WebAnalyticsModuleProps {
     backRoute: string;
@@ -573,6 +574,28 @@ export function WebAnalyticsModule({
             ) : (
                 /* DASHBOARD ACTIVO CON DATOS REALES DE GA4 */
                 <View style={styles.dashboardBody}>
+                    {/* DIAGNÓSTICO EJECUTIVO IA M13 (solo cifras agregadas GA4, cero PII) */}
+                    <ExecutiveInsightAiCard
+                        sourceModule="m13"
+                        periodLabel={`${activeRange.startDate} a ${activeRange.endDate}`}
+                        buildMetrics={() => ({
+                            visitors: report?.summary?.visitors ?? 0,
+                            sessions: report?.summary?.sessions ?? 0,
+                            pageViews: report?.summary?.pageViews ?? 0,
+                            avgEngagementSeconds: report?.summary?.avgEngagementSeconds ?? 0,
+                            visitorsChangePct: report?.summary?.visitorsChangePct ?? null,
+                            sessionsChangePct: report?.summary?.sessionsChangePct ?? null,
+                            trafficSources: (report?.trafficSources || []).slice(0, 6),
+                            topPages: (report?.topPages || []).slice(0, 6).map((p) => ({
+                                path: p.path,
+                                views: p.pageViews,
+                                visitors: p.visitors,
+                            })),
+                            devices: (report?.devices || []).slice(0, 4),
+                            campaigns: (report?.utmCampaigns || []).slice(0, 5),
+                        })}
+                    />
+
                     {/* 1. RESUMEN KPI */}
                     <View style={styles.sectionBlock}>
                         <Text style={styles.sectionHeading}>1. Resumen del Período</Text>

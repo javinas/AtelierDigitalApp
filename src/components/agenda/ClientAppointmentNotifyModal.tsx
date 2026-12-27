@@ -26,6 +26,7 @@ import {
 } from './agendaFormatters';
 import { APPOINTMENT_TYPE_LABELS, LOCATION_SPACE_LABELS } from './agendaLabels';
 import { agendaStyles as styles } from './agendaStyles';
+import { generateAppointmentDraftWithAi } from '../../services/atelierAiCopilotService';
 
 export interface ClientAppointmentNotifyModalProps {
     visible: boolean;
@@ -76,6 +77,7 @@ const ClientAppointmentNotifyContent: React.FC<{
         useState<boolean>(true);
     const [loadingContact, setLoadingContact] = useState<boolean>(Boolean(item.client_id));
     const [sendingEmail, setSendingEmail] = useState<boolean>(false);
+    const [aiDraftBusy, setAiDraftBusy] = useState<'confirm' | 'reminder' | 'reschedule' | null>(null);
     const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
         null
     );
@@ -277,6 +279,66 @@ const ClientAppointmentNotifyContent: React.FC<{
                         <Text style={styles.fieldLabel}>
                             Mensaje para la clienta (editable · sin notas internas)
                         </Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                            {(
+                                [
+                                    ['confirm', '✨ Redactar confirmación'],
+                                    ['reminder', '✨ Recordatorio amable'],
+                                    ['reschedule', '✨ Reprogramar'],
+                                ] as const
+                            ).map(([toneKey, toneLabel]) => (
+                                <TouchableOpacity
+                                    key={toneKey}
+                                    style={{
+                                        backgroundColor: '#171411',
+                                        borderWidth: 1,
+                                        borderColor: '#C8A870',
+                                        borderRadius: 999,
+                                        paddingHorizontal: 10,
+                                        paddingVertical: 5,
+                                        opacity: aiDraftBusy ? 0.6 : 1,
+                                    }}
+                                    disabled={aiDraftBusy !== null}
+                                    onPress={async () => {
+                                        setAiDraftBusy(toneKey);
+                                        setFeedback(null);
+                                        const res = await generateAppointmentDraftWithAi({
+                                            tone: toneKey,
+                                            details: {
+                                                appointmentType:
+                                                    APPOINTMENT_TYPE_LABELS[item.appointment_type] ||
+                                                    item.appointment_type,
+                                                date: item.bogota_date,
+                                                time: `${item.bogota_start_time} - ${item.bogota_end_time} (hora Colombia)`,
+                                                space:
+                                                    LOCATION_SPACE_LABELS[item.location_space] ||
+                                                    item.location_space,
+                                                garmentDisplay:
+                                                    item.creation_name || 'tu pieza en el Atelier',
+                                            },
+                                        });
+                                        setAiDraftBusy(null);
+                                        if (!res.ok || !res.data) {
+                                            setFeedback({
+                                                type: 'error',
+                                                text: res.error || 'No se pudo generar el borrador con Gemini.',
+                                            });
+                                            return;
+                                        }
+                                        if (res.data.subject) setSubject(res.data.subject);
+                                        if (res.data.body) setMessageText(res.data.body);
+                                        setFeedback({
+                                            type: 'success',
+                                            text: '✦ Borrador generado con Gemini. Revísalo antes de enviar.',
+                                        });
+                                    }}
+                                >
+                                    <Text style={{ color: '#F3DFB6', fontSize: 11, fontWeight: '700' }}>
+                                        {aiDraftBusy === toneKey ? 'Redactando...' : toneLabel}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
                         <TextInput
                             value={messageText}
                             onChangeText={setMessageText}

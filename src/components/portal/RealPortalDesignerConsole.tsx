@@ -41,6 +41,7 @@ import { ClientPortalAccess, PortalAccessStatus } from '../../types/portal';
 import { getEditorialAvatarSource } from '../../utils/clientAvatarHelper';
 import { PendingRegistrationsInbox } from '../clients/PendingRegistrationsInbox';
 import { PortalSalonIcon, PortalSalonIconName } from '../portalClient/PortalSalonIcons';
+import { generateP4ReplyDraftWithAi } from '../../services/atelierAiCopilotService';
 
 const SALON_HERO_IMAGE = require('../../../assets/editorial/portal_salon_hero.jpg');
 
@@ -150,6 +151,7 @@ export const RealPortalDesignerConsole: React.FC<RealPortalDesignerConsoleProps>
     const [interactionFilter, setInteractionFilter] = useState<'pending' | 'all'>('pending');
     const [replyNotes, setReplyNotes] = useState<Record<string, string>>({});
     const [ackLoadingId, setAckLoadingId] = useState<string | null>(null);
+    const [aiReplyLoadingId, setAiReplyLoadingId] = useState<string | null>(null);
 
     const isAuthorized = role === 'designer' || role === 'admin';
 
@@ -1134,28 +1136,65 @@ export const RealPortalDesignerConsole: React.FC<RealPortalDesignerConsoleProps>
                                             ) : null}
 
                                             {isPending ? (
-                                                <View style={styles.p4ReplyRow}>
-                                                    <TextInput
-                                                        style={styles.p4ReplyInput}
-                                                        placeholder="Nota breve para la clienta (opcional)..."
-                                                        placeholderTextColor="#8E8377"
-                                                        value={replyNotes[item.id] || ''}
-                                                        onChangeText={(txt) =>
-                                                            setReplyNotes((prev) => ({
-                                                                ...prev,
-                                                                [item.id]: txt,
-                                                            }))
-                                                        }
-                                                    />
+                                                <View style={{ gap: 8 }}>
                                                     <TouchableOpacity
-                                                        style={styles.p4AckBtn}
-                                                        disabled={isBusy}
-                                                        onPress={() => void handleAcknowledgeInteraction(item)}
+                                                        style={{
+                                                            alignSelf: 'flex-start',
+                                                            backgroundColor: '#171411',
+                                                            borderWidth: 1,
+                                                            borderColor: '#C8A870',
+                                                            borderRadius: 999,
+                                                            paddingHorizontal: 10,
+                                                            paddingVertical: 5,
+                                                            opacity: aiReplyLoadingId === item.id ? 0.6 : 1,
+                                                        }}
+                                                        disabled={aiReplyLoadingId !== null}
+                                                        onPress={async () => {
+                                                            setAiReplyLoadingId(item.id);
+                                                            const res = await generateP4ReplyDraftWithAi({
+                                                                topic: formatPortalInteractionTopicLabel(item.topic),
+                                                                interactionType: formatPortalInteractionTypeLabel(item.interaction_type),
+                                                                clientMessage: item.message || '',
+                                                            });
+                                                            setAiReplyLoadingId(null);
+                                                            if (res.ok && res.data?.reply) {
+                                                                setReplyNotes((prev) => ({
+                                                                    ...prev,
+                                                                    [item.id]: res.data!.reply,
+                                                                }));
+                                                            }
+                                                        }}
                                                     >
-                                                        <Text style={styles.p4AckBtnText}>
-                                                            {isBusy ? 'Guardando...' : 'Marcar Revisada ✓'}
+                                                        <Text style={{ color: '#F3DFB6', fontSize: 11, fontWeight: '700' }}>
+                                                            {aiReplyLoadingId === item.id
+                                                                ? 'Redactando...'
+                                                                : '✨ Sugerir respuesta cordial (IA)'}
                                                         </Text>
                                                     </TouchableOpacity>
+
+                                                    <View style={styles.p4ReplyRow}>
+                                                        <TextInput
+                                                            style={styles.p4ReplyInput}
+                                                            placeholder="Nota breve para la clienta (opcional)..."
+                                                            placeholderTextColor="#8E8377"
+                                                            value={replyNotes[item.id] || ''}
+                                                            onChangeText={(txt) =>
+                                                                setReplyNotes((prev) => ({
+                                                                    ...prev,
+                                                                    [item.id]: txt,
+                                                                }))
+                                                            }
+                                                        />
+                                                        <TouchableOpacity
+                                                            style={styles.p4AckBtn}
+                                                            disabled={isBusy}
+                                                            onPress={() => void handleAcknowledgeInteraction(item)}
+                                                        >
+                                                            <Text style={styles.p4AckBtnText}>
+                                                                {isBusy ? 'Guardando...' : 'Marcar Revisada ✓'}
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    </View>
                                                 </View>
                                             ) : null}
                                         </View>

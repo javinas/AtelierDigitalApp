@@ -39,6 +39,7 @@ import {
     HeroSparklineSvg,
 } from './ExecutiveCharts';
 import { IntegrationHubPanel } from './IntegrationHubPanel';
+import { ExecutiveInsightAiCard } from '../ai/ExecutiveInsightAiCard';
 
 interface ExecutiveDashboardModuleProps {
     backRoute: string;
@@ -571,6 +572,27 @@ export function ExecutiveDashboardModule({
                                     </View>
                                 </View>
                             </View>
+
+                            {/* DIAGNÓSTICO EJECUTIVO IA M11 (solo métricas agregadas, cero PII) */}
+                            <ExecutiveInsightAiCard
+                                sourceModule="m11"
+                                periodLabel={EXECUTIVE_PERIOD_LABELS[period]}
+                                buildMetrics={() => ({
+                                    activeCreationsCount: snapshot.hero.activeCreationsCount,
+                                    quoteConversionRate: snapshot.hero.quoteConversionRate,
+                                    acceptedQuotesCount: snapshot.hero.acceptedQuotesCount,
+                                    evaluatedQuotesCount: snapshot.hero.evaluatedQuotesCount,
+                                    averageTicketCop: snapshot.hero.averageTicketCop,
+                                    healthyIntegrationsCount: snapshot.hero.healthyIntegrationsCount,
+                                    totalRealIntegrationsCount: snapshot.hero.totalRealIntegrationsCount,
+                                    totalTrackedWorkshopPieces: snapshot.totalTrackedWorkshopPieces,
+                                    avgCycleDays: snapshot.avgCycleDays,
+                                    vipRetentionPct: snapshot.vipRetentionPct,
+                                    alertsCount: snapshot.alerts.length,
+                                    topAlertTitles: snapshot.alerts.slice(0, 4).map((a) => a.title),
+                                    stageFlow: snapshot.stageFlow.map((st) => ({ label: st.label, count: st.count })),
+                                })}
+                            />
 
                             {/* GRID PRINCIPAL BALANCEADO 56 / 44 EN DESKTOP (SIN ESPACIO MUERTO) */}
                             <View style={[styles.mainGrid, !isTwoCol && styles.mainGridStacked]}>

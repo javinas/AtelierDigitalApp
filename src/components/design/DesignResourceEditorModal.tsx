@@ -36,6 +36,12 @@ import {
     CREATION_EDITORIAL_IMAGES,
     DEFAULT_CREATION_IMAGE,
 } from '../creations/creationsModel';
+import { AtelierAiCopilotBar } from '../ai/AtelierAiCopilotBar';
+import { curateDesignResourceWithAi } from '../../services/atelierAiCopilotService';
+import {
+    DesignResourceAiProposal,
+    mergeUniqueTags,
+} from '../../utils/atelierAiCopilotHelpers';
 
 export interface DesignResourceEditorModalProps {
     visible: boolean;
@@ -87,6 +93,9 @@ export const DesignResourceEditorModal: React.FC<DesignResourceEditorModalProps>
     const [uploadingImage, setUploadingImage] = useState(false);
     const [saving, setSaving] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [aiDesignBusy, setAiDesignBusy] = useState(false);
+    const [aiDesignError, setAiDesignError] = useState<string | null>(null);
+    const [aiDesignProposal, setAiDesignProposal] = useState<DesignResourceAiProposal | null>(null);
 
     useEffect(() => {
         if (!visible) return;
@@ -240,6 +249,93 @@ export const DesignResourceEditorModal: React.FC<DesignResourceEditorModalProps>
                     </View>
 
                     <ScrollView contentContainerStyle={styles.body}>
+                        {/* Copiloto IA M04 (Curaduría visual de referencia y narrativa conceptual) */}
+                        <AtelierAiCopilotBar
+                            eyebrow="M04 · CURADURÍA VISUAL & NARRATIVA"
+                            title="Describe la referencia o sube un boceto/foto"
+                            placeholder='Ej: "Escote asimétrico en organza marfil con pliegues inspirados en la brisa del Caribe"'
+                            actionLabel="Curar con Gemini"
+                            allowImage
+                            imageButtonLabel="📷 Foto / Boceto"
+                            busy={aiDesignBusy}
+                            errorText={aiDesignError}
+                            onSubmit={async ({ text, image }) => {
+                                setAiDesignBusy(true);
+                                setAiDesignError(null);
+                                const res = await curateDesignResourceWithAi({
+                                    text,
+                                    imageBase64: image?.base64,
+                                    imageMimeType: image?.mimeType,
+                                });
+                                setAiDesignBusy(false);
+                                if (!res.ok || !res.data) {
+                                    setAiDesignError(res.error || 'No se pudo curar la referencia.');
+                                    return;
+                                }
+                                setAiDesignProposal(res.data);
+                            }}
+                        >
+                            {aiDesignProposal ? (
+                                <View
+                                    style={{
+                                        backgroundColor: '#241F1A',
+                                        borderWidth: 1,
+                                        borderColor: 'rgba(223, 189, 131, 0.45)',
+                                        borderRadius: 8,
+                                        padding: 10,
+                                        gap: 6,
+                                    }}
+                                >
+                                    <Text style={{ color: '#DFBD83', fontSize: 11, fontWeight: '800' }}>
+                                        PROPUESTA · {aiDesignProposal.category}
+                                    </Text>
+                                    <Text style={{ color: '#FAF6EE', fontSize: 13, fontWeight: '700' }}>
+                                        {aiDesignProposal.title}
+                                    </Text>
+                                    {aiDesignProposal.description ? (
+                                        <Text style={{ color: '#D8C9B0', fontSize: 11.5 }}>
+                                            {aiDesignProposal.description}
+                                        </Text>
+                                    ) : null}
+                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                                        <TouchableOpacity
+                                            style={{
+                                                backgroundColor: '#DFBD83',
+                                                borderRadius: 6,
+                                                paddingHorizontal: 10,
+                                                paddingVertical: 6,
+                                            }}
+                                            onPress={() => {
+                                                setCategory(aiDesignProposal.category);
+                                                if (aiDesignProposal.title) setTitle(aiDesignProposal.title);
+                                                if (aiDesignProposal.subtitle) setSubtitle(aiDesignProposal.subtitle);
+                                                if (aiDesignProposal.description) setDescription(aiDesignProposal.description);
+                                                if (aiDesignProposal.technical_notes) {
+                                                    setTechnicalNotes(aiDesignProposal.technical_notes);
+                                                }
+                                                if (aiDesignProposal.tags.length > 0) {
+                                                    setTagsText((prev) => mergeUniqueTags(prev, aiDesignProposal.tags));
+                                                }
+                                                setAiDesignProposal(null);
+                                            }}
+                                        >
+                                            <Text style={{ color: '#171411', fontSize: 11.5, fontWeight: '800' }}>
+                                                ✓ Aplicar a la ficha
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+                                            onPress={() => setAiDesignProposal(null)}
+                                        >
+                                            <Text style={{ color: '#D8B4B4', fontSize: 11.5, fontWeight: '700' }}>
+                                                Descartar
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+                            ) : null}
+                        </AtelierAiCopilotBar>
+
                         <View
                             style={[
                                 styles.columnsWrap,

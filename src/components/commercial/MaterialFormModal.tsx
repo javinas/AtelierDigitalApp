@@ -57,6 +57,12 @@ import {
     MATERIAL_WIDTH_SUGGESTIONS,
     suggestMaterialSku,
 } from './materialPresets';
+import { AtelierAiCopilotBar } from '../ai/AtelierAiCopilotBar';
+import { parseMaterialWithAi } from '../../services/atelierAiCopilotService';
+import {
+    MaterialAiProposal,
+    mergeUniqueTags,
+} from '../../utils/atelierAiCopilotHelpers';
 
 export interface MaterialFormModalProps {
     visible: boolean;
@@ -172,6 +178,9 @@ const MaterialFormModalInner: React.FC<MaterialFormModalProps> = ({
     const [storagePath, setStoragePath] = useState<string | null>(
         initialMaterial?.storage_path || null
     );
+    const [aiMatBusy, setAiMatBusy] = useState(false);
+    const [aiMatError, setAiMatError] = useState<string | null>(null);
+    const [aiMatProposal, setAiMatProposal] = useState<MaterialAiProposal | null>(null);
     const [legacyPhotoUrl, setLegacyPhotoUrl] = useState<string | null>(
         initialMaterial?.photo_url || null
     );
@@ -395,6 +404,124 @@ const MaterialFormModalInner: React.FC<MaterialFormModalProps> = ({
                                 ⚠ {formError}
                             </Text>
                         </View>
+                    ) : null}
+
+                    {/* Copiloto IA M05 (Foto de etiqueta/factura o dictado -> precarga técnica) */}
+                    {!isEditing ? (
+                        <AtelierAiCopilotBar
+                            eyebrow="M05 · TELAS, ETIQUETAS Y FACTURAS"
+                            title="Sube foto de etiqueta/factura o dicta el material"
+                            placeholder='Ej: "Seda duquesa marfil 100% seda, 140 cm de ancho, 95 mil el metro, caída fluida"'
+                            actionLabel="Leer y precargar"
+                            allowImage
+                            imageButtonLabel="📷 Foto etiqueta / factura"
+                            busy={aiMatBusy}
+                            errorText={aiMatError}
+                            onSubmit={async ({ text, image }) => {
+                                setAiMatBusy(true);
+                                setAiMatError(null);
+                                const res = await parseMaterialWithAi({
+                                    text,
+                                    imageBase64: image?.base64,
+                                    imageMimeType: image?.mimeType,
+                                });
+                                setAiMatBusy(false);
+                                if (!res.ok || !res.data) {
+                                    setAiMatError(res.error || 'No se pudo interpretar el material.');
+                                    return;
+                                }
+                                setAiMatProposal(res.data);
+                            }}
+                        >
+                            {aiMatProposal ? (
+                                <View
+                                    style={{
+                                        backgroundColor: '#241F1A',
+                                        borderWidth: 1,
+                                        borderColor: 'rgba(223, 189, 131, 0.45)',
+                                        borderRadius: 8,
+                                        padding: 10,
+                                        gap: 6,
+                                    }}
+                                >
+                                    <Text style={{ color: '#DFBD83', fontSize: 11, fontWeight: '800' }}>
+                                        PROPUESTA · {MATERIAL_CATEGORY_LABELS[aiMatProposal.category]} · {MATERIAL_UNIT_LABELS[aiMatProposal.unit]}
+                                    </Text>
+                                    <Text style={{ color: '#FAF6EE', fontSize: 13, fontWeight: '700' }}>
+                                        {aiMatProposal.name || 'Material sin título'}
+                                        {aiMatProposal.unit_price_cop
+                                            ? ` · $${Math.round(aiMatProposal.unit_price_cop).toLocaleString('es-CO')} COP`
+                                            : ''}
+                                    </Text>
+                                    <Text style={{ color: '#D8C9B0', fontSize: 11.5 }}>
+                                        {[
+                                            aiMatProposal.composition,
+                                            aiMatProposal.width_cm ? `${aiMatProposal.width_cm} cm` : null,
+                                            aiMatProposal.color_name,
+                                            aiMatProposal.supplier_name,
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' · ') || 'Sin detalles adicionales'}
+                                    </Text>
+                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                                        <TouchableOpacity
+                                            style={{
+                                                backgroundColor: '#DFBD83',
+                                                borderRadius: 6,
+                                                paddingHorizontal: 10,
+                                                paddingVertical: 6,
+                                            }}
+                                            onPress={() => {
+                                                if (aiMatProposal.name) setName(aiMatProposal.name);
+                                                setCategory(aiMatProposal.category);
+                                                setUnit(aiMatProposal.unit);
+                                                if (aiMatProposal.unit_price_cop !== null) {
+                                                    setUnitPriceCop(String(aiMatProposal.unit_price_cop));
+                                                }
+                                                if (aiMatProposal.unit_price_usd !== null) {
+                                                    setUnitPriceUsd(String(aiMatProposal.unit_price_usd));
+                                                }
+                                                if (aiMatProposal.composition) setComposition(aiMatProposal.composition);
+                                                if (aiMatProposal.width_cm !== null) setWidthCm(String(aiMatProposal.width_cm));
+                                                if (aiMatProposal.weight_gsm !== null) setWeightGsm(String(aiMatProposal.weight_gsm));
+                                                if (aiMatProposal.drape_profile) setDrapeProfile(aiMatProposal.drape_profile);
+                                                if (aiMatProposal.color_name) setColorName(aiMatProposal.color_name);
+                                                if (aiMatProposal.color_code) setColorCode(aiMatProposal.color_code);
+                                                if (aiMatProposal.care_instructions) {
+                                                    setCareInstructions(aiMatProposal.care_instructions);
+                                                }
+                                                if (aiMatProposal.tags.length > 0) {
+                                                    setTagsInput((prev) => mergeUniqueTags(prev, aiMatProposal.tags));
+                                                }
+                                                if (aiMatProposal.supplier_name) {
+                                                    setSupplierName(aiMatProposal.supplier_name);
+                                                    const matched = suppliers.find(
+                                                        (sp) =>
+                                                            sp.name.toLowerCase().trim() ===
+                                                            aiMatProposal.supplier_name.toLowerCase().trim(),
+                                                    );
+                                                    if (matched) setSupplierId(matched.id);
+                                                }
+                                                if (aiMatProposal.notes) setNotes(aiMatProposal.notes);
+                                                setAiMatProposal(null);
+                                            }}
+                                        >
+                                            <Text style={{ color: '#171411', fontSize: 11.5, fontWeight: '800' }}>
+                                                ✓ Aplicar al material
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+                                            onPress={() => setAiMatProposal(null)}
+                                        >
+                                            <Text style={{ color: '#D8B4B4', fontSize: 11.5, fontWeight: '700' }}>
+                                                Descartar
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+                            ) : null}
+                        </AtelierAiCopilotBar>
                     ) : null}
 
                     <View style={{ flexDirection: isTwoCol ? 'row' : 'column', gap: 18, alignItems: 'flex-start' }}>

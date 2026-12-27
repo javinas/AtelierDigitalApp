@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
 import {
     addDaysToLocalIso,
+    buildAnonymizedClientBriefContext,
     buildWorkshopNoteWithClientSummary,
     formatDeltaMmLabel,
+    mergeUniqueTags,
     parseQuickColombianAmount,
 } from '../../src/utils/atelierAiCopilotHelpers';
 
@@ -30,5 +32,31 @@ test.describe('Atelier AI Copilot — Fase 1 Pure Helpers (M06 · M03 · M14)', 
         );
         expect(buildWorkshopNoteWithClientSummary('Solo taller', '')).toBe('Solo taller');
         expect(buildWorkshopNoteWithClientSummary('', '')).toBe('');
+    });
+
+    test('merges AI-suggested tags without duplicates (case-insensitive)', () => {
+        expect(mergeUniqueTags('Seda, Marfil', ['marfil', 'Gala', 'seda', 'Runway 7'])).toBe(
+            'Seda, Marfil, Gala, Runway 7',
+        );
+        expect(mergeUniqueTags('', ['Bordado', 'Organza'])).toBe('Bordado, Organza');
+    });
+
+    test('strips emails and phone numbers from anonymized M01 clienteling brief context', () => {
+        const ctx = buildAnonymizedClientBriefContext({
+            isInstitutional: false,
+            personsCount: 0,
+            sessionsTotal: 3,
+            sessionsCompleted: 2,
+            garmentTypes: ['evening_gown', 'evening_gown', 'corset'],
+            occasions: ['Gala', 'Boda'],
+            creationStatuses: ['active'],
+            styleNotes: 'Prefiere seda marfil. Escribir a ana@ejemplo.com o +57 300 123 4567.',
+        });
+        expect(ctx.client_kind).toBe('individual_vip');
+        expect(ctx.garment_types).toEqual(['evening_gown', 'corset']);
+        expect(String(ctx.style_notes_excerpt)).not.toContain('ana@ejemplo.com');
+        expect(String(ctx.style_notes_excerpt)).not.toContain('300 123 4567');
+        expect(String(ctx.style_notes_excerpt)).toContain('[correo]');
+        expect(String(ctx.style_notes_excerpt)).toContain('[tel]');
     });
 });

@@ -48,6 +48,8 @@ import {
     FinancialPeriodPreset,
     resolveFinancialPeriodRange,
 } from '../../utils/financialAnalyticsEngine';
+import { generateCollectionMessageWithAi } from '../../services/atelierAiCopilotService';
+import { CollectionAiResult } from '../../utils/atelierAiCopilotHelpers';
 
 export interface FinancialStudioScreenProps {
     onBack: () => void;
@@ -84,6 +86,10 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
     const [refreshing, setRefreshing] = useState<boolean>(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+    const [aiFinBusy, setAiFinBusy] = useState(false);
+    const [aiFinError, setAiFinError] = useState<string | null>(null);
+    const [aiFinResult, setAiFinResult] = useState<CollectionAiResult | null>(null);
+    const [copiedFinWa, setCopiedFinWa] = useState(false);
 
     // Controles de Mostrar / Ocultar y Modo de Vista Contable
     const [showAnalyticsDeck, setShowAnalyticsDeck] = useState<boolean>(true);
@@ -575,6 +581,107 @@ export const FinancialStudioScreen: React.FC<FinancialStudioScreenProps> = ({
                     </View>
                     <Text style={localStyles.kpiSub}>Distribución de recaudo</Text>
                 </View>
+            </View>
+
+            {/* 3A-AI. COPILOTO IA M07 · PULSO DE CARTERA & RECORDATORIO CORDIAL (SIN PII) */}
+            <View
+                style={{
+                    backgroundColor: '#171411',
+                    borderWidth: 1,
+                    borderColor: 'rgba(200, 168, 112, 0.5)',
+                    borderRadius: 12,
+                    padding: 14,
+                    marginBottom: 14,
+                    gap: 8,
+                }}
+            >
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <View style={{ flex: 1, minWidth: 200 }}>
+                        <Text style={{ color: '#DFBD83', fontSize: 9.5, fontWeight: '800', letterSpacing: 1.2 }}>
+                            ✦ M07 · PULSO FINANCIERO & RECORDATORIO CORDIAL · GEMINI IA
+                        </Text>
+                        <Text style={{ color: '#FAF6EE', fontSize: 14.5, fontWeight: '700', marginTop: 1 }}>
+                            {aiFinResult ? 'Análisis y mensaje cordial listos' : 'Resumen de cartera y borrador diplomático de cobro'}
+                        </Text>
+                        <Text style={{ color: '#C7BBA9', fontSize: 11 }}>
+                            Solo usa totales agregados (cero nombres ni datos personales de clientas).
+                        </Text>
+                    </View>
+                    <TouchableOpacity
+                        style={{
+                            backgroundColor: '#DFBD83',
+                            borderRadius: 8,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            opacity: aiFinBusy ? 0.6 : 1,
+                        }}
+                        disabled={aiFinBusy}
+                        onPress={async () => {
+                            setAiFinBusy(true);
+                            setAiFinError(null);
+                            const res = await generateCollectionMessageWithAi({
+                                metrics: {
+                                    revenueMonthCop: overview?.total_revenue_month_cop || 0,
+                                    revenueMonthUsd: overview?.total_revenue_month_usd || 0,
+                                    pendingReceivablesCop: overview?.total_pending_receivables_cop || 0,
+                                    pendingReceivablesUsd: overview?.total_pending_receivables_usd || 0,
+                                    expensesMonthCop: overview?.total_expenses_month_cop || 0,
+                                    activeCreationsCount: overview?.active_creations_count ?? creations.length,
+                                },
+                            });
+                            setAiFinBusy(false);
+                            if (!res.ok || !res.data) {
+                                setAiFinError(res.error || 'No se pudo generar el mensaje cordial.');
+                                return;
+                            }
+                            setAiFinResult(res.data);
+                            setCopiedFinWa(false);
+                        }}
+                    >
+                        {aiFinBusy ? (
+                            <ActivityIndicator size="small" color="#171411" />
+                        ) : (
+                            <Text style={{ color: '#171411', fontSize: 12, fontWeight: '800' }}>
+                                {aiFinResult ? '↻ Regenerar' : '✨ Analizar y redactar'}
+                            </Text>
+                        )}
+                    </TouchableOpacity>
+                </View>
+
+                {aiFinError ? (
+                    <Text style={{ color: '#F6A5A5', fontSize: 11.5, fontWeight: '600' }}>⚠ {aiFinError}</Text>
+                ) : null}
+
+                {aiFinResult ? (
+                    <View style={{ borderTopWidth: 1, borderTopColor: 'rgba(200,168,112,0.25)', paddingTop: 8, gap: 6 }}>
+                        {aiFinResult.summary ? (
+                            <Text style={{ color: '#EFE5D5', fontSize: 12 }}>{aiFinResult.summary}</Text>
+                        ) : null}
+                        {aiFinResult.whatsapp_reminder ? (
+                            <View style={{ backgroundColor: '#241F1A', borderRadius: 8, padding: 10, gap: 6 }}>
+                                <Text style={{ color: '#DFBD83', fontSize: 10, fontWeight: '800' }}>
+                                    BORRADOR CORDIAL PARA WHATSAPP
+                                </Text>
+                                <Text style={{ color: '#F3DFB6', fontSize: 12, fontStyle: 'italic' }}>
+                                    “{aiFinResult.whatsapp_reminder}”
+                                </Text>
+                                {typeof navigator !== 'undefined' && navigator.clipboard ? (
+                                    <TouchableOpacity
+                                        style={{ alignSelf: 'flex-start', borderWidth: 1, borderColor: '#C8A870', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 5 }}
+                                        onPress={() => {
+                                            void navigator.clipboard.writeText(aiFinResult.whatsapp_reminder);
+                                            setCopiedFinWa(true);
+                                        }}
+                                    >
+                                        <Text style={{ color: '#F3DFB6', fontSize: 11, fontWeight: '700' }}>
+                                            {copiedFinWa ? '✓ Recordatorio copiado' : 'Copiar recordatorio WhatsApp'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ) : null}
+                            </View>
+                        ) : null}
+                    </View>
+                ) : null}
             </View>
 
             {/* 3A-BIS. BARRA GLOBAL DE FECHAS, AÑOS, GRANULARIDAD Y COMPARACIÓN */}
