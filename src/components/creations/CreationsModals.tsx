@@ -26,6 +26,12 @@ import { GarmentType } from '../../types/pattern/pattern';
 import { DEMOGRAPHIC_LABELS, MeasuredPerson } from '../../types/personGroup';
 import { styles } from './creationsModuleStyles';
 import { CREATION_EDITORIAL_IMAGES, DEFAULT_CREATION_IMAGE, TYPE_LABELS } from './creationsModel';
+import { AtelierAiCopilotBar } from '../ai/AtelierAiCopilotBar';
+import { generateCreationBrief } from '../../services/atelierAiCopilotService';
+import {
+    addDaysToLocalIso,
+    CreationBriefAiProposal,
+} from '../../utils/atelierAiCopilotHelpers';
 export { TYPE_LABELS };
 
 function addDaysIso(days: number): string {
@@ -145,6 +151,10 @@ export const CreationsModals: React.FC<CreationsModalsProps> = ({
     const [clientPage, setClientPage] = useState(1);
     const [personSearch, setPersonSearch] = useState('');
     const [personPage, setPersonPage] = useState(1);
+    const [aiBriefBusy, setAiBriefBusy] = useState(false);
+    const [aiBriefError, setAiBriefError] = useState<string | null>(null);
+    const [aiBriefProposal, setAiBriefProposal] = useState<CreationBriefAiProposal | null>(null);
+    const [copiedWhatsapp, setCopiedWhatsapp] = useState(false);
 
     const CLIENT_MODAL_PAGE_SIZE = 8;
     const PERSON_MODAL_PAGE_SIZE = 8;
@@ -567,6 +577,116 @@ export const CreationsModals: React.FC<CreationsModalsProps> = ({
                                     </View>
                                 </View>
                             </View>
+
+                            {/* COPILOTO IA M03 (Brief rápido -> Ficha Alta Costura + WhatsApp) */}
+                            <AtelierAiCopilotBar
+                                eyebrow="M03 · BRIEF DE ALTA COSTURA"
+                                title="Dicta o resume la idea del encargo"
+                                placeholder='Ej: "Vestido largo en seda esmeralda con drapeado asimétrico para gala en 6 semanas..."'
+                                actionLabel="Generar ficha"
+                                busy={aiBriefBusy}
+                                errorText={aiBriefError}
+                                onSubmit={async ({ text }) => {
+                                    setAiBriefBusy(true);
+                                    setAiBriefError(null);
+                                    const res = await generateCreationBrief({ briefText: text });
+                                    setAiBriefBusy(false);
+                                    if (!res.ok || !res.data) {
+                                        setAiBriefError(res.error || 'No se pudo generar la propuesta.');
+                                        return;
+                                    }
+                                    setAiBriefProposal(res.data);
+                                    setCopiedWhatsapp(false);
+                                }}
+                            >
+                                {aiBriefProposal ? (
+                                    <View
+                                        style={{
+                                            backgroundColor: '#241F1A',
+                                            borderWidth: 1,
+                                            borderColor: 'rgba(223, 189, 131, 0.45)',
+                                            borderRadius: 8,
+                                            padding: 10,
+                                            gap: 6,
+                                        }}
+                                    >
+                                        <Text style={{ color: '#DFBD83', fontSize: 11, fontWeight: '800' }}>
+                                            PROPUESTA · {TYPE_LABELS[aiBriefProposal.creation_type] || aiBriefProposal.creation_type}
+                                            {aiBriefProposal.garment_type ? ` · ${aiBriefProposal.garment_type}` : ''}
+                                        </Text>
+                                        <Text style={{ color: '#FAF6EE', fontSize: 13, fontWeight: '700' }}>
+                                            {aiBriefProposal.name}
+                                        </Text>
+                                        {aiBriefProposal.description ? (
+                                            <Text style={{ color: '#D8C9B0', fontSize: 11.5 }}>
+                                                {aiBriefProposal.description}
+                                            </Text>
+                                        ) : null}
+                                        {aiBriefProposal.whatsapp_draft ? (
+                                            <Text style={{ color: '#E8DEC8', fontSize: 11.5, fontStyle: 'italic' }}>
+                                                WhatsApp: “{aiBriefProposal.whatsapp_draft}”
+                                            </Text>
+                                        ) : null}
+                                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                                            <TouchableOpacity
+                                                style={{
+                                                    backgroundColor: '#DFBD83',
+                                                    borderRadius: 6,
+                                                    paddingHorizontal: 10,
+                                                    paddingVertical: 6,
+                                                }}
+                                                onPress={() => {
+                                                    if (aiBriefProposal.name) setFormName(aiBriefProposal.name);
+                                                    setFormCreationType(aiBriefProposal.creation_type);
+                                                    if (aiBriefProposal.occasion) setFormOccasion(aiBriefProposal.occasion);
+                                                    if (aiBriefProposal.garment_type) {
+                                                        setFormGarmentType(aiBriefProposal.garment_type as GarmentType);
+                                                    }
+                                                    if (aiBriefProposal.description) {
+                                                        setFormDescription(aiBriefProposal.description);
+                                                    }
+                                                    if (aiBriefProposal.notes) setFormNotes(aiBriefProposal.notes);
+                                                    if (aiBriefProposal.suggested_days && !formTargetDate.trim()) {
+                                                        setFormTargetDate(addDaysToLocalIso(aiBriefProposal.suggested_days));
+                                                    }
+                                                    setAiBriefProposal(null);
+                                                }}
+                                            >
+                                                <Text style={{ color: '#171411', fontSize: 11.5, fontWeight: '800' }}>
+                                                    ✓ Aplicar a la ficha
+                                                </Text>
+                                            </TouchableOpacity>
+                                            {aiBriefProposal.whatsapp_draft && typeof navigator !== 'undefined' && navigator.clipboard ? (
+                                                <TouchableOpacity
+                                                    style={{
+                                                        borderWidth: 1,
+                                                        borderColor: '#C8A870',
+                                                        borderRadius: 6,
+                                                        paddingHorizontal: 10,
+                                                        paddingVertical: 6,
+                                                    }}
+                                                    onPress={() => {
+                                                        void navigator.clipboard.writeText(aiBriefProposal.whatsapp_draft);
+                                                        setCopiedWhatsapp(true);
+                                                    }}
+                                                >
+                                                    <Text style={{ color: '#F3DFB6', fontSize: 11.5, fontWeight: '700' }}>
+                                                        {copiedWhatsapp ? '✓ WhatsApp copiado' : 'Copiar mensaje WhatsApp'}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            ) : null}
+                                            <TouchableOpacity
+                                                style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+                                                onPress={() => setAiBriefProposal(null)}
+                                            >
+                                                <Text style={{ color: '#D8B4B4', fontSize: 11.5, fontWeight: '700' }}>
+                                                    Descartar
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    </View>
+                                ) : null}
+                            </AtelierAiCopilotBar>
 
                             {/* Nombre / Título de la creación */}
                             <Text style={styles.formLabel}>Nombre del Encargo / Creación *</Text>

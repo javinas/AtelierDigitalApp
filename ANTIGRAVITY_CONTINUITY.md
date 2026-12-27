@@ -3,8 +3,19 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** Panel de Administración Integral (Centro de Mando 3 Pestañas + Backups Locales BD + Edición Total de Usuarios + M07 Finanzas) · M15 Campañas & Boletines · M01–M14
-- **Fecha actualización:** 2026-12-26T23:09:00-05:00
-- **Avance actual (Limpieza Pre-Producción Ejecutada + M14 Fix Responsive — `PASS`, desplegando a GitHub / Vercel):**
+- **Fecha actualización:** 2026-12-26T20:19:00-05:00
+- **Avance actual (Copiloto IA Central — Fase 1: M06 · M03 · M14 — `PASS` local, pendiente autorización para Supabase / GitHub / Vercel):**
+  - **Edge Function central (`supabase/functions/atelier-ai-copilot/index.ts`):**
+    - Acciones tipadas con Gemini (`gemini-2.5-flash` + fallback `gemini-2.0-flash`, JSON estricto, cero logging de PII/montos/audios): `m06_voice_fitting_note` (`admin`|`designer`), `m03_creation_brief` (`admin`|`designer`) y `m14_parse_movement` (**exclusivo `designer`** para aislamiento absoluto de M14).
+  - **Servicio, helpers y UI reutilizable:**
+    - `src/utils/atelierAiCopilotHelpers.ts`, `src/services/atelierAiCopilotService.ts` y `src/components/ai/AtelierAiCopilotBar.tsx` (estética Obsidian/Marfil/Champagne Gold, dictado real por voz Web Speech API `es-CO`, adjunto opcional de foto/cámara en Web para recibos M14 y revisión obligatoria *Human-in-the-Loop*).
+  - **Integraciones Fase 1:**
+    - **M06 (`src/components/fitting/FittingAdjustmentModal.tsx`):** dictado/nota rápida → zona canónica, técnica, severidad, `delta_mm`, nota de taller y resumen cálido copiable para clienta VIP.
+    - **M03 (`src/components/creations/CreationsModals.tsx`):** brief rápido → nombre editorial, tipo, ocasión, prenda base, descripción, notas, fecha sugerida y borrador elegante de WhatsApp copiable.
+    - **M14 (`src/components/personalFinance/MovementFormModal.tsx`):** dictado coloquial colombiano o foto de recibo/comprobante → monto, fecha, cuenta, categoría, comercio/pagador y nota precargados en 1 toque.
+  - **Validación local (`PASS`):** `npx playwright test atelier-ai-copilot.spec.ts --project=chromium` (`3/3 PASSED`), `npx eslint --quiet` (`Exit 0`) y `npx tsc --noEmit` (`Exit 0`).
+  - **Pendiente autorización explícita del usuario:** desplegar Edge Function `atelier-ai-copilot` en Supabase Producción, respaldar en GitHub y desplegar en Vercel Producción.
+- **Avance previo (Limpieza Pre-Producción Ejecutada + M14 Fix Responsive — `PASS`, GitHub `b1d1ea0` + Vercel `dpl_74rgssvLYs8qTDLT1sUzmMvxi9As` `READY`):**
   - **Respaldo previo en disco local (gitignored):** `backups/pre_cleanup_backup_20261226.zip` (`294,340 bytes` comprimido / `4.7 MB` JSON).
   - **Limpieza transaccional en Supabase Producción (`trgoqqvsprknswobvniu`, `CLEANUP_EXIT=0`, `0` triggers desactivados):**
     - Conservadas **únicamente 2 cuentas** en `auth.users` y `public.profiles`: `jairo.vinas@gmail.com` (`admin`) y `kc@bykatherinecarroll.com` (`designer`). Eliminadas las 7 cuentas de prueba (incluida `valentinavinascarrol@gmail.com`).

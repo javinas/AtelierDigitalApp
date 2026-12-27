@@ -32,10 +32,18 @@ import {
 } from '../../services/fittingService';
 import {
     FITTING_KIND_OPTIONS,
+    FITTING_ROUND_LABELS,
     FITTING_SEVERITY_OPTIONS,
     FITTING_ZONE_OPTIONS,
 } from './fittingLabels';
 import { fittingStyles as styles } from './fittingStyles';
+import { AtelierAiCopilotBar } from '../ai/AtelierAiCopilotBar';
+import { analyzeFittingVoiceNote } from '../../services/atelierAiCopilotService';
+import {
+    buildWorkshopNoteWithClientSummary,
+    FittingAiProposal,
+    formatDeltaMmLabel,
+} from '../../utils/atelierAiCopilotHelpers';
 
 export type AdjustmentModalMode = 'create' | 'resolve';
 
@@ -96,6 +104,12 @@ export const FittingAdjustmentModal: React.FC<FittingAdjustmentModalProps> = ({
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [isConcurrencyConflict, setIsConcurrencyConflict] = useState(false);
 
+    // Estado Copiloto IA (M06 · Dictado / Nota de prueba -> campos estructurados)
+    const [aiBusy, setAiBusy] = useState(false);
+    const [aiError, setAiError] = useState<string | null>(null);
+    const [aiProposal, setAiProposal] = useState<FittingAiProposal | null>(null);
+    const [copiedSummary, setCopiedSummary] = useState(false);
+
     useEffect(() => {
         let active = true;
         Promise.resolve().then(() => {
@@ -127,6 +141,9 @@ export const FittingAdjustmentModal: React.FC<FittingAdjustmentModalProps> = ({
             }
             setErrorMessage(null);
             setIsConcurrencyConflict(false);
+            setAiError(null);
+            setAiProposal(null);
+            setCopiedSummary(false);
         });
         return () => {
             active = false;
@@ -361,6 +378,119 @@ export const FittingAdjustmentModal: React.FC<FittingAdjustmentModalProps> = ({
                             </>
                         ) : (
                             <>
+                                {/* Copiloto IA M06 (Voz / Nota rápida -> Ajuste estructurado) */}
+                                <AtelierAiCopilotBar
+                                    eyebrow="M06 · PROBADOR VOZ-A-AJUSTE"
+                                    title="Dicta o describe el ajuste detectado"
+                                    placeholder='Ej: "Soltar 1 cm en cintura, suavizar hombro derecho y verificar con tacones..."'
+                                    actionLabel="Estructurar ajuste"
+                                    busy={aiBusy}
+                                    errorText={aiError}
+                                    onSubmit={async ({ text }) => {
+                                        setAiBusy(true);
+                                        setAiError(null);
+                                        const res = await analyzeFittingVoiceNote({
+                                            noteText: text,
+                                            roundLabel: FITTING_ROUND_LABELS[session.round_type] || session.round_type,
+                                        });
+                                        setAiBusy(false);
+                                        if (!res.ok || !res.data) {
+                                            setAiError(res.error || 'No se pudo analizar la nota de prueba.');
+                                            return;
+                                        }
+                                        setAiProposal(res.data);
+                                        setCopiedSummary(false);
+                                    }}
+                                >
+                                    {aiProposal ? (
+                                        <View
+                                            style={{
+                                                backgroundColor: '#241F1A',
+                                                borderWidth: 1,
+                                                borderColor: 'rgba(223, 189, 131, 0.45)',
+                                                borderRadius: 8,
+                                                padding: 10,
+                                                gap: 6,
+                                            }}
+                                        >
+                                            <Text style={{ color: '#DFBD83', fontSize: 11, fontWeight: '800' }}>
+                                                PROPUESTA · {aiProposal.zone_code} · {aiProposal.severity.toUpperCase()} · {formatDeltaMmLabel(aiProposal.delta_mm)}
+                                            </Text>
+                                            <Text style={{ color: '#FAF6EE', fontSize: 12.5, fontWeight: '700' }}>
+                                                {aiProposal.description}
+                                            </Text>
+                                            {aiProposal.workshop_notes ? (
+                                                <Text style={{ color: '#D8C9B0', fontSize: 11.5 }}>
+                                                    Taller: {aiProposal.workshop_notes}
+                                                </Text>
+                                            ) : null}
+                                            {aiProposal.client_summary ? (
+                                                <Text style={{ color: '#E8DEC8', fontSize: 11.5, fontStyle: 'italic' }}>
+                                                    Clienta VIP: “{aiProposal.client_summary}”
+                                                </Text>
+                                            ) : null}
+                                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                                                <TouchableOpacity
+                                                    style={{
+                                                        backgroundColor: '#DFBD83',
+                                                        borderRadius: 6,
+                                                        paddingHorizontal: 10,
+                                                        paddingVertical: 6,
+                                                    }}
+                                                    onPress={() => {
+                                                        setZoneCode(aiProposal.zone_code);
+                                                        setAdjustmentKind(aiProposal.adjustment_kind);
+                                                        setSeverity(aiProposal.severity);
+                                                        setDescription(aiProposal.description);
+                                                        if (aiProposal.delta_mm !== null) {
+                                                            setDeltaMm(String(aiProposal.delta_mm));
+                                                        }
+                                                        setWorkshopNotes(
+                                                            buildWorkshopNoteWithClientSummary(
+                                                                aiProposal.workshop_notes,
+                                                                aiProposal.client_summary,
+                                                            ),
+                                                        );
+                                                        setRequiresCadUpdate(aiProposal.requires_cad_update);
+                                                        setAiProposal(null);
+                                                    }}
+                                                >
+                                                    <Text style={{ color: '#171411', fontSize: 11.5, fontWeight: '800' }}>
+                                                        ✓ Aplicar propuesta
+                                                    </Text>
+                                                </TouchableOpacity>
+                                                {aiProposal.client_summary && typeof navigator !== 'undefined' && navigator.clipboard ? (
+                                                    <TouchableOpacity
+                                                        style={{
+                                                            borderWidth: 1,
+                                                            borderColor: '#C8A870',
+                                                            borderRadius: 6,
+                                                            paddingHorizontal: 10,
+                                                            paddingVertical: 6,
+                                                        }}
+                                                        onPress={() => {
+                                                            void navigator.clipboard.writeText(aiProposal.client_summary);
+                                                            setCopiedSummary(true);
+                                                        }}
+                                                    >
+                                                        <Text style={{ color: '#F3DFB6', fontSize: 11.5, fontWeight: '700' }}>
+                                                            {copiedSummary ? '✓ Resumen copiado' : 'Copiar resumen clienta'}
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                ) : null}
+                                                <TouchableOpacity
+                                                    style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+                                                    onPress={() => setAiProposal(null)}
+                                                >
+                                                    <Text style={{ color: '#D8B4B4', fontSize: 11.5, fontWeight: '700' }}>
+                                                        Descartar
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            </View>
+                                        </View>
+                                    ) : null}
+                                </AtelierAiCopilotBar>
+
                                 {/* Selector de Zona Anatómica */}
                                 <View style={styles.formGroup}>
                                     <Text style={styles.formLabel}>Zona Anatómica (15 Zonas Canónicas):</Text>

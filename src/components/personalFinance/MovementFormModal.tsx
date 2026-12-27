@@ -42,6 +42,9 @@ import {
     pfStyles,
     usePersonalFinanceLayout,
 } from './personalFinanceStyles';
+import { AtelierAiCopilotBar } from '../ai/AtelierAiCopilotBar';
+import { parsePersonalMovementWithAi } from '../../services/atelierAiCopilotService';
+import { PersonalMovementAiProposal } from '../../utils/atelierAiCopilotHelpers';
 
 interface MovementFormModalProps {
     visible: boolean;
@@ -134,6 +137,9 @@ export function MovementFormModal({
 
     const [saving, setSaving] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const [aiBusy, setAiBusy] = useState(false);
+    const [aiError, setAiError] = useState<string | null>(null);
+    const [aiProposal, setAiProposal] = useState<PersonalMovementAiProposal | null>(null);
 
     const activeAccounts = useMemo(
         () => accounts.filter((a) => a.is_active || a.id === initialMovement?.account_id),
@@ -331,6 +337,127 @@ export function MovementFormModal({
                             <View style={pfStyles.errorBanner}>
                                 <Text style={pfStyles.errorBannerText}>{errorMsg}</Text>
                             </View>
+                        ) : null}
+
+                        {/* Copiloto IA M14 (Voz / Texto / Foto de recibo -> precarga en 1 toque) */}
+                        {!initialMovement ? (
+                            <AtelierAiCopilotBar
+                                eyebrow="M14 · REGISTRO RÁPIDO PRIVADO"
+                                title={
+                                    isExpense
+                                        ? 'Dicta tu gasto o toma foto del recibo'
+                                        : 'Dicta tu ingreso o sube comprobante'
+                                }
+                                placeholder={
+                                    isExpense
+                                        ? 'Ej: "Gasté 85 mil en supermercado con Nequi ayer"'
+                                        : 'Ej: "Me pagaron 450 mil por asesoría en Bancolombia"'
+                                }
+                                actionLabel="Leer y prellenar"
+                                allowImage
+                                imageButtonLabel="📷 Recibo / Comprobante"
+                                busy={aiBusy}
+                                errorText={aiError}
+                                onSubmit={async ({ text, image }) => {
+                                    setAiBusy(true);
+                                    setAiError(null);
+                                    const res = await parsePersonalMovementWithAi({
+                                        kind,
+                                        text,
+                                        imageBase64: image?.base64,
+                                        imageMimeType: image?.mimeType,
+                                        todayIso,
+                                        currencyCode,
+                                        accounts: activeAccounts.map((a) => ({ id: a.id, name: a.name })),
+                                        categories: categories
+                                            .filter((c) => c.kind === kind && c.is_active)
+                                            .map((c) => ({ id: c.id, name: c.name })),
+                                    });
+                                    setAiBusy(false);
+                                    if (!res.ok || !res.data) {
+                                        setAiError(res.error || 'No fue posible extraer los datos.');
+                                        return;
+                                    }
+                                    setAiProposal(res.data);
+                                }}
+                            >
+                                {aiProposal ? (
+                                    <View
+                                        style={{
+                                            backgroundColor: '#241F1A',
+                                            borderWidth: 1,
+                                            borderColor: 'rgba(223, 189, 131, 0.45)',
+                                            borderRadius: 8,
+                                            padding: 10,
+                                            gap: 6,
+                                        }}
+                                    >
+                                        <Text style={{ color: '#DFBD83', fontSize: 11.5, fontWeight: '800' }}>
+                                            {aiProposal.amount !== null
+                                                ? formatPersonalCurrency(aiProposal.amount, currencyCode)
+                                                : 'Monto por confirmar'}{' '}
+                                            · {aiProposal.movement_date}
+                                        </Text>
+                                        <Text style={{ color: '#FAF6EE', fontSize: 12 }}>
+                                            {[
+                                                aiProposal.contact_name,
+                                                aiProposal.notes,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' — ') || 'Sin nota adicional'}
+                                        </Text>
+                                        {aiProposal.confidence_note ? (
+                                            <Text style={{ color: '#CBBBA2', fontSize: 11 }}>
+                                                {aiProposal.confidence_note}
+                                            </Text>
+                                        ) : null}
+                                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                                            <TouchableOpacity
+                                                style={{
+                                                    backgroundColor: '#DFBD83',
+                                                    borderRadius: 6,
+                                                    paddingHorizontal: 10,
+                                                    paddingVertical: 6,
+                                                }}
+                                                onPress={() => {
+                                                    if (aiProposal.amount !== null) {
+                                                        setAmountText(String(aiProposal.amount));
+                                                    }
+                                                    if (aiProposal.movement_date) {
+                                                        setMovementDate(aiProposal.movement_date);
+                                                    }
+                                                    if (aiProposal.account_id) {
+                                                        setAccountId(aiProposal.account_id);
+                                                    }
+                                                    if (aiProposal.category_id) {
+                                                        setCategoryId(aiProposal.category_id);
+                                                    }
+                                                    if (aiProposal.contact_name) {
+                                                        setContactNameText(aiProposal.contact_name);
+                                                        setSelectedContactId(null);
+                                                    }
+                                                    if (aiProposal.notes) {
+                                                        setNotes(aiProposal.notes);
+                                                    }
+                                                    setAiProposal(null);
+                                                }}
+                                            >
+                                                <Text style={{ color: '#171411', fontSize: 11.5, fontWeight: '800' }}>
+                                                    ✓ Aplicar al registro
+                                                </Text>
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={{ paddingHorizontal: 8, paddingVertical: 6 }}
+                                                onPress={() => setAiProposal(null)}
+                                            >
+                                                <Text style={{ color: '#D8B4B4', fontSize: 11.5, fontWeight: '700' }}>
+                                                    Descartar
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    </View>
+                                ) : null}
+                            </AtelierAiCopilotBar>
                         ) : null}
 
                         {/* Selector de plantilla rápida */}
