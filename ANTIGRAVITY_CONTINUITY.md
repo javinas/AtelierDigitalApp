@@ -3,8 +3,20 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** Panel de Administración Integral (Centro de Mando 3 Pestañas + Backups Locales BD + Edición Total de Usuarios + M07 Finanzas) · M15 Campañas & Boletines · M01–M14
-- **Fecha actualización:** 2026-12-26T21:58:00-05:00
-- **Avance actual (Copiloto IA Central — Fases 2 & 3 COMPLETAS: M05 · M04 · M11 · M13 · M01 · M07 · M08 · M09 + Ley 1581 Transparencia — `PASS` local, pendiente autorización para Supabase / GitHub / Vercel):**
+- **Fecha actualización:** 2026-12-27T17:06:00-05:00
+- **Avance actual (Cambio de posicionamiento «Alta Costura / Haute Couture» → «Diseño de Autor / Bespoke Design» — Supabase `Exit 0` · Respaldo GitHub y Vercel Producción autorizados):**
+  - **Respaldos previos creados:**
+    - Tag inmutable en GitHub: **`backup-antes-diseno-de-autor-20261227`** → commit `4de786f`.
+    - Respaldo local BD (gitignored): **`backups/atelier_settings_backup_20261227.json`**.
+  - **Alcance modificado (10 archivos + 1 migración SQL aplicada en Supabase Producción):**
+    - `public/index.html` (meta tags, Open Graph, Twitter Card y JSON-LD `knowsAbout`).
+    - `app.json`, `app/index.tsx`, `app/exclusividad.tsx`.
+    - Páginas legales públicas: `app/aviso-privacidad.tsx`, `app/ia-transparencia.tsx`, `app/politica-privacidad.tsx`, `app/terminos-condiciones.tsx`.
+    - Textos/datos landing bilingües (ES/EN): `src/data/landingDefaults.ts` (15 reemplazos) y `src/i18n/landingTranslations.ts` (24 reemplazos).
+    - Migración SQL **aplicada en `trgoqqvsprknswobvniu`** (`DB_PUSH_EXIT=0`, `VERIFY_EXIT=0`): `supabase/migrations/20261227170000_update_atelier_settings_diseno_de_autor.sql` (`still_has_alta_costura: false`, `has_sastre_de_autor: true`, `editorial_events_count: 1`, `brand_archive_count: 311`).
+  - **Excluidos e intactos (según instrucción explícita):** datos de **Runway 7** (`editorial_events`, `editorial_posts`), **Legado** (`brand_archive_entries`) y módulos internos M01–M15 / CAD / migraciones históricas.
+  - **Validación (`PASS`):** `git grep` sobre el alcance landing/SEO/legal → **0 coincidencias** (`GREP_EXIT=1`); `npx eslint --quiet` → **`Exit 0`**; `npx tsc --noEmit` → **`Exit 0`**.
+- **Avance previo (Copiloto IA Central — Fases 1, 2 y 3 DESPLEGADAS EN PRODUCCIÓN: GitHub `4de786f` + Vercel `dpl_HLGfC8R983i9r4XB6cHaKJ9D4BM4` `READY` + Supabase `atelier-ai-copilot` 10 acciones `Exit 0`):**
   - **Edge Function central (`supabase/functions/atelier-ai-copilot/index.ts`, 10 acciones totales en Fases 1–3):**
     - Fase 1 (ya desplegada en `45a06e6`): `m06_voice_fitting_note`, `m03_creation_brief`, `m14_parse_movement` (**solo `designer`**).
     - Fase 2 (local): `m05_parse_material`, `m04_curate_design_resource`, `executive_insight`.

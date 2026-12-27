@@ -115,7 +115,7 @@ export default function ExclusividadScreen() {
             {/* Hero Section */}
             <View style={styles.heroSection}>
                 <View style={styles.heroContent}>
-                    <Text style={styles.badgeLabel}>FILOSOFÍA DE ATELIER · ALTA COSTURA DE AUTOR</Text>
+                    <Text style={styles.badgeLabel}>FILOSOFÍA DE ATELIER · DISEÑO DE AUTOR</Text>
                     <Text style={styles.mainTitle}>
                         Los detalles hacen la diferencia.
                     </Text>

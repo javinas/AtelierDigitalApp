@@ -8,7 +8,7 @@ const TERMS_SECTIONS: LegalSectionItem[] = [
         number: '01',
         title: 'Identificación del Servicio y del Titular',
         paragraphs: [
-            `"${LEGAL_ENTITY_INFO.brandName}" es una plataforma digital especializada en diseño de moda de autor, alta costura, patronaje sobre medida y gestión integral del proceso creativo y de confección textil, operada bajo la dirección creativa de ${LEGAL_ENTITY_INFO.creativeDirector} en ${LEGAL_ENTITY_INFO.cityCountry}.`,
+            `"${LEGAL_ENTITY_INFO.brandName}" es una plataforma digital especializada en diseño de autor, moda a medida, patronaje anatómico y gestión integral del proceso creativo y de confección textil, operada bajo la dirección creativa de ${LEGAL_ENTITY_INFO.creativeDirector} en ${LEGAL_ENTITY_INFO.cityCountry}.`,
             'El acceso, navegación, registro de cuenta y uso de cualquiera de los módulos de la plataforma implican la lectura, comprensión y aceptación expresa de los presentes Términos y Condiciones de Uso, los cuales constituyen un acuerdo vinculante conforme a la legislación civil, comercial y de comercio electrónico colombiana (Ley 527 de 1999 y Ley 1480 de 2011 en lo que resulte aplicable).',
         ],
         bullets: [
@@ -26,7 +26,7 @@ const TERMS_SECTIONS: LegalSectionItem[] = [
             'Atelier Digital tiene por objeto brindar un ecosistema digital de comunicación, seguimiento y gestión técnica entre el Atelier y sus clientas, así como herramientas internas de diseño y patronaje para el equipo creativo. Entre sus funcionalidades se incluyen:',
         ],
         bullets: [
-            'Exposición editorial de las líneas de diseño y confección de By Katherine Carroll (Alta Costura y Gala, Primera Comunión y Pajecitos, Disfraces y Comparsas, Carnaval de Barranquilla, Uniformes y Dotaciones, Textiles para el Hogar, Accesorios y Arreglos).',
+            'Exposición editorial de las líneas de diseño y confección de By Katherine Carroll (Diseño de Autor y Gala, Primera Comunión y Pajecitos, Disfraces y Comparsas, Carnaval de Barranquilla, Uniformes y Dotaciones, Textiles para el Hogar, Accesorios y Arreglos).',
             'Solicitud de asesorías personalizadas, cotizaciones y consultas de diseño a medida.',
             'Portal privado de clientas para consultar el estado de sus prendas, fichas de medidas registradas, propuestas económicas, preferencias de comunicaciones comerciales y programación de pruebas de vestuario (fittings).',
             'Boletines editoriales, invitaciones a eventos, prensa, promociones y, a futuro, catálogo de comercio electrónico (E-commerce), enviados exclusivamente a quienes otorguen autorización expresa y verificable bajo la Ley 1581 de 2012 y la Ley 2300 de 2023, con revocatoria inmediata en un (1) clic en /baja-comunicaciones.',
@@ -92,7 +92,7 @@ const TERMS_SECTIONS: LegalSectionItem[] = [
         number: '07',
         title: 'Uso de Tecnologías de Inteligencia Artificial y Supervisión Humana',
         paragraphs: [
-            'Atelier Digital incorpora innovación tecnológica al servicio del oficio artesanal de la alta costura. Toda sugerencia técnica del sistema (como validaciones geométricas del copiloto de patronaje o previsualizaciones ilustrativas) tiene carácter meramente orientativo y auxiliar.',
+            'Atelier Digital incorpora innovación tecnológica al servicio del oficio artesanal del diseño de autor. Toda sugerencia técnica del sistema (como validaciones geométricas del copiloto de patronaje o previsualizaciones ilustrativas) tiene carácter meramente orientativo y auxiliar.',
             'Ninguna decisión relevante sobre el diseño final, el corte de telas nobles, el ajuste anatómico sobre el cuerpo de la clienta o las condiciones contractuales de una prenda es adoptada de forma automatizada por una inteligencia artificial. Toda creación cuenta siempre con la revisión, criterio profesional y supervisión humana directa de Katherine Carroll y su equipo de taller.',
         ],
     },

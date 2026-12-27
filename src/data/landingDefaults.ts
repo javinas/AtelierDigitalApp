@@ -27,11 +27,11 @@ export const LOCAL_LANDING_ASSETS: Record<string, number> = {
 export const LOCAL_LANDING_ASSET_OPTIONS: readonly { key: string; label: string }[] = [
     { key: 'local:editorial/katherine-portrait', label: 'Retrato Oficial · Katherine Carroll' },
     { key: 'local:editorial/atelier-workspace', label: 'Espacio Creativo del Atelier' },
-    { key: 'local:editorial/portal-salon-hero', label: 'Salón Privado de Alta Costura (M09)' },
+    { key: 'local:editorial/portal-salon-hero', label: 'Salón Privado de Diseño de Autor (M09)' },
     { key: 'local:garments/corset', label: 'Corsetería & Estructura de Autor' },
     { key: 'local:garments/draped-asymmetric', label: 'Drapeado Asimétrico sobre Maniquí' },
     { key: 'local:garments/evening-gown', label: 'Vestido de Gala & Pedrería' },
-    { key: 'local:garments/bridal-gown', label: 'Alta Costura Nupcial' },
+    { key: 'local:garments/bridal-gown', label: 'Diseño de Autor Nupcial' },
     { key: 'local:cards/card-fabrics', label: 'Curaduría Textil & Sedas' },
     { key: 'local:runway7/save-the-date-atelier-lace', label: 'Runway 7 · Vestido Blanco & Encaje Negro' },
     { key: 'local:runway7/buy-tickets-silver-gala', label: 'Runway 7 · Vestido de Gala Pedrería Plata' },
@@ -76,10 +76,10 @@ export const DEFAULT_LANDING_CONFIG: LandingShowcaseConfig = {
         syncIdentityFromAtelierSettings: true,
         overline_es: 'LA AUTORA & EL ATELIER · BARRANQUILLA, COLOMBIA',
         overline_en: 'THE DESIGNER & ATELIER · BARRANQUILLA, COLOMBIA',
-        headline_es: 'Katherine Carroll · Más de 15 años en Alta Costura',
+        headline_es: 'Katherine Carroll · Más de 15 años en Diseño de Autor',
         headline_en: 'Katherine Carroll · Over 15 Years in Couture',
         paragraph1_es:
-            'Diseñadora de modas colombiana con más de 15 años de experiencia en alta costura. Desde su atelier en Villa Carolina, Barranquilla, concibe piezas a medida que equilibran siluetas sofisticadas, fibras naturales y detalles elaborados a mano.',
+            'Diseñadora de modas colombiana con más de 15 años de experiencia en diseño de autor. Desde su atelier en Villa Carolina, Barranquilla, concibe piezas a medida que equilibran siluetas sofisticadas, fibras naturales y detalles elaborados a mano.',
         paragraph1_en:
             'Colombian fashion designer with over 15 years of experience in couture. From her atelier in Villa Carolina, Barranquilla, she creates bespoke pieces uniting sophisticated silhouettes, natural fabrics, and handcrafted details.',
         paragraph2_es:
@@ -87,10 +87,10 @@ export const DEFAULT_LANDING_CONFIG: LandingShowcaseConfig = {
         paragraph2_en:
             'Her Fall/Winter 2027 collection "Barranquilla: Alma del Caribe," featured in Runway 7’s Made in Colombia showcase during New York Fashion Week, celebrates Caribbean heritage through luxury resortwear and signature tailoring.',
         portrait_image_path: 'local:editorial/katherine-portrait',
-        portrait_badge_es: '15+ AÑOS EN ALTA COSTURA',
+        portrait_badge_es: '15+ AÑOS EN DISEÑO DE AUTOR',
         portrait_badge_en: '15+ YEARS IN COUTURE',
         portrait_name_fallback: 'Katherine Carroll',
-        portrait_role_es: 'Diseñadora Colombiana · Ready to Wear & Alta Costura',
+        portrait_role_es: 'Diseñadora Colombiana · Ready to Wear & Diseño de Autor',
         portrait_role_en: 'Colombian Fashion Designer · Ready to Wear & Couture',
         workspace_image_path: 'local:editorial/atelier-workspace',
         workspace_badge_es: 'EL ESPACIO CREATIVO · BARRANQUILLA',
@@ -112,8 +112,8 @@ export const DEFAULT_LANDING_CONFIG: LandingShowcaseConfig = {
                 id: 'fact-experience',
                 value_es: '+15 Años',
                 value_en: '15+ Years',
-                label_es: 'Experiencia en alta costura y confección a medida',
-                label_en: 'Verified experience in haute couture & bespoke craft',
+                label_es: 'Experiencia en diseño de autor y confección a medida',
+                label_en: 'Verified experience in bespoke design & custom tailoring',
                 visible: true,
             },
             {
@@ -135,8 +135,8 @@ export const DEFAULT_LANDING_CONFIG: LandingShowcaseConfig = {
         ],
     },
     bespokeJourney: {
-        overline_es: 'EL VIAJE BESPOKE · PROCESO DE ALTA COSTURA',
-        overline_en: 'THE BESPOKE JOURNEY · HAUTE COUTURE PROCESS',
+        overline_es: 'EL VIAJE BESPOKE · PROCESO DE DISEÑO DE AUTOR',
+        overline_en: 'THE BESPOKE JOURNEY · BESPOKE DESIGN PROCESS',
         title_es: 'Tu pieza en cuatro actos',
         title_en: 'Your bespoke piece in four acts',
         subtitle_es:
@@ -314,7 +314,7 @@ export const DEFAULT_LANDING_CONFIG: LandingShowcaseConfig = {
             {
                 id: 'craft-beadwork',
                 code: '04',
-                category_es: 'ALTA COSTURA & ACABADOS',
+                category_es: 'DISEÑO DE AUTOR & ACABADOS',
                 category_en: 'COUTURE FINISHING',
                 title_es: 'Bordado Artesanal, Pedrería & Costura Fina',
                 title_en: 'Hand Embroidery, Beadwork & Fine Finishes',
@@ -423,8 +423,8 @@ export const DEFAULT_LANDING_CONFIG: LandingShowcaseConfig = {
                     '«Desde la selección de la seda hasta la última prueba en el probador, sentí que el diseño fue esculpido pensando en mi postura y comodidad durante toda la noche.»',
                 quote_en:
                     '“From the first silk swatch to the final fitting, the gown felt sculpted specifically for my posture and effortless comfort all evening.”',
-                author_es: 'Clienta de Alta Costura',
-                author_en: 'Haute Couture Client',
+                author_es: 'Clienta de Diseño de Autor',
+                author_en: 'Bespoke Design Client',
                 occasion_es: 'Gala de Noche · Barranquilla',
                 occasion_en: 'Evening Gala · Barranquilla',
                 visible: true,
@@ -491,10 +491,10 @@ export const DEFAULT_LANDING_CONFIG: LandingShowcaseConfig = {
             },
             {
                 id: 'faq-lines',
-                question_es: '¿Solo realizan vestidos de alta costura o también otras líneas?',
+                question_es: '¿Solo realizan vestidos de diseño de autor o también otras líneas?',
                 question_en: 'Do you craft only evening couture or additional lines as well?',
                 answer_es:
-                    'Además de alta costura para mujer y niña, nuestro atelier desarrolla piezas de Primera Comunión y pajecitos, vestuario y tocados de Carnaval, disfraces y comparsas, carteras y accesorios de fiesta, lencería fina para el hogar y uniformes ejecutivos o dotaciones empresariales.',
+                    'Además de diseño de autor para mujer y niña, nuestro atelier desarrolla piezas de Primera Comunión y pajecitos, vestuario y tocados de Carnaval, disfraces y comparsas, carteras y accesorios de fiesta, lencería fina para el hogar y uniformes ejecutivos o dotaciones empresariales.',
                 answer_en:
                     'Beyond couture gowns for women and girls, our atelier crafts First Communion and pageantry attire, Barranquilla Carnival headpieces and embellished garments, performance costumes, evening accessories, bespoke home linens, and corporate uniforms.',
                 visible: true,

@@ -28,7 +28,7 @@ const PRIVACY_SECTIONS: LegalSectionItem[] = [
         number: '02',
         title: 'Categorías de Datos Personales Objeto de Tratamiento',
         paragraphs: [
-            'De acuerdo con la auditoría técnica real de la arquitectura y base de datos de Atelier Digital, el sistema únicamente solicita, almacena y procesa información estrictamente vinculada con la relación comercial, el diseño de moda a medida, el patronaje anatómico y la gestión de proyectos de alta costura.',
+            'De acuerdo con la auditoría técnica real de la arquitectura y base de datos de Atelier Digital, el sistema únicamente solicita, almacena y procesa información estrictamente vinculada con la relación comercial, el diseño de moda a medida, el patronaje anatómico y la gestión de proyectos de diseño de autor.',
             'No recopilamos datos que no tengan soporte funcional en los módulos activos de la plataforma. Las categorías de información que pueden ser tratadas son:',
         ],
         bullets: [
@@ -47,7 +47,7 @@ const PRIVACY_SECTIONS: LegalSectionItem[] = [
         number: '03',
         title: 'Tratamiento Especial de Medidas Corporales, Fotografías y Datos Sensibles',
         paragraphs: [
-            'En el ejercicio del diseño de alta costura y patronaje sobre medida, la toma de medidas antropométricas y el registro fotográfico de pruebas de calce (fittings) constituyen insumos técnicos esenciales para garantizar que la prenda se adapte con precisión a la anatomía de cada persona.',
+            'En el ejercicio del diseño de autor y patronaje sobre medida, la toma de medidas antropométricas y el registro fotográfico de pruebas de calce (fittings) constituyen insumos técnicos esenciales para garantizar que la prenda se adapte con precisión a la anatomía de cada persona.',
             'Aunque las medidas corporales estándar (como contornos y largos de sastrería) no constituyen por sí mismas datos sensibles en todos los contextos, Atelier Digital les otorga un estándar reforzado de confidencialidad y custodia restringida. Cuando una fotografía de prueba de vestuario o una anotación anatómica pueda revelar aspectos íntimos de la imagen física o condiciones particulares del cuerpo, será tratada bajo las garantías de los artículos 5 y 6 de la Ley 1581 de 2012.',
         ],
         bullets: [

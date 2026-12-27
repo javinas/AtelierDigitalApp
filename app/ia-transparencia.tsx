@@ -8,7 +8,7 @@ const AI_TRANSPARENCY_SECTIONS: LegalSectionItem[] = [
         number: '01',
         title: 'Nuestro Compromiso de Transparencia en Inteligencia Artificial',
         paragraphs: [
-            `En "${LEGAL_ENTITY_INFO.brandName}" concebimos la tecnología como un aliado silencioso y riguroso que enaltece —y jamás sustituye— el talento humano, la sensibilidad artística y el oficio artesanal de la alta costura.`,
+            `En "${LEGAL_ENTITY_INFO.brandName}" concebimos la tecnología como un aliado silencioso y riguroso que enaltece —y jamás sustituye— el talento humano, la sensibilidad artística y el oficio artesanal del diseño de autor.`,
             'Con el propósito de garantizar una transparencia absoluta hacia nuestras clientas, aliadas y autoridades, esta política explica con precisión en qué componentes de nuestra plataforma intervienen sistemas algorítmicos o herramientas de Inteligencia Artificial (IA), bajo qué límites operan y cómo protegemos la autoría y la privacidad en cada etapa.',
         ],
     },
@@ -47,7 +47,7 @@ const AI_TRANSPARENCY_SECTIONS: LegalSectionItem[] = [
             'En Atelier Digital rige el principio de supervisión humana efectiva (Human-in-the-Loop). Ninguna herramienta de IA ni algoritmo de cálculo toma decisiones autónomas que afecten los derechos de las clientas o la calidad final de una prenda:',
         ],
         bullets: [
-            'Dirección creativa indelegable: Cada propuesta de diseño, selección de caída textil, proporción estilística y acabado de alta costura es definida y aprobada personalmente por la diseñadora Katherine Carroll.',
+            'Dirección creativa indelegable: Cada propuesta de diseño, selección de caída textil, proporción estilística y acabado de autor es definida y aprobada personalmente por la diseñadora Katherine Carroll.',
             'Validación anatómica presencial o asistida: Los cálculos de patronaje CAD 2D y las alertas del copiloto técnico son revisados por la patronista/diseñadora antes del corte en tela y corroborados en las pruebas de vestuario (fittings).',
             'Ausencia de perfilamiento automatizado: No utilizamos sistemas de IA para evaluar solvencia, discriminar precios ni tomar decisiones automatizadas sobre la admisión o rechazo de clientas.',
         ],
@@ -80,7 +80,7 @@ export default function IaTransparenciaScreen() {
     return (
         <LegalDocumentLayout
             activeKey="ia-transparencia"
-            overline="GOBERNANZA ÉTICA Y TECNOLÓGICA · ALTA COSTURA DIGITAL"
+            overline="GOBERNANZA ÉTICA Y TECNOLÓGICA · DISEÑO DE AUTOR DIGITAL"
             title="Política de Transparencia en Inteligencia Artificial"
             subtitle="Declaración abierta sobre cómo combinamos la dirección artística y artesanal de Katherine Carroll con herramientas algorítmicas y de Inteligencia Artificial, protegiendo siempre su privacidad."
             version={LEGAL_DOCUMENT_VERSIONS.AI_TRANSPARENCY}

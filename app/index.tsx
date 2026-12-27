@@ -296,7 +296,7 @@ function HomeScreenContent() {
                 ]}
             >
                 {/* ============================================================== */}
-                {/* PANEL IZQUIERDO: ALTA COSTURA EDITORIAL (~70% EN ESCRITORIO)  */}
+                {/* PANEL IZQUIERDO: DISEÑO DE AUTOR EDITORIAL (~70% EN ESCRITORIO)  */}
                 {/* ============================================================== */}
                 <View style={[styles.leftPanel, isDesktop && styles.leftPanelDesktop]}>
                     {/* Fotografía de la modelo y maniquí integrada en el fondo */}

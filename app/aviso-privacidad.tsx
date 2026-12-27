@@ -45,7 +45,7 @@ const PRIVACY_NOTICE_SECTIONS: LegalSectionItem[] = [
         bullets: [
             'Crear y gestionar su cuenta personal en el portal de clientas de Atelier Digital.',
             'Atender sus solicitudes de cotización, asesoría de diseño y consultas comerciales.',
-            'Desarrollar moldes anatómicos personalizados, confeccionar sus prendas de alta costura y coordinar citas de prueba (fittings).',
+            'Desarrollar moldes anatómicos personalizados, confeccionar sus prendas de diseño de autor y coordinar citas de prueba (fittings).',
             'Llevar el historial técnico de sus órdenes, materiales seleccionados y entregas.',
             'Cumplir con las obligaciones legales, contractuales y contables vigentes en Colombia.',
             'Enviar boletines, invitaciones a eventos, prensa, noticias, promociones y novedades del futuro módulo de comercio electrónico del Atelier, única y exclusivamente si usted otorgó su consentimiento separado, opcional y verificable. En cumplimiento de la Ley 2300 de 2023, estos envíos solo se realizan en días y horarios autorizados en Colombia (lunes a viernes 7:00 a.m.–7:00 p.m., sábados 8:00 a.m.–3:00 p.m., excluyendo domingos y festivos) y pueden incluir medición técnica de entrega y lectura. Puede cancelar su suscripción en 1 clic en /baja-comunicaciones o desde su Portal Privado VIP.',
