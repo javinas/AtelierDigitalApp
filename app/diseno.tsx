@@ -1,6 +1,8 @@
 import React from 'react';
 import {
     Image,
+    Linking,
+    Platform,
     ScrollView,
     StyleSheet,
     Text,
@@ -15,10 +17,29 @@ import PublicFooter from '../src/components/PublicFooter';
 import { colors } from '../src/theme/colors';
 import { typography } from '../src/theme/typography';
 import { SERVICES } from '../src/data/servicesData';
+import { useAtelierSettings } from '../src/context/AtelierSettingsContext';
+import {
+    trackContactClick,
+    trackWhatsappClick,
+} from '../src/services/webAnalyticsTracker';
 
 export default function DisenoScreen() {
     const { width } = useWindowDimensions();
     const isDesktop = width >= 940;
+    const { publicSettings } = useAtelierSettings();
+
+    const openWhatsApp = (messageText: string, source: string, serviceId?: string) => {
+        trackWhatsappClick(source);
+        trackContactClick(`whatsapp_${source}`, serviceId);
+        const raw = (publicSettings.whatsapp_number || publicSettings.contact_phone || '+573052430400').trim();
+        const digits = raw.replace(/[^\d]/g, '') || '573052430400';
+        const url = `https://wa.me/${digits}?text=${encodeURIComponent(messageText)}`;
+        if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.open === 'function') {
+            window.open(url, '_blank', 'noopener,noreferrer');
+            return;
+        }
+        Linking.openURL(url).catch((err) => console.warn('Error al abrir WhatsApp:', err));
+    };
 
     // Filter the 5 specific lines requested for "Diseño"
     const disenoLines = [
@@ -61,6 +82,31 @@ export default function DisenoScreen() {
                             resizeMode="contain"
                         />
                         <View style={styles.flourishLine} />
+                    </View>
+
+                    <View style={styles.heroActions}>
+                        <TouchableOpacity
+                            style={styles.primaryGoldBtn}
+                            onPress={() =>
+                                openWhatsApp(
+                                    'Hola Katherine Carroll Atelier, me gustaría recibir asesoría sobre un diseño a medida.',
+                                    'diseno_hero',
+                                )
+                            }
+                            activeOpacity={0.88}
+                        >
+                            <Text style={styles.primaryGoldBtnText}>CONSULTAR POR WHATSAPP</Text>
+                            <Text style={styles.primaryGoldBtnArrow}>→</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={styles.secondaryOutlineBtn}
+                            onPress={() => router.push('/journal')}
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.secondaryOutlineBtnText}>
+                                EXPLORAR THE JOURNAL →
+                            </Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
             </View>
@@ -116,18 +162,35 @@ export default function DisenoScreen() {
                                     <View style={styles.actionRow}>
                                         <TouchableOpacity
                                             style={styles.ctaButton}
-                                            onPress={() =>
+                                            onPress={() => {
+                                                trackContactClick('diseno_card_form', line.id);
                                                 router.push({
                                                     pathname: '/contacto',
                                                     params: { servicio: line.id },
-                                                })
-                                            }
+                                                });
+                                            }}
                                             activeOpacity={0.88}
                                         >
                                             <Text style={styles.ctaButtonText}>
                                                 CONSULTAR ESTE DISEÑO
                                             </Text>
                                             <Text style={styles.ctaArrow}>→</Text>
+                                        </TouchableOpacity>
+
+                                        <TouchableOpacity
+                                            style={styles.whatsappInlineBtn}
+                                            onPress={() =>
+                                                openWhatsApp(
+                                                    `Hola Katherine Carroll Atelier, me interesa consultar sobre la línea "${line.title}".`,
+                                                    `diseno_card_${line.id}`,
+                                                    line.id,
+                                                )
+                                            }
+                                            activeOpacity={0.82}
+                                        >
+                                            <Text style={styles.whatsappInlineBtnText}>
+                                                WhatsApp directo →
+                                            </Text>
                                         </TouchableOpacity>
 
                                         <TouchableOpacity
@@ -147,6 +210,30 @@ export default function DisenoScreen() {
                 </View>
             </View>
 
+            {/* Cross-Navigation Strip */}
+            <View style={styles.exploreStrip}>
+                <View style={styles.exploreStripInner}>
+                    <Text style={styles.exploreOverline}>SIGUE EXPLORANDO EL ATELIER</Text>
+                    <View style={styles.exploreChipsRow}>
+                        {[
+                            { label: 'Proceso de Exclusividad →', route: '/exclusividad' as const },
+                            { label: 'The Journal · Runway 7 →', route: '/journal' as const },
+                            { label: 'Catálogo (8 líneas) →', route: '/servicios' as const },
+                            { label: 'Legado & Archivo →', route: '/legado' as const },
+                        ].map((item) => (
+                            <TouchableOpacity
+                                key={item.route}
+                                style={styles.exploreChip}
+                                onPress={() => router.push(item.route)}
+                                activeOpacity={0.8}
+                            >
+                                <Text style={styles.exploreChipText}>{item.label}</Text>
+                            </TouchableOpacity>
+                        ))}
+                    </View>
+                </View>
+            </View>
+
             {/* Bottom Invitation Banner */}
             <View style={styles.bottomBanner}>
                 <View style={styles.bottomBannerContent}>
@@ -157,14 +244,31 @@ export default function DisenoScreen() {
                         Permítenos acompañarte desde los primeros bocetos y la selección de telas
                         hasta la confección final con el sello de By Katherine Carroll.
                     </Text>
-                    <TouchableOpacity
-                        style={styles.primaryGoldBtn}
-                        onPress={() => router.push('/contacto')}
-                        activeOpacity={0.88}
-                    >
-                        <Text style={styles.primaryGoldBtnText}>HABLEMOS DE TU PROYECTO</Text>
-                        <Text style={styles.primaryGoldBtnArrow}>→</Text>
-                    </TouchableOpacity>
+                    <View style={styles.bannerActions}>
+                        <TouchableOpacity
+                            style={styles.primaryGoldBtn}
+                            onPress={() => {
+                                trackContactClick('diseno_bottom_form');
+                                router.push('/contacto');
+                            }}
+                            activeOpacity={0.88}
+                        >
+                            <Text style={styles.primaryGoldBtnText}>HABLEMOS DE TU PROYECTO</Text>
+                            <Text style={styles.primaryGoldBtnArrow}>→</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={styles.secondaryOutlineBtn}
+                            onPress={() =>
+                                openWhatsApp(
+                                    'Hola Katherine Carroll Atelier, tengo una idea para mi próximo evento y quisiera agendar una cita.',
+                                    'diseno_bottom',
+                                )
+                            }
+                            activeOpacity={0.82}
+                        >
+                            <Text style={styles.secondaryOutlineBtnText}>ESCRIBIR POR WHATSAPP</Text>
+                        </TouchableOpacity>
+                    </View>
                 </View>
             </View>
 
@@ -442,5 +546,88 @@ const styles = StyleSheet.create({
         color: '#171411',
         fontSize: 14,
         fontWeight: '700',
+    },
+    heroActions: {
+        marginTop: 28,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        alignItems: 'center',
+        gap: 14,
+    },
+    bannerActions: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        alignItems: 'center',
+        gap: 14,
+    },
+    secondaryOutlineBtn: {
+        borderWidth: 1,
+        borderColor: 'rgba(167, 131, 80, 0.55)',
+        paddingVertical: 12,
+        paddingHorizontal: 22,
+        borderRadius: 4,
+    },
+    secondaryOutlineBtnText: {
+        color: '#F1DEC0',
+        fontSize: 11.5,
+        letterSpacing: 1.5,
+        fontWeight: '700',
+        fontFamily: typography.sans,
+    },
+    whatsappInlineBtn: {
+        borderWidth: 1,
+        borderColor: 'rgba(167, 131, 80, 0.45)',
+        paddingVertical: 9,
+        paddingHorizontal: 14,
+        borderRadius: 4,
+    },
+    whatsappInlineBtnText: {
+        color: '#F1DEC0',
+        fontSize: 11.5,
+        fontWeight: '600',
+        fontFamily: typography.sans,
+    },
+    exploreStrip: {
+        backgroundColor: '#171411',
+        paddingVertical: 32,
+        paddingHorizontal: 24,
+        borderTopWidth: 1,
+        borderTopColor: 'rgba(167, 131, 80, 0.16)',
+    },
+    exploreStripInner: {
+        maxWidth: 1200,
+        width: '100%',
+        marginHorizontal: 'auto',
+        alignItems: 'center',
+        gap: 16,
+    },
+    exploreOverline: {
+        color: colors.champagneGold,
+        fontSize: 10.5,
+        letterSpacing: 2.5,
+        fontWeight: '700',
+        fontFamily: typography.sans,
+    },
+    exploreChipsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        gap: 10,
+    },
+    exploreChip: {
+        borderWidth: 1,
+        borderColor: 'rgba(167, 131, 80, 0.35)',
+        backgroundColor: 'rgba(167, 131, 80, 0.08)',
+        paddingVertical: 9,
+        paddingHorizontal: 16,
+        borderRadius: 999,
+    },
+    exploreChipText: {
+        color: '#E8DAC6',
+        fontSize: 12,
+        fontWeight: '600',
+        fontFamily: typography.sans,
     },
 });

@@ -3,8 +3,14 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** Panel de Administración Integral (Centro de Mando 3 Pestañas + Backups Locales BD + Edición Total de Usuarios + M07 Finanzas) · M15 Campañas & Boletines · M01–M14
-- **Fecha actualización:** 2026-12-27T17:06:00-05:00
-- **Avance actual (Cambio de posicionamiento «Alta Costura / Haute Couture» → «Diseño de Autor / Bespoke Design» — Supabase `Exit 0` · Respaldo GitHub y Vercel Producción autorizados):**
+- **Fecha actualización:** 2026-12-28T15:52:00-05:00
+- **Avance actual (SEO & Conversión M13: `/legado` en `sitemap.xml` + CTAs WhatsApp/interlinking en `/diseno` y `/exclusividad` + limpieza `servicesData.ts` — respaldo GitHub y Vercel Producción autorizados):**
+  - `public/sitemap.xml`: agregada la ruta `https://www.bykatherinecarroll.com/legado` (`changefreq: monthly`, `priority: 0.85`).
+  - `app/diseno.tsx`: añadidos CTAs en el hero (`CONSULTAR POR WHATSAPP` + `EXPLORAR THE JOURNAL`), botón `WhatsApp directo →` por cada línea de diseño, franja cruzada `SIGUE EXPLORANDO EL ATELIER` (`/exclusividad`, `/journal`, `/servicios`, `/legado`) y CTA secundario de WhatsApp en el banner final, todos instrumentados con `trackWhatsappClick` y `trackContactClick`.
+  - `app/exclusividad.tsx`: añadidos CTAs en el hero (`AGENDAR POR WHATSAPP` + `VER LÍNEAS DE DISEÑO`), franja cruzada `SIGUE EXPLORANDO EL ATELIER` (`/diseno`, `/servicios`, `/journal`, `/legado`) y CTA secundario de WhatsApp en el banner final, todos instrumentados con `trackWhatsappClick` y `trackContactClick`.
+  - `src/data/servicesData.ts`: actualizados título público (línea 15 → `'Diseño de Autor y Vestidos para Toda Ocasión'`) y descripción de `hogar` (línea 78 → `'bordados de autor'`), conservando `id: 'alta-costura'` interno para no romper enlaces.
+  - **Validación local (`PASS`):** `npx eslint --quiet` y `npx tsc --noEmit` (`Exit 0`).
+- **Avance previo (Cambio de posicionamiento «Alta Costura / Haute Couture» → «Diseño de Autor / Bespoke Design» — DESPLEGADO EN PRODUCCIÓN: GitHub `06317bc` + Vercel `dpl_DNTUv3fXzKSRUtsHpNyxQ3bZnZnJ` `READY` + Supabase `Exit 0`):**
   - **Respaldos previos creados:**
     - Tag inmutable en GitHub: **`backup-antes-diseno-de-autor-20261227`** → commit `4de786f`.
     - Respaldo local BD (gitignored): **`backups/atelier_settings_backup_20261227.json`**.

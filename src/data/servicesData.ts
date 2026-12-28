@@ -12,7 +12,7 @@ export interface ServiceItem {
 export const SERVICES: ServiceItem[] = [
     {
         id: 'alta-costura',
-        title: 'Alta Costura y Vestidos para Toda Ocasión',
+        title: 'Diseño de Autor y Vestidos para Toda Ocasión',
         subtitle: 'Mujer y Niña',
         shortDescription: 'Diseños y confección a medida para mujer y niña, orientados a ocasiones especiales, galas y celebraciones familiares.',
         designDescription: 'Diseño personalizado de vestidos de gala, fiesta y ocasiones especiales para mujer y niña, adaptados a la silueta, estilo y preferencia de cada clienta.',
@@ -76,7 +76,7 @@ export const SERVICES: ServiceItem[] = [
         subtitle: 'Ropa de Cama, Toallas y Salidas de Baño',
         shortDescription: 'Lencería fina para el hogar, juegos de sábanas bordadas, toallas de alta absorción y salidas de baño personalizadas.',
         designDescription: 'Diseño de piezas textiles con monogramas, vivos contrastantes y proporciones a medida para crear espacios acogedores y refinados.',
-        creationDescription: 'Confección cuidadosa en algodones de alta densidad, linos y tejidos absorbentes, con remates y bordados de alta costura.',
+        creationDescription: 'Confección cuidadosa en algodones de alta densidad, linos y tejidos absorbentes, con remates y bordados de autor.',
         image: require('../../assets/service_hogar.jpg'),
         categoryGroup: 'creacion',
     },
