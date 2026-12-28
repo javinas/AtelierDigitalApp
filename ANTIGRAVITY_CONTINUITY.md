@@ -3,9 +3,12 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** Panel de Administración Integral (Centro de Mando 3 Pestañas + Backups Locales BD + Edición Total de Usuarios + M07 Finanzas) · M15 Campañas & Boletines · M01–M14
-- **Fecha actualización:** 2026-12-28T15:52:00-05:00
-- **Avance actual (SEO & Conversión M13: `/legado` en `sitemap.xml` + CTAs WhatsApp/interlinking en `/diseno` y `/exclusividad` + limpieza `servicesData.ts` — respaldo GitHub y Vercel Producción autorizados):**
-  - `public/sitemap.xml`: agregada la ruta `https://www.bykatherinecarroll.com/legado` (`changefreq: monthly`, `priority: 0.85`).
+- **Fecha actualización:** 2026-12-28T16:48:00-05:00
+- **Avance actual (Verificación Google Search Console + Pinterest Business en LOCAL — pendiente autorización commit/push/deploy):**
+  - `public/index.html`: agregadas meta etiquetas `<meta name="google-site-verification" content="51K3qipO6H0Mfx79Cjj2xX9PkDul2sbAdRFn7C5VtZk" />` y `<meta name="p:domain_verify" content="52369b206785cd02e00acb2bbf60e799" />` dentro de `<head>`.
+  - **Pendiente autorización explícita del usuario:** respaldar en GitHub (`origin/main`) y desplegar en Vercel Producción para poder pulsar «Verificar» en Google Search Console y en Pinterest Business en un solo despliegue.
+- **Avance previo (SEO & Conversión M13 — DESPLEGADO EN PRODUCCIÓN: GitHub `f502625` + Vercel `dpl_63wVYd8qvKYaFQArpUeoigdwyhb4` `READY`):**
+  - `public/sitemap.xml`: agregada la ruta `https://www.bykatherinecarroll.com/legado` (`changefreq: monthly`, `priority: 0.85`). Verificado en vivo: `HTTP=200`, `HAS_LEGADO=True`, **`8` URLs**.
   - `app/diseno.tsx`: añadidos CTAs en el hero (`CONSULTAR POR WHATSAPP` + `EXPLORAR THE JOURNAL`), botón `WhatsApp directo →` por cada línea de diseño, franja cruzada `SIGUE EXPLORANDO EL ATELIER` (`/exclusividad`, `/journal`, `/servicios`, `/legado`) y CTA secundario de WhatsApp en el banner final, todos instrumentados con `trackWhatsappClick` y `trackContactClick`.
   - `app/exclusividad.tsx`: añadidos CTAs en el hero (`AGENDAR POR WHATSAPP` + `VER LÍNEAS DE DISEÑO`), franja cruzada `SIGUE EXPLORANDO EL ATELIER` (`/diseno`, `/servicios`, `/journal`, `/legado`) y CTA secundario de WhatsApp en el banner final, todos instrumentados con `trackWhatsappClick` y `trackContactClick`.
   - `src/data/servicesData.ts`: actualizados título público (línea 15 → `'Diseño de Autor y Vestidos para Toda Ocasión'`) y descripción de `hogar` (línea 78 → `'bordados de autor'`), conservando `id: 'alta-costura'` interno para no romper enlaces.
