@@ -48,7 +48,7 @@ export const EMAIL_PURPOSE_META: Record<
         title: 'Cotizaciones Comerciales',
         moduleBadge: 'M03',
         description:
-            'Envío de propuestas formales y cotizaciones de alta costura preparadas en M03.',
+            'Envío de propuestas formales y cotizaciones de diseño de autor preparadas en M03.',
         defaultSenderHint: 'gerente@bykatherinecarroll.com',
     },
     agenda_reminders: {
@@ -69,8 +69,8 @@ export const EMAIL_PURPOSE_META: Record<
         title: 'Notificaciones de Facturación y Pagos',
         moduleBadge: 'FACTURACIÓN',
         description:
-            'Avisos de pagos, abonos y vencimientos. Permanecerá inactivo hasta definir y validar su cuenta.',
-        defaultSenderHint: 'Pendiente de definir',
+            'Avisos de pagos, abonos y vencimientos emitidos desde M07.',
+        defaultSenderHint: 'notificaciones@bykatherinecarroll.com',
     },
 };
 
