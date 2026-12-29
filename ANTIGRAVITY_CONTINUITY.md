@@ -3,12 +3,21 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** Panel de Administración Integral (Centro de Mando 3 Pestañas + Backups Locales BD + Edición Total de Usuarios + M07 Finanzas) · M15 Campañas & Boletines · M01–M14
-- **Fecha actualización:** 2026-12-28T20:03:00-05:00
-- **Avance actual (Fix urgente `display_name` SMTP en Supabase Producción `Exit 0` + textos menores `communicationsService.ts` en LOCAL):**
+- **Fecha actualización:** 2026-12-29T07:33:00-05:00
+- **Avance actual (Pasos 2 y 3 completados: 4 Edge Functions IA unificadas en Supabase `Exit 0` + botón «Crear borrador en The Journal» en Archivo Histórico — pendiente autorización GitHub + Vercel):**
+  - **Paso 2 — Gemini dinámico (`discoverGeminiModels` + `gemini-flash-latest` → `gemini-flash-lite-latest` + `thinkingBudget: 0` + fallback `400` sin `thinkingConfig` + diagnóstico por modelo) desplegado en las 4 Edge Functions IA (`trgoqqvsprknswobvniu`, todas `HTTP=401` smoke-check):**
+    - `supabase/functions/brand-archive-curate/index.ts` (verificada en vivo: `Gemini Vision Video (gemini-flash-lite-latest · 3 fotogramas)` sobre `.mp4` *Mardi Gras Galveston Parade*).
+    - `supabase/functions/atelier-ai-copilot/index.ts` (`F1=0`, 10 acciones M01–M14).
+    - `supabase/functions/editorial-ai-copilot/index.ts` (`F2=0`, M12 *The Journal*).
+    - `supabase/functions/marketing-campaigns-engine/index.ts` (`F3=0`, M15 *Campañas & Boletines*; además alineado a «Diseño de Autor»).
+  - **Paso 3 — Botón `📰 Crear borrador en The Journal` desde Archivo Histórico (`ESLint --quiet Exit 0`, `tsc --noEmit Exit 0`):**
+    - `src/services/brandArchiveService.ts`: agregado `createJournalDraftFromArchiveEntry` (siempre `draft`, nunca autopublica, guarda `linked_journal_post_id` y `website_or_journal_url` para evitar duplicados, fallback seguro de portada si la entrada es solo video `.mp4`, preserva `original_caption`).
+    - `src/components/brandArchive/BrandArchiveDetailModal.tsx` y `src/components/brandArchive/BrandArchiveStudioScreen.tsx`: tarjeta y botón **`📰 Crear borrador en The Journal`** en pestañas *2. Estado & Portafolio* y *3. Enlaces & Relación* (cambia a **`✓ Abrir The Journal Studio →`** si ya está vinculada).
+  - **Pendiente autorización explícita del usuario:** respaldar en GitHub (`origin/main`) y desplegar en Vercel Producción (`4` Edge Functions + `3` archivos frontend + `ANTIGRAVITY_CONTINUITY.md`).
+- **Avance previo (Fix urgente `display_name` SMTP + textos menores `communicationsService.ts` — DESPLEGADO EN PRODUCCIÓN: GitHub `b10c067` + Vercel `dpl_C3AT8iJoBZddrdWyvugTPhdRkGSr` `READY` + Supabase `Exit 0`):**
   - `supabase/migrations/20261228195500_fix_smtp_sender_display_names.sql` **aplicada en `trgoqqvsprknswobvniu`** (`DB_PUSH_EXIT=0`, `VERIFY_EXIT=0`): limpiados los remitentes `contact_support` → `'Atelier Katherine Carroll'` y `billing_notifications` → `'Atelier Katherine Carroll · Facturación'` (`is_active: true`, `verified`).
-  - `src/services/communicationsService.ts` (**local, pendiente commit/push/deploy**): actualizadas las descripciones de `commercial_quotes` (`diseño de autor`) y `billing_notifications` (`Avisos de pagos, abonos y vencimientos emitidos desde M07.` + `defaultSenderHint: 'notificaciones@bykatherinecarroll.com'`). Validado con `ESLint --quiet` (`Exit 0`) y `tsc --noEmit` (`Exit 0`).
+  - `src/services/communicationsService.ts` (**desplegado en `b10c067`**): actualizadas las descripciones de `commercial_quotes` (`diseño de autor`) y `billing_notifications` (`Avisos de pagos, abonos y vencimientos emitidos desde M07.` + `defaultSenderHint: 'notificaciones@bykatherinecarroll.com'`). Validado con `ESLint --quiet` (`Exit 0`) y `tsc --noEmit` (`Exit 0`).
   - **5.ª nota *The Journal* montada como `draft` en Supabase Producción (`INSERT_EXIT=0`):** `id = 8bad81f8-27f8-4bbd-bbf7-6100a44faf3b`, `slug = cuenta-regresiva-runway-7-del-atelier-en-barranquilla-a-nueva-york`, bilingüe ES/EN + SEO, vinculada al evento `7553bc42-c9af-43b7-a12d-824e26110d21`, portada `local:runway7/buy-tickets-silver-gala`. Lista para revisión y publicación en **Panel Admin → The Journal**.
-  - **Pendiente autorización explícita del usuario:** respaldar en GitHub (`origin/main`) y desplegar en Vercel Producción `src/services/communicationsService.ts` + `supabase/migrations/20261228195500_fix_smtp_sender_display_names.sql` + `ANTIGRAVITY_CONTINUITY.md`.
 - **Avance previo (Verificación Google Search Console + Pinterest Business — DESPLEGADO EN PRODUCCIÓN: GitHub `6a363ef` + Vercel `dpl_6YwKLJVtataKooQDBZ6GccbSBMae` `READY`):**
   - `public/index.html`: agregadas y verificadas en vivo `<meta name="google-site-verification" content="51K3qipO6H0Mfx79Cjj2xX9PkDul2sbAdRFn7C5VtZk" />` y `<meta name="p:domain_verify" content="52369b206785cd02e00acb2bbf60e799" />` dentro de `<head>`.
 - **Avance previo (SEO & Conversión M13 — DESPLEGADO EN PRODUCCIÓN: GitHub `f502625` + Vercel `dpl_63wVYd8qvKYaFQArpUeoigdwyhb4` `READY`):**

@@ -533,17 +533,58 @@ Deno.serve(async (req: Request) => {
             });
         }
 
+        const attemptLogs: string[] = [];
         try {
-            const res = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        system_instruction: {
-                            parts: [
-                                {
-                                    text: `Eres directora editorial de la casa de alta costura "By Katherine Carroll" (Barranquilla, Colombia; Runway 7 NYFW; Made in Colombia).
+            let discovered: string[] = [];
+            try {
+                const listRes = await fetch(
+                    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`
+                );
+                if (listRes.ok) {
+                    const listJson = (await listRes.json()) as {
+                        models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+                    };
+                    for (const m of listJson.models || []) {
+                        const name = (m.name || '').replace(/^models\//, '').trim();
+                        const l = name.toLowerCase();
+                        if (
+                            !name ||
+                            !l.includes('gemini') ||
+                            l.includes('embedding') ||
+                            l.includes('tts') ||
+                            l.includes('imagen') ||
+                            l.includes('image-generation') ||
+                            l.includes('-image') ||
+                            l.includes('aqa')
+                        ) {
+                            continue;
+                        }
+                        if ((m.supportedGenerationMethods || []).includes('generateContent')) {
+                            discovered.push(name);
+                        }
+                    }
+                }
+            } catch {
+                discovered = [];
+            }
+
+            const preferred = [
+                'gemini-flash-latest',
+                'gemini-flash-lite-latest',
+                'gemini-2.0-flash',
+                'gemini-2.5-flash',
+                'gemini-2.5-flash-lite',
+            ];
+            const discSet = new Set(discovered);
+            const models = Array.from(
+                new Set([
+                    ...preferred.filter((m) => discSet.size === 0 || discSet.has(m)),
+                    ...discovered,
+                ])
+            ).slice(0, 5);
+            const deadline = Date.now() + 45_000;
+
+            const systemText = `Eres directora editorial de la casa de diseño de autor "By Katherine Carroll" (Barranquilla, Colombia; Runway 7 NYFW; Made in Colombia).
 Redacta una propuesta de correo electrónico elegante, cálido, conciso y persuasivo en español, sin palabras de spam (evita "¡GRATIS!", "COMPRA YA", mayúsculas gritadas o exceso de signos).
 Devuelve EXCLUSIVAMENTE JSON válido con estas claves exactas:
 {
@@ -552,45 +593,88 @@ Devuelve EXCLUSIVAMENTE JSON válido con estas claves exactas:
   "title": string (título editorial principal del correo),
   "content_text": string (2 a 3 párrafos refinados separados por doble salto de línea),
   "cta_label": string (llamado a la acción elegante de 2 a 5 palabras)
-}`,
-                                },
-                            ],
-                        },
-                        contents: [
-                            {
-                                role: 'user',
-                                parts: [
-                                    {
-                                        text: `Tipo de campaña: ${campaignType}\nIndicaciones de la diseñadora: ${promptText}`,
-                                    },
-                                ],
-                            },
-                        ],
-                        generationConfig: {
+}`;
+
+            for (const model of models) {
+                const remainingMs = deadline - Date.now();
+                if (remainingMs < 5_000) {
+                    attemptLogs.push('budget_exhausted');
+                    break;
+                }
+                const timeoutMs = Math.min(24_000, remainingMs);
+                const useFastNoThink = model.includes('flash') || model.includes('latest');
+
+                const invokeModel = async (disableThinking: boolean) => {
+                    const controller = new AbortController();
+                    const timer = setTimeout(() => controller.abort(), timeoutMs);
+                    try {
+                        const generationConfig: Record<string, unknown> = {
                             responseMimeType: 'application/json',
                             temperature: 0.4,
-                        },
-                    }),
-                },
-            );
-            const gJson = await res.json();
-            const raw = gJson?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
-            const clean = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-            const parsed = JSON.parse(clean);
-            return jsonResponse({ ok: true, draft: parsed, provider: 'Gemini 2.5 Flash' });
+                        };
+                        if (disableThinking) {
+                            generationConfig.thinkingConfig = { thinkingBudget: 0 };
+                        }
+                        return await fetch(
+                            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+                            {
+                                method: 'POST',
+                                signal: controller.signal,
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    system_instruction: { parts: [{ text: systemText }] },
+                                    contents: [
+                                        {
+                                            role: 'user',
+                                            parts: [
+                                                {
+                                                    text: `Tipo de campaña: ${campaignType}\nIndicaciones de la diseñadora: ${promptText}`,
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                    generationConfig,
+                                }),
+                            },
+                        );
+                    } finally {
+                        clearTimeout(timer);
+                    }
+                };
+
+                try {
+                    let res = await invokeModel(useFastNoThink);
+                    if (res.status === 400 && useFastNoThink) {
+                        res = await invokeModel(false);
+                    }
+                    if (!res.ok) {
+                        attemptLogs.push(`${model}:${res.status}`);
+                        continue;
+                    }
+                    const gJson = await res.json();
+                    const raw = gJson?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
+                    const clean = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+                    const parsed = JSON.parse(clean);
+                    return jsonResponse({ ok: true, draft: parsed, provider: model });
+                } catch (err: any) {
+                    attemptLogs.push(`${model}:${err?.name === 'AbortError' ? 'timeout' : 'net'}`);
+                }
+            }
         } catch {
-            return jsonResponse({
-                ok: true,
-                draft: {
-                    subject: `✦ By Katherine Carroll · ${promptText.slice(0, 55) || 'Edición Especial'}`,
-                    preheader: 'Un mensaje exclusivo desde nuestro Atelier de Alta Costura en el Caribe.',
-                    title: promptText.slice(0, 90) || 'Desde nuestro Atelier de Alta Costura',
-                    content_text: `${promptText}\n\nDescubre más detalles y novedades exclusivas en www.bykatherinecarroll.com.`,
-                    cta_label: 'Descubrir más',
-                },
-                provider: 'Respaldo Atelier',
-            });
+            // Cae al respaldo limpio
         }
+
+        return jsonResponse({
+            ok: true,
+            draft: {
+                subject: `✦ By Katherine Carroll · ${promptText.slice(0, 55) || 'Edición Especial'}`,
+                preheader: 'Un mensaje exclusivo desde nuestro Atelier de Diseño de Autor en el Caribe.',
+                title: promptText.slice(0, 90) || 'Desde nuestro Atelier de Diseño de Autor',
+                content_text: `${promptText}\n\nDescubre más detalles y novedades exclusivas en www.bykatherinecarroll.com.`,
+                cta_label: 'Descubrir más',
+            },
+            provider: `Respaldo Atelier (${attemptLogs.join(' · ') || 'sin respuesta'})`,
+        });
     }
 
     // --------------------------------------------------------------------------

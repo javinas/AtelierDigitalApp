@@ -34,6 +34,7 @@ import {
 import {
     batchUpdateBrandArchiveStatus,
     buildArchiveCatalogCsv,
+    createJournalDraftFromArchiveEntry,
     deleteBrandArchiveEntries,
     generateAiArchiveSuggestion,
     loadBrandArchiveWorkspace,
@@ -552,6 +553,49 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
         );
         setBannerMsg('Sugerencia IA descartada.');
         await refreshArchive();
+    };
+
+    const handleCreateJournalDraft = async (entry: BrandArchiveEntry) => {
+        try {
+            const res = await createJournalDraftFromArchiveEntry(entry);
+            if (res.alreadyExists) {
+                setBannerMsg(
+                    `Esta pieza ya está vinculada a un borrador/artículo en The Journal (${res.websiteOrJournalUrl}).`
+                );
+                return;
+            }
+            setSelectedEntry((prev) =>
+                prev && prev.id === entry.id
+                    ? {
+                          ...prev,
+                          linked_journal_post_id: res.postId,
+                          website_or_journal_url: res.websiteOrJournalUrl,
+                          publication_status:
+                              prev.publication_status === 'draft'
+                                  ? 'ready_for_portfolio'
+                                  : prev.publication_status,
+                      }
+                    : prev
+            );
+            setBannerMsg(
+                res.usedFallbackCover
+                    ? `✓ Borrador creado en The Journal (${res.websiteOrJournalUrl}). Como la pieza es video/sin foto fija, recuerda elegir la portada en The Journal Studio antes de publicar.`
+                    : `✓ Borrador creado en The Journal (${res.websiteOrJournalUrl}). Ábrelo en The Journal Studio para traducir al inglés y publicar.`
+            );
+            await refreshArchive();
+        } catch (err: any) {
+            setBannerMsg(
+                `Error creando borrador en The Journal: ${err?.message || 'verifica permisos o conexión.'}`
+            );
+        }
+    };
+
+    const handleOpenJournalStudio = () => {
+        const target = (backRoute || '').includes('(admin)')
+            ? '/(admin)/journal-admin'
+            : '/(designer)/journal-studio';
+        setSelectedEntry(null);
+        router.push(target as any);
     };
 
     const handleAddConfigurablePeriod = async () => {
@@ -1979,6 +2023,8 @@ export const BrandArchiveStudioScreen: React.FC<BrandArchiveStudioScreenProps> =
                 onSaveChanges={handleSaveEntryChanges}
                 onRunAiAnalysis={handleRunAiAnalysis}
                 onApplyAiDecision={handleApplyAiDecision}
+                onCreateJournalDraft={handleCreateJournalDraft}
+                onOpenJournalStudio={handleOpenJournalStudio}
                 onDeleteEntry={handleDeleteSingleEntry}
             />
         </View>

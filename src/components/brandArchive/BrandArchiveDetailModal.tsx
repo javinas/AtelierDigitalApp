@@ -65,6 +65,8 @@ interface BrandArchiveDetailModalProps {
         entry: BrandArchiveEntry,
         decision: 'accepted' | 'rejected' | 'edited'
     ) => Promise<void>;
+    onCreateJournalDraft?: (entry: BrandArchiveEntry) => Promise<void>;
+    onOpenJournalStudio?: () => void;
     onDeleteEntry?: (entry: BrandArchiveEntry) => Promise<void>;
 }
 
@@ -89,11 +91,14 @@ export const BrandArchiveDetailModal: React.FC<BrandArchiveDetailModalProps> = (
     onSaveChanges,
     onRunAiAnalysis,
     onApplyAiDecision,
+    onCreateJournalDraft,
+    onOpenJournalStudio,
     onDeleteEntry,
 }) => {
     const { width } = useWindowDimensions();
     const isWideModal = width >= 900;
     const [activeTab, setActiveTab] = useState<'curation' | 'status' | 'links'>('curation');
+    const [creatingJournalDraft, setCreatingJournalDraft] = useState(false);
     const [activeSlide, setActiveSlide] = useState(0);
     const [title, setTitle] = useState(entry?.title || '');
     const [collectionName, setCollectionName] = useState(entry?.collection_name || '');
@@ -469,6 +474,11 @@ export const BrandArchiveDetailModal: React.FC<BrandArchiveDetailModalProps> = (
                                             Relaciones detectadas: {entry.ai_suggestions.related_entry_ids?.length} pieza(s) del mismo año/colección
                                         </Text>
                                     ) : null}
+                                    {entry.ai_suggestions.rationale ? (
+                                        <Text style={modalStyles.aiField}>
+                                            Evidencia / nota IA: {entry.ai_suggestions.rationale}
+                                        </Text>
+                                    ) : null}
                                     <Text style={modalStyles.aiField}>
                                         Estado sugerencia: {entry.ai_suggestions.review_state.toUpperCase()} ({entry.ai_suggestions.provider || 'Atelier IA'})
                                     </Text>
@@ -716,11 +726,101 @@ export const BrandArchiveDetailModal: React.FC<BrandArchiveDetailModalProps> = (
                                     />
                                 </View>
                             </View>
+                            {onCreateJournalDraft && (
+                                <View style={modalStyles.journalPromoCard}>
+                                    <Text style={modalStyles.fieldLabel}>
+                                        PROMOCIÓN A THE JOURNAL (SIEMPRE BORRADOR)
+                                    </Text>
+                                    <Text style={{ fontSize: 12, color: '#5E5144', lineHeight: 17 }}>
+                                        {entry.linked_journal_post_id
+                                            ? `Esta pieza ya está vinculada en The Journal (${entry.website_or_journal_url || '/journal'}).`
+                                            : 'Crea una noticia en borrador con la curaduría actual sin modificar el caption original. Nunca autopublica.'}
+                                    </Text>
+                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                                        {!entry.linked_journal_post_id ? (
+                                            <TouchableOpacity
+                                                style={archiveStyles.goldBtn}
+                                                disabled={creatingJournalDraft}
+                                                onPress={async () => {
+                                                    setCreatingJournalDraft(true);
+                                                    try {
+                                                        await onCreateJournalDraft(entry);
+                                                    } finally {
+                                                        setCreatingJournalDraft(false);
+                                                    }
+                                                }}
+                                            >
+                                                {creatingJournalDraft ? (
+                                                    <ActivityIndicator size="small" color="#171411" />
+                                                ) : (
+                                                    <Text style={archiveStyles.goldBtnText}>
+                                                        📰 Crear borrador en The Journal
+                                                    </Text>
+                                                )}
+                                            </TouchableOpacity>
+                                        ) : onOpenJournalStudio ? (
+                                            <TouchableOpacity
+                                                style={archiveStyles.primaryBtn}
+                                                onPress={onOpenJournalStudio}
+                                            >
+                                                <Text style={archiveStyles.primaryBtnText}>
+                                                    ✓ Abrir The Journal Studio →
+                                                </Text>
+                                            </TouchableOpacity>
+                                        ) : null}
+                                    </View>
+                                </View>
+                            )}
                             </>
                             )}
 
                             {activeTab === 'status' && (
                             <>
+                            {onCreateJournalDraft && (
+                                <View style={modalStyles.journalPromoCard}>
+                                    <Text style={modalStyles.fieldLabel}>
+                                        THE JOURNAL · CREAR NOTICIA DESDE ESTA PIEZA
+                                    </Text>
+                                    <Text style={{ fontSize: 12, color: '#5E5144', lineHeight: 17 }}>
+                                        {entry.linked_journal_post_id
+                                            ? `Ya existe un borrador/artículo vinculado (${entry.website_or_journal_url || '/journal'}).`
+                                            : 'Envía el título, narrativa curada y portada a The Journal como borrador (draft) para traducir al inglés y revisar antes de publicar.'}
+                                    </Text>
+                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                                        {!entry.linked_journal_post_id ? (
+                                            <TouchableOpacity
+                                                style={archiveStyles.goldBtn}
+                                                disabled={creatingJournalDraft}
+                                                onPress={async () => {
+                                                    setCreatingJournalDraft(true);
+                                                    try {
+                                                        await onCreateJournalDraft(entry);
+                                                    } finally {
+                                                        setCreatingJournalDraft(false);
+                                                    }
+                                                }}
+                                            >
+                                                {creatingJournalDraft ? (
+                                                    <ActivityIndicator size="small" color="#171411" />
+                                                ) : (
+                                                    <Text style={archiveStyles.goldBtnText}>
+                                                        📰 Crear borrador en The Journal
+                                                    </Text>
+                                                )}
+                                            </TouchableOpacity>
+                                        ) : onOpenJournalStudio ? (
+                                            <TouchableOpacity
+                                                style={archiveStyles.primaryBtn}
+                                                onPress={onOpenJournalStudio}
+                                            >
+                                                <Text style={archiveStyles.primaryBtnText}>
+                                                    ✓ Abrir The Journal Studio →
+                                                </Text>
+                                            </TouchableOpacity>
+                                        ) : null}
+                                    </View>
+                                </View>
+                            )}
                             <Text style={modalStyles.fieldLabel}>Estado de Revisión</Text>
                             <View style={archiveStyles.chipsWrap}>
                                 {REVIEW_OPTIONS.map((opt) => (
@@ -1132,5 +1232,13 @@ const modalStyles = StyleSheet.create({
         paddingVertical: 9,
         borderRadius: 8,
         backgroundColor: '#9C1C28',
+    },
+    journalPromoCard: {
+        backgroundColor: '#FBF5E8',
+        borderWidth: 1,
+        borderColor: '#DEC696',
+        borderRadius: 10,
+        padding: 12,
+        gap: 6,
     },
 });

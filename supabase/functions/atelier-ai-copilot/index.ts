@@ -140,34 +140,109 @@ function stripJsonFences(text: string): string {
         .trim();
 }
 
+async function discoverGeminiModels(geminiKey: string): Promise<string[]> {
+    try {
+        const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(geminiKey)}`
+        );
+        if (!res.ok) return [];
+        const json = (await res.json()) as {
+            models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+        };
+        const out: string[] = [];
+        for (const m of json.models || []) {
+            const name = (m.name || '').replace(/^models\//, '').trim();
+            const l = name.toLowerCase();
+            if (
+                !name ||
+                !l.includes('gemini') ||
+                l.includes('embedding') ||
+                l.includes('tts') ||
+                l.includes('imagen') ||
+                l.includes('image-generation') ||
+                l.includes('-image') ||
+                l.includes('aqa')
+            ) {
+                continue;
+            }
+            if ((m.supportedGenerationMethods || []).includes('generateContent')) {
+                out.push(name);
+            }
+        }
+        return out;
+    } catch {
+        return [];
+    }
+}
+
 async function callGeminiJson(params: {
     geminiKey: string;
     systemInstruction: string;
     parts: Record<string, unknown>[];
 }): Promise<{ data: Record<string, unknown>; model: string }> {
-    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-    let lastError = 'Gemini no respondió con un resultado válido.';
+    const discovered = await discoverGeminiModels(params.geminiKey);
+    const preferred = [
+        'gemini-flash-latest',
+        'gemini-flash-lite-latest',
+        'gemini-2.0-flash',
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+    ];
+    const discSet = new Set(discovered);
+    const models = Array.from(
+        new Set([
+            ...preferred.filter((m) => discSet.size === 0 || discSet.has(m)),
+            ...discovered,
+        ])
+    ).slice(0, 5);
+    const attemptLogs: string[] = [];
+    const deadline = Date.now() + 45_000;
 
     for (const model of models) {
-        try {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(params.geminiKey)}`;
-            const res = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    systemInstruction: {
-                        parts: [{ text: params.systemInstruction }],
-                    },
-                    contents: [{ role: 'user', parts: params.parts }],
-                    generationConfig: {
-                        temperature: 0.25,
-                        responseMimeType: 'application/json',
-                    },
-                }),
-            });
+        const remainingMs = deadline - Date.now();
+        if (remainingMs < 5_000) {
+            attemptLogs.push('budget_exhausted');
+            break;
+        }
+        const timeoutMs = Math.min(24_000, remainingMs);
+        const useFastNoThink = model.includes('flash') || model.includes('latest');
 
+        const invokeModel = async (disableThinking: boolean) => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            try {
+                const generationConfig: Record<string, unknown> = {
+                    temperature: 0.25,
+                    responseMimeType: 'application/json',
+                };
+                if (disableThinking) {
+                    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+                }
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(params.geminiKey)}`;
+                return await fetch(url, {
+                    method: 'POST',
+                    signal: controller.signal,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        systemInstruction: {
+                            parts: [{ text: params.systemInstruction }],
+                        },
+                        contents: [{ role: 'user', parts: params.parts }],
+                        generationConfig,
+                    }),
+                });
+            } finally {
+                clearTimeout(timer);
+            }
+        };
+
+        try {
+            let res = await invokeModel(useFastNoThink);
+            if (res.status === 400 && useFastNoThink) {
+                res = await invokeModel(false);
+            }
             if (!res.ok) {
-                lastError = `Gemini (${model}) devolvió HTTP ${res.status}.`;
+                attemptLogs.push(`${model}:${res.status}`);
                 continue;
             }
 
@@ -179,7 +254,7 @@ async function callGeminiJson(params: {
                 : '';
 
             if (!rawText) {
-                lastError = `Gemini (${model}) devolvió una respuesta vacía.`;
+                attemptLogs.push(`${model}:empty`);
                 continue;
             }
 
@@ -187,12 +262,15 @@ async function callGeminiJson(params: {
             if (parsed && typeof parsed === 'object') {
                 return { data: parsed as Record<string, unknown>, model };
             }
-        } catch {
-            lastError = `No fue posible interpretar la respuesta de Gemini (${model}).`;
+            attemptLogs.push(`${model}:parse_err`);
+        } catch (err: any) {
+            attemptLogs.push(`${model}:${err?.name === 'AbortError' ? 'timeout' : 'net'}`);
         }
     }
 
-    throw new Error(lastError);
+    throw new Error(
+        `Gemini no respondió (${attemptLogs.join(' · ') || 'sin respuesta'}).`
+    );
 }
 
 function clampDeltaMm(val: unknown): number | null {

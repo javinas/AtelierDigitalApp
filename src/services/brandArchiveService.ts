@@ -912,6 +912,134 @@ export async function fetchJournalCandidatesForArchive(
 }
 
 /**
+ * Extrae fotogramas clave (JPEG ligero) desde un video en navegador Web para análisis multimodal.
+ * No sube el video completo ni requiere ffmpeg en servidor.
+ */
+async function extractVideoFramesAsBase64(
+    videoUrl: string,
+    maxFrames = 3
+): Promise<Array<{ mimeType: string; base64: string }>> {
+    if (
+        typeof document === 'undefined' ||
+        typeof window === 'undefined' ||
+        !videoUrl ||
+        !videoUrl.startsWith('http')
+    ) {
+        return [];
+    }
+
+    return new Promise((resolve) => {
+        const frames: Array<{ mimeType: string; base64: string }> = [];
+        const video = document.createElement('video');
+        let finished = false;
+        let attached = false;
+
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timeoutId);
+            try {
+                video.pause();
+                video.removeAttribute('src');
+                video.load();
+                if (attached && video.parentNode) {
+                    video.parentNode.removeChild(video);
+                }
+            } catch {
+                // ignorar limpieza
+            }
+            resolve(frames);
+        };
+
+        const timeoutId = setTimeout(finish, 12_000);
+
+        video.crossOrigin = 'anonymous';
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = 'auto';
+        video.style.position = 'fixed';
+        video.style.left = '-9999px';
+        video.style.top = '-9999px';
+        video.style.width = '1px';
+        video.style.height = '1px';
+        video.style.opacity = '0';
+        video.style.pointerEvents = 'none';
+        try {
+            document.body.appendChild(video);
+            attached = true;
+        } catch {
+            // continuar off-DOM
+        }
+
+        const captureCurrentFrame = () => {
+            const vw = video.videoWidth || 0;
+            const vh = video.videoHeight || 0;
+            if (vw === 0 || vh === 0) return;
+            const maxDim = 512;
+            const scale = Math.min(1, maxDim / Math.max(vw, vh));
+            const width = Math.max(1, Math.round(vw * scale));
+            const height = Math.max(1, Math.round(vh * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            try {
+                ctx.drawImage(video, 0, 0, width, height);
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+                const base64 = dataUrl.replace(/^data:image\/jpeg;base64,/, '').trim();
+                if (base64.length > 200) {
+                    frames.push({ mimeType: 'image/jpeg', base64 });
+                }
+            } catch {
+                // Canvas tainted por CORS u otro bloqueo
+            }
+        };
+
+        let started = false;
+        const startSeeking = () => {
+            if (started || finished) return;
+            started = true;
+            const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+            const targets =
+                duration > 1.2
+                    ? [0.18, 0.52, 0.85].slice(0, maxFrames).map((ratio) => Math.max(0.1, duration * ratio))
+                    : [0];
+            let index = 0;
+
+            const seekNext = () => {
+                if (finished || index >= targets.length) {
+                    finish();
+                    return;
+                }
+                try {
+                    video.currentTime = targets[index];
+                } catch {
+                    finish();
+                }
+            };
+
+            video.onseeked = () => {
+                setTimeout(() => {
+                    captureCurrentFrame();
+                    index += 1;
+                    seekNext();
+                }, 80);
+            };
+
+            seekNext();
+        };
+
+        video.onerror = () => finish();
+        video.onloadeddata = startSeeking;
+        video.oncanplay = startSeeking;
+
+        video.src = videoUrl;
+        video.load();
+    });
+}
+
+/**
  * ASISTENCIA IA — GENERAR PROPUESTAS PARA UN REGISTRO SIN ALTERAR TEXTO ORIGINAL
  */
 export async function generateAiArchiveSuggestion(
@@ -929,6 +1057,19 @@ export async function generateAiArchiveSuggestion(
     const primaryImageUrl =
         primaryImageMedia?.public_url || primaryImageMedia?.source_media_url || null;
 
+    const primaryVideoMedia = !primaryImageUrl
+        ? entry.media.find((m) => m.media_type === 'video' && m.public_url) ||
+          entry.media.find((m) => m.media_type === 'video' && m.source_media_url) ||
+          null
+        : null;
+    const primaryVideoUrl =
+        primaryVideoMedia?.public_url || primaryVideoMedia?.source_media_url || null;
+
+    const inlineFrames = primaryVideoUrl
+        ? await extractVideoFramesAsBase64(primaryVideoUrl, 3)
+        : [];
+    const videoExtractionFailed = Boolean(primaryVideoUrl) && inlineFrames.length === 0;
+
     let suggestion: BrandArchiveAiSuggestions | null = null;
     try {
         const { data, error } = await supabase.functions.invoke('brand-archive-curate', {
@@ -944,6 +1085,8 @@ export async function generateAiArchiveSuggestion(
                     sourceMethod: entry.source_method,
                     tags: entry.tags,
                     imageUrl: primaryImageUrl,
+                    videoUrl: primaryVideoUrl,
+                    inlineFrames: inlineFrames.length > 0 ? inlineFrames : undefined,
                 },
                 existingCollections,
             },
@@ -957,22 +1100,26 @@ export async function generateAiArchiveSuggestion(
 
     if (!suggestion) {
         const text = `${entry.title} ${entry.original_caption || ''} ${entry.editorial_description || ''}`.toLowerCase();
-        let cat = entry.category || 'Alta Costura';
+        let cat = entry.category || 'Diseño de Autor';
         if (text.includes('novia') || text.includes('bridal')) cat = 'Novias & Ceremonia';
-        else if (text.includes('carnaval')) cat = 'Carnaval & Fantasía';
+        else if (text.includes('carnaval') || text.includes('mardi gras')) cat = 'Carnaval & Fantasía';
         else if (text.includes('runway') || text.includes('gala')) cat = 'Gala & Pasarela';
         else if (text.includes('sastre') || text.includes('chaqueta')) cat = 'Sastrería de Autor';
 
+        const isGenericTitle =
+            /^(publicaci[oó]n de archivo instagram|historia de instagram|archivo instagram)$/i.test(
+                (entry.title || '').trim()
+            );
         const conceptFallback = entry.collection_name
             ? `Pieza documentada dentro de ${entry.collection_name}.`
             : 'Propuesta sartorial By Katherine Carroll basada en evidencia de archivo.';
 
         suggestion = {
-            suggested_title: entry.title,
-            suggested_design_name: entry.design_name || entry.title,
+            suggested_title: isGenericTitle ? null : entry.title,
+            suggested_design_name: isGenericTitle ? null : entry.design_name || entry.title,
             suggested_category: cat,
             suggested_concept: conceptFallback,
-            suggested_colors: ['Marfil', 'Champán'],
+            suggested_colors: ['Sin evidencia visual'],
             suggested_silhouette: 'Silueta estructurada a medida',
             suggested_collection: entry.collection_name || null,
             suggested_editorial_description: entry.original_caption
@@ -985,12 +1132,15 @@ export async function generateAiArchiveSuggestion(
                 'by-katherine-carroll',
             ].filter(Boolean),
             suggested_era_group: entry.archive_year ? `Etapa ${entry.archive_year}` : null,
-            rationale:
-                'Análisis estructurado local sin inventar fechas ni sobrescribir el texto original.',
+            rationale: videoExtractionFailed
+                ? 'No se pudieron extraer fotogramas de este video (posible bloqueo CORS o códec); adjunta una captura de pantalla para análisis visual real.'
+                : 'Análisis estructurado local sin inventar fechas ni sobrescribir el texto original.',
             provider: 'Asistente Atelier Local',
             generated_at: new Date().toISOString(),
             review_state: 'pending',
         };
+    } else if (videoExtractionFailed && suggestion.provider && !suggestion.provider.includes('Vision')) {
+        suggestion.rationale = `${suggestion.rationale || ''} (Nota: no fue posible extraer fotogramas del video en el navegador; si adjuntas una captura se analizará visualmente.)`.trim();
     }
 
     // Buscar posibles relaciones con otras piezas del mismo año/colección o tags compartidos
@@ -1201,4 +1351,153 @@ export function buildArchiveCatalogCsv(entries: BrandArchiveEntry[]): string {
             .join(',')
     );
     return `\uFEFF${[headers.join(','), ...rows].join('\n')}`;
+}
+
+function slugifyForJournal(raw: string): string {
+    return (raw || 'archivo-by-katherine-carroll')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 72) || 'archivo-by-katherine-carroll';
+}
+
+function mapArchiveCategoryToJournalCategory(rawCategory?: string | null): string {
+    const c = (rawCategory || '').toLowerCase();
+    if (c.includes('runway') || c.includes('pasarela') || c.includes('nyfw') || c.includes('desfile')) {
+        return 'runway_events';
+    }
+    if (c.includes('prensa') || c.includes('entrevista') || c.includes('press')) {
+        return 'press_interviews';
+    }
+    if (c.includes('colecci') || c.includes('carnaval') || c.includes('gala') || c.includes('novia') || c.includes('lanzamiento')) {
+        return 'collections_launches';
+    }
+    return 'backstage_experiences';
+}
+
+export interface CreateJournalDraftResult {
+    postId: string;
+    slug: string;
+    alreadyExists: boolean;
+    usedFallbackCover: boolean;
+    websiteOrJournalUrl: string;
+}
+
+/**
+ * Crea un borrador (`draft`) en `public.editorial_posts` a partir de una pieza
+ * curada del Archivo Histórico SIN modificar `original_caption` y guardando
+ * el vínculo (`linked_journal_post_id`) para evitar duplicados.
+ */
+export async function createJournalDraftFromArchiveEntry(
+    entry: BrandArchiveEntry
+): Promise<CreateJournalDraftResult> {
+    if (entry.linked_journal_post_id) {
+        return {
+            postId: entry.linked_journal_post_id,
+            slug: (entry.website_or_journal_url || '').split('#')[1] || '',
+            alreadyExists: true,
+            usedFallbackCover: false,
+            websiteOrJournalUrl: entry.website_or_journal_url || '/journal',
+        };
+    }
+
+    const baseTitle = (
+        entry.design_name ||
+        entry.ai_suggestions?.suggested_title ||
+        entry.title ||
+        'Pieza de archivo By Katherine Carroll'
+    ).trim();
+
+    const bodyEs = (
+        entry.editorial_description ||
+        entry.ai_suggestions?.suggested_editorial_description ||
+        entry.concept ||
+        entry.original_caption ||
+        `Pieza destacada del archivo documental de By Katherine Carroll · Atelier de Autor (${entry.archive_year || 'Archivo histórico'}).`
+    ).trim();
+
+    const summaryEs =
+        bodyEs.length > 210 ? `${bodyEs.slice(0, 207).trim()}...` : bodyEs;
+
+    const imageMedia =
+        entry.media.find((m) => m.media_type === 'image' && (m.public_url || m.source_media_url)) ||
+        null;
+    const rawCover = (imageMedia?.public_url || imageMedia?.source_media_url || '').trim();
+    const isSafeRemoteCover = /^https:\/\/[^\s]+$/i.test(rawCover);
+    const coverImagePath = isSafeRemoteCover ? rawCover : 'local:editorial/atelier-workspace';
+    const usedFallbackCover = !isSafeRemoteCover;
+
+    const uniqueSuffix = entry.id.replace(/[^a-z0-9]/gi, '').slice(0, 6).toLowerCase() || Date.now().toString(36);
+    const slug = `${slugifyForJournal(baseTitle)}-${uniqueSuffix}`;
+    const journalCategory = mapArchiveCategoryToJournalCategory(
+        entry.category || entry.ai_suggestions?.suggested_category
+    );
+
+    const publishedDate =
+        entry.original_published_at && /^\d{4}-\d{2}-\d{2}/.test(entry.original_published_at)
+            ? entry.original_published_at.slice(0, 10)
+            : new Date().toISOString().slice(0, 10);
+
+    const { data: inserted, error: insertErr } = await supabase
+        .from('editorial_posts')
+        .insert({
+            slug,
+            title_es: baseTitle,
+            title_en: baseTitle,
+            summary_es: summaryEs,
+            summary_en: summaryEs,
+            content_es: bodyEs,
+            content_en: bodyEs,
+            category: journalCategory,
+            primary_language: 'both',
+            published_date: publishedDate,
+            cover_image_path: coverImagePath,
+            cover_image_alt_es: `${baseTitle} · By Katherine Carroll Atelier de Autor`,
+            cover_image_alt_en: `${baseTitle} · By Katherine Carroll Bespoke Atelier`,
+            gallery: [],
+            external_source_url: entry.instagram_url || null,
+            external_source_name: entry.instagram_url ? 'Instagram Archivo' : 'Archivo Histórico Atelier',
+            related_event_id: null,
+            origin_type: 'manual',
+            publication_status: 'draft',
+            is_featured: false,
+            display_order: 50,
+            seo_title_es: `${baseTitle} · By Katherine Carroll`,
+            seo_title_en: `${baseTitle} · By Katherine Carroll`,
+            seo_description_es: summaryEs.slice(0, 160),
+            seo_description_en: summaryEs.slice(0, 160),
+            vip_portal_only: false,
+        })
+        .select('id, slug')
+        .single();
+
+    if (insertErr || !inserted?.id) {
+        throw new Error(
+            insertErr?.message || 'No se pudo crear el borrador en The Journal.'
+        );
+    }
+
+    const journalUrl = `/journal#${inserted.slug}`;
+    await supabase
+        .from('brand_archive_entries')
+        .update({
+            linked_journal_post_id: inserted.id,
+            website_or_journal_url: journalUrl,
+            publication_status:
+                entry.publication_status === 'draft'
+                    ? 'ready_for_portfolio'
+                    : entry.publication_status,
+            updated_at: new Date().toISOString(),
+        })
+        .eq('id', entry.id);
+
+    return {
+        postId: String(inserted.id),
+        slug: String(inserted.slug),
+        alreadyExists: false,
+        usedFallbackCover,
+        websiteOrJournalUrl: journalUrl,
+    };
 }
