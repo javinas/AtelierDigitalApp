@@ -4,17 +4,17 @@
 // ==============================================================================
 
 export const LEGAL_DOCUMENT_VERSIONS = {
-    TERMS_OF_SERVICE: '1.0',
-    PRIVACY_POLICY: '1.0',
-    PRIVACY_NOTICE: '1.0',
+    TERMS_OF_SERVICE: '1.1',
+    PRIVACY_POLICY: '1.1',
+    PRIVACY_NOTICE: '1.1',
     COOKIES_POLICY: '1.0',
-    AI_TRANSPARENCY: '1.0',
+    AI_TRANSPARENCY: '1.1',
     AGE_CONFIRMATION: '1.0',
     MARKETING_OPT_IN: '1.0',
 } as const;
 
 export const LEGAL_EFFECTIVE_DATE = '28 de octubre de 2026';
-export const LEGAL_LAST_UPDATED = '28 de octubre de 2026';
+export const LEGAL_LAST_UPDATED = '29 de diciembre de 2026';
 
 /**
  * Información oficial del Responsable del Tratamiento y Titular de la Plataforma.

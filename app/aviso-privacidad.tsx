@@ -49,6 +49,7 @@ const PRIVACY_NOTICE_SECTIONS: LegalSectionItem[] = [
             'Llevar el historial técnico de sus órdenes, materiales seleccionados y entregas.',
             'Cumplir con las obligaciones legales, contractuales y contables vigentes en Colombia.',
             'Enviar boletines, invitaciones a eventos, prensa, noticias, promociones y novedades del futuro módulo de comercio electrónico del Atelier, única y exclusivamente si usted otorgó su consentimiento separado, opcional y verificable. En cumplimiento de la Ley 2300 de 2023, estos envíos solo se realizan en días y horarios autorizados en Colombia (lunes a viernes 7:00 a.m.–7:00 p.m., sábados 8:00 a.m.–3:00 p.m., excluyendo domingos y festivos) y pueden incluir medición técnica de entrega y lectura. Puede cancelar su suscripción en 1 clic en /baja-comunicaciones o desde su Portal Privado VIP.',
+            'Encargados, transferencia internacional y tecnología (v1.1): Sus datos pueden ser alojados o procesados fuera de Colombia bajo medidas de cifrado por Supabase, Vercel, Google Analytics 4 (solo si acepta cookies) y servidores de correo corporativo (Zimbra / Resend / Brevo). El uso opcional de asistentes IA (Google Gemini API) opera bajo revisión humana y sin enviar cédulas, correos, teléfonos ni fotos íntimas de pruebas de clientas.',
         ],
     },
     {

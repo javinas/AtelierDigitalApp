@@ -85,6 +85,7 @@ const TERMS_SECTIONS: LegalSectionItem[] = [
             'La información es veraz y no infringe derechos de imagen, intimidad ni propiedad intelectual de terceros.',
             'En caso de suministrar medidas o referencias para prendas destinadas a menores de edad (ej. vestidos de Primera Comunión, pajecitos o disfraces infantiles), actúa en calidad de madre, padre o representante legal debidamente facultado.',
             'En caso de que una usuaria profesional o empresa gestione dotaciones o vestuario grupal (ej. comparsas de Carnaval o uniformes corporativos), cuenta con la autorización previa y expresa de cada uno de los titulares cuyas medidas o tallas sean registradas.',
+            'Derechos de imagen y protocolo Notice & Takedown: Si un fotógrafo, modelo, organizador de eventos o tercero identifica en secciones editoriales (The Journal o Archivo Histórico) contenido propio sin crédito o desea solicitar su retiro, puede escribir a notificaciones@bykatherinecarroll.com indicando la URL o pieza para gestionar crédito o baja prioritaria.',
         ],
     },
     {
@@ -102,7 +103,9 @@ const TERMS_SECTIONS: LegalSectionItem[] = [
         title: 'Naturaleza de las Cotizaciones y Especificidad de la Confección a Medida',
         paragraphs: [
             'Las solicitudes enviadas a través de la plataforma y las estimaciones iniciales tienen carácter informativo y preparatorio hasta tanto se apruebe formalmente la propuesta económica, la selección definitiva de textiles y la toma o confirmación presencial/asistida de medidas.',
-            'Por tratarse de bienes confeccionados conforme a las especificaciones y medidas estrictamente personalizadas de la clienta, aplican las disposiciones especiales previstas en el Estatuto del Consumidor colombiano (Ley 1480 de 2011, incluyendo el artículo 47 numeral 3 respecto de bienes confeccionados a la medida) en lo que corresponda a la relación contractual acordada en cada orden de trabajo.',
+            'Por tratarse de bienes confeccionados conforme a las especificaciones y medidas estrictamente personalizadas de la clienta, opera la excepción legal al derecho de retracto prevista en el artículo 47 numeral 3 del Estatuto del Consumidor colombiano (Ley 1480 de 2011). Los anticipos y abonos autorizados cubren la reserva de agenda de taller, patronaje exclusivo y adquisición de textiles cortados a la medida; los términos concretos de pago, entregas, reprogramación de pruebas (fittings) y variaciones de medidas posteriores al corte quedarán detallados en la cotización u orden de trabajo aceptada por la clienta.',
+            'Inasistencia a citas de prueba o cambios corporales posteriores al corte: El cumplimiento de fechas de entrega está sujeto a la asistencia oportuna de la clienta a las sesiones de fitting y a la confirmación final de materiales. Ajustes derivados de cambios corporales sustanciales posteriores al corte definitivo podrán generar costos adicionales de taller previamente informados y aprobados.',
+            'Propiedad intelectual sobre bocetos y patrones: Los bocetos de autor, propuestas creativas, moldes y archivos CAD desarrollados por el Atelier permanecen bajo titularidad de By Katherine Carroll (Ley 23 de 1982 / Decisión Andina 351), salvo cesión expresa por escrito.',
         ],
     },
     {
@@ -136,7 +139,8 @@ const TERMS_SECTIONS: LegalSectionItem[] = [
         number: '12',
         title: 'Legislación Aplicable, Jurisdicción y Revisión Jurídica',
         paragraphs: [
-            'Los presentes Términos y Condiciones se rigen e interpretan de conformidad con las leyes de la República de Colombia. Para cualquier controversia derivada del uso de la plataforma, las partes se someten a las autoridades y jueces competentes en Colombia, sin perjuicio de los mecanismos de arreglo directo y conciliación.',
+            'Los presentes Términos y Condiciones se rigen e interpretan de conformidad con las leyes de la República de Colombia. Para cualquier controversia derivada del uso de la plataforma o de encargos del Atelier, las partes se someten a las autoridades y jueces competentes de la ciudad de Barranquilla, Atlántico (Colombia), sin perjuicio de los mecanismos de arreglo directo y conciliación.',
+            'English Summary (International Clients): These Terms are governed by the laws of the Republic of Colombia (jurisdiction: Barranquilla, Atlántico). Because bespoke garments are custom-made to individual measurements, statutory withdrawal exceptions apply once cutting and sourcing begin (Colombian Law 1480 of 2011, Art. 47(3)). All sketches, patterns, and digital assets remain the intellectual property of By Katherine Carroll. For image credit, takedown requests, or legal inquiries, contact notificaciones@bykatherinecarroll.com.',
         ],
         highlightNote:
             'Aviso de gobernanza: Este documento ha sido estructurado para cubrir la operativa real de Atelier Digital · By Katherine Carroll y debe ser validado por el asesor jurídico de confianza del Atelier antes de su publicación comercial definitiva.',
