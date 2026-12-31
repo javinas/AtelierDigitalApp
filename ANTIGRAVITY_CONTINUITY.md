@@ -3,12 +3,19 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** Panel de Administración Integral (Centro de Mando 3 Pestañas + Backups Locales BD + Edición Total de Usuarios + M07 Finanzas) · M15 Campañas & Boletines · M01–M14
-- **Fecha actualización:** 2026-12-31T13:37:00-05:00
-- **Avance actual (Fix Google Search Console «Página alternativa con etiqueta canónica adecuada» — LOCAL pendiente autorización GitHub + Vercel):**
-  - `public/index.html`: reemplazado `<link rel="canonical" href="https://www.bykatherinecarroll.com/" />` fijo por script síncrono en `<head>` que fija dinámicamente `<link rel="canonical">` y `og:url` según `window.location.pathname` (limpiando `?utm_...` y barras finales).
+- **Fecha actualización:** 2026-12-31T15:05:00-05:00
+- **Avance actual (Fix auto-traducción ES → EN en *The Journal* — LOCAL pendiente autorización despliegue Supabase `editorial-ai-copilot` + GitHub + Vercel):**
+  - **Causa raíz:** `fillMissingPostEnglishFields` / `fillMissingEventEnglishFields` en `src/services/editorialAiCopilotService.ts` solo traducían campos `*_en` **vacíos**; al editar español en una nota existente, los campos EN previos nunca se actualizaban. Además, `SYSTEM_PROMPT` de `editorial-ai-copilot` aún usaba *alta costura*.
+  - **Solución aplicada en local (`src/services/editorialAiCopilotService.ts`, `JournalAiCopilotBar.tsx`, `JournalPostEditorModal.tsx`, `JournalEventEditorModal.tsx`, `EditorialJournalManager.tsx`, `supabase/functions/editorial-ai-copilot/index.ts`):**
+    - Agregadas opciones `{ force?: boolean; onlyKeys?: string[] }`.
+    - Al guardar (`Guardar Publicación` / `Guardar Evento`), detecta automáticamente qué campos `*_es` cambiaron desde que se abrió el modal (y cuyo `*_en` no fue editado a mano) y los re-traduce solo.
+    - Nuevo botón **`↻ Re-traducir todo desde ES → EN`** en la pestaña `2. Traducción EN` y en `JournalAiCopilotBar` (útil para refrescar notas ya publicadas).
+    - `SYSTEM_PROMPT` alineado a **`diseño de autor / bespoke design / signature atelier`**.
+  - **Pendiente autorización explícita del usuario:** desplegar `editorial-ai-copilot` en Supabase Producción, respaldar en GitHub (`origin/main`) y desplegar en Vercel Producción.
+- **Avance previo (Fix Google Search Console «Página alternativa con etiqueta canónica adecuada» — DESPLEGADO EN PRODUCCIÓN: GitHub `5384d07` + Vercel `dpl_9dmH6jpZJf1kdGtDbWvqdCFnyFJJ` `READY`):**
+  - `public/index.html`: reemplazado `<link rel="canonical" href="https://www.bykatherinecarroll.com/" />` fijo por script síncrono en `<head>` que fija dinámicamente `<link rel="canonical">` y `og:url` según `window.location.pathname` (verificado en vivo en `/contacto`: `HTTP=200`, `HAS_STATIC_CANONICAL=False`, `HAS_DYNAMIC_SCRIPT=True`).
   - `app/servicios.tsx`, `app/creacion.tsx`, `app/diseno.tsx`, `app/exclusividad.tsx` y `app/contacto.tsx`: agregado `applyEditorialSeoMetadata(...)` con `title`, `description` y `canonical` único por ruta (igual que `/journal` y `/legado`).
   - **Nota menor detectada (no modificada aún):** `app/creacion.tsx` línea 43 aún tiene `'Alta costura y vestidos para toda ocasión'`.
-  - **Pendiente autorización explícita del usuario:** respaldar en GitHub (`origin/main`), desplegar en Vercel Producción y pulsar **`VALIDAR CORRECCIÓN`** en Google Search Console.
 - **Avance previo (Blindaje Legal v1.1 + Auditoría RLS `70/70` + Login/FormInput ES/EN — DESPLEGADOS EN PRODUCCIÓN: GitHub `c1df8e0` + Vercel `dpl_7Kx2DiUBGqhRJam9ZhAHn5Bnh6it` `READY`):**
   - **1. Paquete Legal `v1.1` (`29 de diciembre de 2026`) en local:**
     - `src/constants/legalDocuments.ts`: versiones `1.1` en Términos, Privacidad, Aviso y Transparencia IA (`LEGAL_LAST_UPDATED = '29 de diciembre de 2026'`).

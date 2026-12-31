@@ -123,8 +123,16 @@ export async function translateEditorialFieldsEsToEn(
 /**
  * Rellena únicamente los campos `*_en` que estén vacíos en un Evento usando ES → EN.
  */
+export interface TranslateMissingOptions {
+    /** Si true, vuelve a traducir todos los campos *_en que tengan contenido en español. */
+    force?: boolean;
+    /** Lista explícita de campos *_en a re-traducir aunque ya tengan texto (ej. cuando cambió su *_es). */
+    onlyKeys?: string[];
+}
+
 export async function fillMissingEventEnglishFields<T extends Partial<EditorialEvent>>(
     draft: T,
+    options?: TranslateMissingOptions,
 ): Promise<{ draft: T; translatedCount: number; usedAI: boolean }> {
     const pairs: [keyof EditorialEvent, keyof EditorialEvent][] = [
         ['title_es', 'title_en'],
@@ -137,11 +145,12 @@ export async function fillMissingEventEnglishFields<T extends Partial<EditorialE
         ['seo_description_es', 'seo_description_en'],
     ];
 
+    const forcedSet = new Set(options?.onlyKeys || []);
     const toTranslate: Record<string, string> = {};
     for (const [esKey, enKey] of pairs) {
         const esVal = String(draft[esKey] || '').trim();
         const enVal = String(draft[enKey] || '').trim();
-        if (esVal && !enVal) {
+        if (esVal && (!enVal || options?.force || forcedSet.has(String(enKey)))) {
             toTranslate[String(enKey)] = esVal;
         }
     }
@@ -159,10 +168,12 @@ export async function fillMissingEventEnglishFields<T extends Partial<EditorialE
 }
 
 /**
- * Rellena únicamente los campos `*_en` que estén vacíos en una Noticia/Post usando ES → EN.
+ * Rellena únicamente los campos `*_en` que estén vacíos en una Noticia/Post usando ES → EN
+ * (o re-traduce los indicados mediante `options.force` / `options.onlyKeys`).
  */
 export async function fillMissingPostEnglishFields<T extends Partial<EditorialPost>>(
     draft: T,
+    options?: TranslateMissingOptions,
 ): Promise<{ draft: T; translatedCount: number; usedAI: boolean }> {
     const pairs: [keyof EditorialPost, keyof EditorialPost][] = [
         ['title_es', 'title_en'],
@@ -173,11 +184,12 @@ export async function fillMissingPostEnglishFields<T extends Partial<EditorialPo
         ['seo_description_es', 'seo_description_en'],
     ];
 
+    const forcedSet = new Set(options?.onlyKeys || []);
     const toTranslate: Record<string, string> = {};
     for (const [esKey, enKey] of pairs) {
         const esVal = String(draft[esKey] || '').trim();
         const enVal = String(draft[enKey] || '').trim();
-        if (esVal && !enVal) {
+        if (esVal && (!enVal || options?.force || forcedSet.has(String(enKey)))) {
             toTranslate[String(enKey)] = esVal;
         }
     }

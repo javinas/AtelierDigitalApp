@@ -23,6 +23,7 @@ export interface JournalAiCopilotBarProps {
     statusMessage?: string | null;
     onGenerate: (promptText: string) => Promise<void>;
     onTranslateEmpty?: () => Promise<void>;
+    onRetranslateAll?: () => Promise<void>;
 }
 
 export const JournalAiCopilotBar: React.FC<JournalAiCopilotBarProps> = ({
@@ -33,6 +34,7 @@ export const JournalAiCopilotBar: React.FC<JournalAiCopilotBarProps> = ({
     statusMessage,
     onGenerate,
     onTranslateEmpty,
+    onRetranslateAll,
 }) => {
     const [prompt, setPrompt] = useState('');
 
@@ -62,18 +64,40 @@ export const JournalAiCopilotBar: React.FC<JournalAiCopilotBarProps> = ({
                     <Text style={styles.eyebrow}>✦ {titleLabel}</Text>
                     <Text style={styles.subtitle}>{subtitleLabel}</Text>
                 </View>
-                {onTranslateEmpty ? (
-                    <TouchableOpacity
-                        style={styles.translateBtn}
-                        onPress={() => void onTranslateEmpty()}
-                        disabled={translating || loading}
-                    >
-                        {translating ? (
-                            <ActivityIndicator size="small" color="#171411" />
-                        ) : (
-                            <Text style={styles.translateBtnText}>🌐 Traducir vacíos → EN</Text>
-                        )}
-                    </TouchableOpacity>
+                {onTranslateEmpty || onRetranslateAll ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
+                        {onTranslateEmpty ? (
+                            <TouchableOpacity
+                                style={styles.translateBtn}
+                                onPress={() => void onTranslateEmpty()}
+                                disabled={translating || loading}
+                            >
+                                {translating ? (
+                                    <ActivityIndicator size="small" color="#171411" />
+                                ) : (
+                                    <Text style={styles.translateBtnText}>🌐 Traducir vacíos → EN</Text>
+                                )}
+                            </TouchableOpacity>
+                        ) : null}
+                        {onRetranslateAll ? (
+                            <TouchableOpacity
+                                style={[
+                                    styles.translateBtn,
+                                    { backgroundColor: 'rgba(197, 168, 128, 0.2)', borderWidth: 1, borderColor: colors.champagneGold },
+                                ]}
+                                onPress={() => void onRetranslateAll()}
+                                disabled={translating || loading}
+                            >
+                                {translating ? (
+                                    <ActivityIndicator size="small" color="#F5E7CE" />
+                                ) : (
+                                    <Text style={[styles.translateBtnText, { color: '#F5E7CE' }]}>
+                                        ↻ Re-traducir todo ES → EN
+                                    </Text>
+                                )}
+                            </TouchableOpacity>
+                        ) : null}
+                    </View>
                 ) : null}
             </View>
 

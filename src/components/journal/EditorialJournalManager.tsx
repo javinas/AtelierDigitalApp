@@ -198,6 +198,31 @@ export function EditorialJournalManager({
     const webFileInputRef = useRef<HTMLInputElement | null>(null);
     const pendingUploadCallbackRef = useRef<((path: string) => void) | null>(null);
     const pendingUploadFolderRef = useRef<'events' | 'posts'>('events');
+    // Snapshots originales al abrir el editor para detectar cambios en ES al guardar
+    const initialEventSnapRef = useRef<{ id: string; data: Partial<EditorialEvent> } | null>(null);
+    const initialPostSnapRef = useRef<{ id: string; data: Partial<EditorialPost> } | null>(null);
+
+    useEffect(() => {
+        if (!editingEvent) {
+            initialEventSnapRef.current = null;
+            return;
+        }
+        const key = editingEvent.id || '__new__';
+        if (initialEventSnapRef.current?.id !== key) {
+            initialEventSnapRef.current = { id: key, data: { ...editingEvent } };
+        }
+    }, [editingEvent]);
+
+    useEffect(() => {
+        if (!editingPost) {
+            initialPostSnapRef.current = null;
+            return;
+        }
+        const key = editingPost.id || '__new__';
+        if (initialPostSnapRef.current?.id !== key) {
+            initialPostSnapRef.current = { id: key, data: { ...editingPost } };
+        }
+    }, [editingPost]);
 
     const loadAll = useCallback(async () => {
         setLoading(true);
@@ -337,8 +362,32 @@ export function EditorialJournalManager({
         if (!editingEvent) return;
         setSaving(true);
         setBanner(null);
-        // Autotraducción ES → EN de cualquier campo inglés vacío antes de validar y guardar
-        const tr = await fillMissingEventEnglishFields(editingEvent);
+        // Detectar campos ES modificados desde que se abrió el modal (sin edición manual en EN)
+        const eventPairs: [keyof EditorialEvent, keyof EditorialEvent][] = [
+            ['title_es', 'title_en'],
+            ['subtitle_es', 'subtitle_en'],
+            ['summary_es', 'summary_en'],
+            ['content_es', 'content_en'],
+            ['cta_label_es', 'cta_label_en'],
+            ['hero_image_alt_es', 'hero_image_alt_en'],
+            ['seo_title_es', 'seo_title_en'],
+            ['seo_description_es', 'seo_description_en'],
+        ];
+        const snapEv = initialEventSnapRef.current?.data;
+        const changedUneditedEvKeys: string[] = [];
+        if (snapEv) {
+            for (const [esKey, enKey] of eventPairs) {
+                const esChanged = String(editingEvent[esKey] || '').trim() !== String(snapEv[esKey] || '').trim();
+                const enEditedManually = String(editingEvent[enKey] || '').trim() !== String(snapEv[enKey] || '').trim();
+                if (esChanged && !enEditedManually) {
+                    changedUneditedEvKeys.push(String(enKey));
+                }
+            }
+        }
+        // Autotraducción ES → EN de campos vacíos y de campos ES editados sin edición manual en EN
+        const tr = await fillMissingEventEnglishFields(editingEvent, {
+            onlyKeys: changedUneditedEvKeys,
+        });
         const prepared = tr.draft;
         setEditingEvent(prepared);
         const res = await saveEditorialEvent(prepared);
@@ -396,8 +445,30 @@ export function EditorialJournalManager({
         if (!editingPost) return;
         setSaving(true);
         setBanner(null);
-        // Autotraducción ES → EN de cualquier campo inglés vacío antes de validar y guardar
-        const tr = await fillMissingPostEnglishFields(editingPost);
+        // Detectar campos ES modificados desde que se abrió el modal (sin edición manual en EN)
+        const postPairs: [keyof EditorialPost, keyof EditorialPost][] = [
+            ['title_es', 'title_en'],
+            ['summary_es', 'summary_en'],
+            ['content_es', 'content_en'],
+            ['cover_image_alt_es', 'cover_image_alt_en'],
+            ['seo_title_es', 'seo_title_en'],
+            ['seo_description_es', 'seo_description_en'],
+        ];
+        const snapPost = initialPostSnapRef.current?.data;
+        const changedUneditedPostKeys: string[] = [];
+        if (snapPost) {
+            for (const [esKey, enKey] of postPairs) {
+                const esChanged = String(editingPost[esKey] || '').trim() !== String(snapPost[esKey] || '').trim();
+                const enEditedManually = String(editingPost[enKey] || '').trim() !== String(snapPost[enKey] || '').trim();
+                if (esChanged && !enEditedManually) {
+                    changedUneditedPostKeys.push(String(enKey));
+                }
+            }
+        }
+        // Autotraducción ES → EN de campos vacíos y de campos ES editados sin edición manual en EN
+        const tr = await fillMissingPostEnglishFields(editingPost, {
+            onlyKeys: changedUneditedPostKeys,
+        });
         const prepared = tr.draft;
         setEditingPost(prepared);
         const res = await saveEditorialPost(prepared);
@@ -1247,6 +1318,21 @@ export function EditorialJournalManager({
                     `🌐 ${tr.translatedCount} campo(s) vacíos traducidos al inglés${tr.usedAI ? ' con IA' : ''}.`,
                 );
             }}
+            onRetranslateAll={async () => {
+                if (!editingEvent) return;
+                setAiTranslating(true);
+                setAiNotice(null);
+                const tr = await fillMissingEventEnglishFields(editingEvent, { force: true });
+                setAiTranslating(false);
+                if (tr.translatedCount === 0) {
+                    setAiNotice('No hay campos en español para traducir.');
+                    return;
+                }
+                setEditingEvent(tr.draft);
+                setAiNotice(
+                    `↻ ${tr.translatedCount} campo(s) re-traducidos al inglés desde el español actual${tr.usedAI ? ' con IA' : ''}. Pulsa Guardar para confirmar.`,
+                );
+            }}
             onPickUpload={(folder, targetKey, cb) =>
                 void triggerImageUpload(targetKey, folder, cb)
             }
@@ -1310,6 +1396,21 @@ export function EditorialJournalManager({
                 setEditingPost(tr.draft);
                 setAiNotice(
                     `🌐 ${tr.translatedCount} campo(s) vacíos traducidos al inglés${tr.usedAI ? ' con IA' : ''}.`,
+                );
+            }}
+            onRetranslateAll={async () => {
+                if (!editingPost) return;
+                setAiTranslating(true);
+                setAiNotice(null);
+                const tr = await fillMissingPostEnglishFields(editingPost, { force: true });
+                setAiTranslating(false);
+                if (tr.translatedCount === 0) {
+                    setAiNotice('No hay campos en español para traducir.');
+                    return;
+                }
+                setEditingPost(tr.draft);
+                setAiNotice(
+                    `↻ ${tr.translatedCount} campo(s) re-traducidos al inglés desde el español actual${tr.usedAI ? ' con IA' : ''}. Pulsa Guardar para confirmar.`,
                 );
             }}
             onPickUpload={(folder, targetKey, cb) =>

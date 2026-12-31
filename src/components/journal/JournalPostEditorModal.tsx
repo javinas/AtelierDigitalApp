@@ -50,6 +50,7 @@ export interface JournalPostEditorModalProps {
     onSave: () => Promise<void>;
     onGenerateAi: (promptText: string) => Promise<void>;
     onTranslateEmpty: () => Promise<void>;
+    onRetranslateAll?: () => Promise<void>;
     onPickUpload: (
         folder: 'posts',
         targetKey: string,
@@ -74,6 +75,7 @@ export const JournalPostEditorModal: React.FC<JournalPostEditorModalProps> = ({
     onSave,
     onGenerateAi,
     onTranslateEmpty,
+    onRetranslateAll,
     onPickUpload,
     onRemoveGalleryItem,
 }) => {
@@ -147,6 +149,7 @@ export const JournalPostEditorModal: React.FC<JournalPostEditorModalProps> = ({
                                 statusMessage={aiNotice}
                                 onGenerate={onGenerateAi}
                                 onTranslateEmpty={onTranslateEmpty}
+                                onRetranslateAll={onRetranslateAll}
                             />
                         </ScrollView>
 
@@ -260,15 +263,41 @@ export const JournalPostEditorModal: React.FC<JournalPostEditorModalProps> = ({
                                     <>
                                         <View style={styles.infoNote}>
                                             <Text style={styles.infoNoteText}>
-                                                💡 Si dejas campos vacíos en inglés, se traducen
-                                                automáticamente desde el español al pulsar{' '}
-                                                <Text style={{ fontWeight: '800' }}>Guardar</Text>{' '}
-                                                (o con el botón{' '}
-                                                <Text style={{ fontWeight: '800' }}>
-                                                    🌐 Traducir vacíos → EN
-                                                </Text>
-                                                ).
+                                                💡 Al pulsar{' '}
+                                                <Text style={{ fontWeight: '800' }}>Guardar</Text>,
+                                                se traducen automáticamente los campos vacíos y los
+                                                campos en español que modificaste (salvo que edites
+                                                su inglés a mano). Para sobrescribir todo el inglés
+                                                desde el español actual, pulsa el botón de abajo.
                                             </Text>
+                                            {onRetranslateAll ? (
+                                                <TouchableOpacity
+                                                    style={{
+                                                        marginTop: 10,
+                                                        alignSelf: 'flex-start',
+                                                        backgroundColor: '#171411',
+                                                        borderWidth: 1,
+                                                        borderColor: '#C5A880',
+                                                        borderRadius: 8,
+                                                        paddingHorizontal: 14,
+                                                        paddingVertical: 8,
+                                                    }}
+                                                    onPress={() => void onRetranslateAll()}
+                                                    disabled={aiTranslating || saving}
+                                                >
+                                                    <Text
+                                                        style={{
+                                                            color: '#F5E7CE',
+                                                            fontSize: 12,
+                                                            fontWeight: '700',
+                                                        }}
+                                                    >
+                                                        {aiTranslating
+                                                            ? 'Traduciendo...'
+                                                            : '↻ Re-traducir todo desde ES → EN'}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            ) : null}
                                         </View>
                                         <FormInput
                                             label="Title (EN)"

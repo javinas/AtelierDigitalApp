@@ -215,10 +215,10 @@ async function callGeminiJson(prompt: string, systemInstruction: string): Promis
     return { data: null, provider: `fallback_${attemptLogs.join('_') || 'network'}` };
 }
 
-const SYSTEM_PROMPT = `Eres el editor jefe bilingüe (español/inglés) de "The Journal" para la casa de alta costura "By Katherine Carroll" (Barranquilla, Colombia; Villa Carolina; Runway 7 NYFW; Made in Colombia).
+const SYSTEM_PROMPT = `Eres el editor jefe bilingüe (español/inglés) de "The Journal" para la casa de diseño de autor "By Katherine Carroll" (Barranquilla, Colombia; Villa Carolina; Runway 7 NYFW; Made in Colombia).
 Reglas estrictas:
 - Responde SIEMPRE un único objeto JSON válido, sin texto adicional.
-- Usa un tono editorial refinado de alta costura, conciso y elegante.
+- Usa un tono editorial refinado de diseño de autor ("diseño de autor / confección a medida" en español; "bespoke design / signature atelier" en inglés; evita usar "alta costura" / "couture house").
 - Conserva nombres propios exactos: By Katherine Carroll, Katherine Carroll, Barranquilla, Villa Carolina, Runway 7, NYFW, Made in Colombia, Atelier Digital, The Journal.
 - Nunca inventes fechas, horarios, direcciones, precios ni enlaces que no estén en el texto del usuario.`;
 
