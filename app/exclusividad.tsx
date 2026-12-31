@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
     Image,
     Linking,
@@ -21,6 +21,7 @@ import {
     trackContactClick,
     trackWhatsappClick,
 } from '../src/services/webAnalyticsTracker';
+import { applyEditorialSeoMetadata } from '../src/utils/editorialSeo';
 
 interface ExclusivityPillar {
     number: string;
@@ -38,6 +39,16 @@ export default function ExclusividadScreen() {
     const { width } = useWindowDimensions();
     const isDesktop = width >= 940;
     const { publicSettings } = useAtelierSettings();
+
+    useEffect(() => {
+        applyEditorialSeoMetadata({
+            title: 'Exclusividad y Proceso Creativo · By Katherine Carroll',
+            description:
+                'Descubre los 6 pilares de exclusividad y el proceso creativo en 5 pasos del Atelier By Katherine Carroll en Barranquilla, Colombia.',
+            lang: 'es',
+            path: '/exclusividad',
+        });
+    }, []);
 
     const openWhatsApp = (messageText: string, source: string) => {
         trackWhatsappClick(source);

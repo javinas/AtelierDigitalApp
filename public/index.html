@@ -18,7 +18,25 @@
     <meta name="google-site-verification" content="51K3qipO6H0Mfx79Cjj2xX9PkDul2sbAdRFn7C5VtZk" />
     <meta name="p:domain_verify" content="52369b206785cd02e00acb2bbf60e799" />
     <meta name="theme-color" content="#171411" />
-    <link rel="canonical" href="https://www.bykatherinecarroll.com/" />
+    <script>
+      (function () {
+        try {
+          var origin = 'https://www.bykatherinecarroll.com';
+          var rawPath = window.location.pathname || '/';
+          var cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : '/';
+          var canonicalUrl = origin + cleanPath;
+          var link = document.querySelector('link[rel="canonical"]');
+          if (!link) {
+            link = document.createElement('link');
+            link.setAttribute('rel', 'canonical');
+            document.head.appendChild(link);
+          }
+          link.setAttribute('href', canonicalUrl);
+          var ogUrl = document.querySelector('meta[property="og:url"]');
+          if (ogUrl) ogUrl.setAttribute('content', canonicalUrl);
+        } catch (e) {}
+      })();
+    </script>
 
     <!-- OpenGraph / WhatsApp / Instagram / Facebook -->
     <meta property="og:type" content="website" />

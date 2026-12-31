@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
     Image,
     Linking,
@@ -22,11 +22,22 @@ import {
     trackContactClick,
     trackWhatsappClick,
 } from '../src/services/webAnalyticsTracker';
+import { applyEditorialSeoMetadata } from '../src/utils/editorialSeo';
 
 export default function DisenoScreen() {
     const { width } = useWindowDimensions();
     const isDesktop = width >= 940;
     const { publicSettings } = useAtelierSettings();
+
+    useEffect(() => {
+        applyEditorialSeoMetadata({
+            title: 'Líneas de Diseño de Autor · By Katherine Carroll',
+            description:
+                'Propuestas de diseño a medida para mujer y niña, Primera Comunión, disfraces, Carnaval de Barranquilla y accesorios exclusivos.',
+            lang: 'es',
+            path: '/diseno',
+        });
+    }, []);
 
     const openWhatsApp = (messageText: string, source: string, serviceId?: string) => {
         trackWhatsappClick(source);

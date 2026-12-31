@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Image,
@@ -34,12 +34,23 @@ import {
     trackContactFormSubmit,
     trackSocialMediaClick,
 } from '../src/services/webAnalyticsTracker';
+import { applyEditorialSeoMetadata } from '../src/utils/editorialSeo';
 
 export default function ContactoScreen() {
     const { width } = useWindowDimensions();
     const isDesktop = width >= 940;
     const params = useLocalSearchParams<{ servicio?: string }>();
     const { publicSettings } = useAtelierSettings();
+
+    useEffect(() => {
+        applyEditorialSeoMetadata({
+            title: 'Contacto y Citas Privadas · By Katherine Carroll',
+            description:
+                'Solicita tu cita presencial en Villa Carolina, Barranquilla o videoconsulta virtual con el Atelier By Katherine Carroll.',
+            lang: 'es',
+            path: '/contacto',
+        });
+    }, []);
 
     const [prevServicioParam, setPrevServicioParam] = useState<string | undefined>(params.servicio);
     // Form states

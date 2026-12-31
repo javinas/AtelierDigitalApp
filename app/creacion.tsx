@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
     Image,
     ScrollView,
@@ -14,6 +14,7 @@ import PublicHeader from '../src/components/PublicHeader';
 import PublicFooter from '../src/components/PublicFooter';
 import { colors } from '../src/theme/colors';
 import { typography } from '../src/theme/typography';
+import { applyEditorialSeoMetadata } from '../src/utils/editorialSeo';
 
 interface CreacionLine {
     id: string;
@@ -27,6 +28,16 @@ interface CreacionLine {
 export default function CreacionScreen() {
     const { width } = useWindowDimensions();
     const isDesktop = width >= 940;
+
+    useEffect(() => {
+        applyEditorialSeoMetadata({
+            title: 'Creación y Confección Artesanal · By Katherine Carroll',
+            description:
+                'Confección a medida, patronaje propio y acabados manuales en el atelier de By Katherine Carroll en Barranquilla, Colombia.',
+            lang: 'es',
+            path: '/creacion',
+        });
+    }, []);
 
     const creacionLines: CreacionLine[] = [
         {

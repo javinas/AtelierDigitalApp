@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
     Image,
     ScrollView,
@@ -16,10 +16,21 @@ import { colors } from '../src/theme/colors';
 import { typography } from '../src/theme/typography';
 import { SERVICES } from '../src/data/servicesData';
 import { trackCollectionView } from '../src/services/webAnalyticsTracker';
+import { applyEditorialSeoMetadata } from '../src/utils/editorialSeo';
 
 export default function ServiciosScreen() {
     const { width } = useWindowDimensions();
     const isDesktop = width >= 900;
+
+    useEffect(() => {
+        applyEditorialSeoMetadata({
+            title: 'Servicios y Colecciones (8 Líneas) · By Katherine Carroll',
+            description:
+                'Explora nuestras 8 líneas de diseño de autor y confección a medida en Barranquilla: gala, ceremonia, Carnaval, accesorios, uniformes y hogar.',
+            lang: 'es',
+            path: '/servicios',
+        });
+    }, []);
 
     return (
         <ScrollView

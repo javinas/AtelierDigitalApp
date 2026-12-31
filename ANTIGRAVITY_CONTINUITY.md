@@ -3,8 +3,13 @@
 ## A. Identificación
 - **Proyecto:** Atelier Digital App (Expo / React Native)
 - **Módulo:** Panel de Administración Integral (Centro de Mando 3 Pestañas + Backups Locales BD + Edición Total de Usuarios + M07 Finanzas) · M15 Campañas & Boletines · M01–M14
-- **Fecha actualización:** 2026-12-29T11:03:00-05:00
-- **Avance actual (Blindaje Legal v1.1 + Auditoría RLS `70/70` + Login/FormInput ES/EN — LOCAL pendiente autorización GitHub + Vercel):**
+- **Fecha actualización:** 2026-12-31T13:37:00-05:00
+- **Avance actual (Fix Google Search Console «Página alternativa con etiqueta canónica adecuada» — LOCAL pendiente autorización GitHub + Vercel):**
+  - `public/index.html`: reemplazado `<link rel="canonical" href="https://www.bykatherinecarroll.com/" />` fijo por script síncrono en `<head>` que fija dinámicamente `<link rel="canonical">` y `og:url` según `window.location.pathname` (limpiando `?utm_...` y barras finales).
+  - `app/servicios.tsx`, `app/creacion.tsx`, `app/diseno.tsx`, `app/exclusividad.tsx` y `app/contacto.tsx`: agregado `applyEditorialSeoMetadata(...)` con `title`, `description` y `canonical` único por ruta (igual que `/journal` y `/legado`).
+  - **Nota menor detectada (no modificada aún):** `app/creacion.tsx` línea 43 aún tiene `'Alta costura y vestidos para toda ocasión'`.
+  - **Pendiente autorización explícita del usuario:** respaldar en GitHub (`origin/main`), desplegar en Vercel Producción y pulsar **`VALIDAR CORRECCIÓN`** en Google Search Console.
+- **Avance previo (Blindaje Legal v1.1 + Auditoría RLS `70/70` + Login/FormInput ES/EN — DESPLEGADOS EN PRODUCCIÓN: GitHub `c1df8e0` + Vercel `dpl_7Kx2DiUBGqhRJam9ZhAHn5Bnh6it` `READY`):**
   - **1. Paquete Legal `v1.1` (`29 de diciembre de 2026`) en local:**
     - `src/constants/legalDocuments.ts`: versiones `1.1` en Términos, Privacidad, Aviso y Transparencia IA (`LEGAL_LAST_UPDATED = '29 de diciembre de 2026'`).
     - `app/ia-transparencia.tsx` y `app/politica-privacidad.tsx`: declaración transparente de IA multimodal (`Google Gemini API` sobre fotos/fotogramas de Archivo Histórico, etiquetas M05, moodboards M04 y recibos M14 bajo revisión humana, cero datos íntimos de *fittings*/cédula/teléfono ni entrenamiento externo), **GA4 (`G-TMKGEVVJHB` Consent Mode v2)**, **transferencia internacional (Art. 26 Ley 1581/2012)**, protocolo **Notice & Takedown** y **English Summary** para visitantes internacionales / Runway 7 NYFW.
